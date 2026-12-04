@@ -80,6 +80,22 @@ shared `data/images/` cache. Always pair a `dev-up` with a matching `dev-down`, 
 ends abnormally: `dev-up.mjs` also defensively wipes stale state under the same id before
 starting, but don't rely on that; clean up your own id when you're done with it.
 
+## Android emulator sessions
+
+For behavior that a browser cannot show (back button, lock screen, safe areas, permissions, GPS,
+notifications, network changes), use the Android counterparts, with the same `--id` discipline:
+
+```bash
+node scripts/android-dev-up.mjs --id <your-session-id>     # add --headless when nobody watches
+node scripts/android-dev-down.mjs --id <the-same-session-id>
+```
+
+This starts the same seeded session plus its own emulator with the debug app installed, connected and
+logged in. Use `node scripts/android-dev.mjs --id <id> screenshot|logcat|offline|online` and the adb
+commands it prints. Every adb command names this session's serial (`adb -s <serial>`). Never use,
+change or delete another emulator or AVD. See
+`docs/guides/local-development.md#android-emulator-sessions`.
+
 ## Never do this instead
 
 - Never `kill`/`taskkill` a dev process by matching its command name or working directory: you

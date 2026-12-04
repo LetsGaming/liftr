@@ -14,6 +14,15 @@ from the repo root; package-level scripts can be run either via `pnpm --filter <
 | `pnpm --filter @liftr/server dev` | Server only: `tsx watch src/index.ts`: auto-restarts on file change. Listens on `PORT` (default `3001`); see [environment-variables.md](./environment-variables.md). |
 | `pnpm --filter @liftr/client dev` | Client only: `vite`. Proxies `/api` and `/images` to `http://localhost:3001` (`vite.config.ts`), so the server needs to be running separately for API calls to resolve: use `pnpm dev` instead unless you specifically want the client alone (e.g. iterating on a page that doesn't hit the API). |
 
+These run from the repo root with `node`, not as `pnpm` scripts:
+
+| Command | What it does |
+|---|---|
+| `node scripts/dev-up.mjs --id <name>` / `dev-down.mjs` | Starts and removes an isolated, seeded backend and dashboard: see [local-development.md](../guides/local-development.md#isolated-dev-sessions--mock-data). |
+| `node scripts/android-dev-up.mjs --id <name>` / `android-dev-down.mjs` | The same session plus its own Android emulator with the debug app. Flags: `--bundled`, `--headless`, `--loggedout`, `--fresh`, `--verbose`, `--api <level>`, `--device <id>`. See [local-development.md](../guides/local-development.md#android-emulator-sessions). |
+| `node scripts/android-dev.mjs --id <name> <command>` | Helpers for a running Android session: `screenshot [file.png]`, `logcat [-d]`, `offline`, `online`. |
+| `node scripts/build-apk.mjs [--release]` | Builds an installable APK (debug by default). |
+
 ## Build
 
 | Command | What it does |

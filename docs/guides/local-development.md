@@ -124,6 +124,70 @@ another session's `--id`.
 Session state (PIDs, ports, paths) is recorded in `data/agent-<id>/dev-session.json` while a
 session is up.
 
+## Android emulator sessions
+
+The Android counterparts of the two scripts run the real debug APK on an emulator, against the same
+kind of isolated session:
+
+```bash
+node scripts/android-dev-up.mjs --id my-session     # start
+node scripts/android-dev-down.mjs --id my-session   # stop + clean up when done
+```
+
+Use them for what a browser cannot show: the WebView, safe areas and the display cutout, the back
+button, the lock screen, permissions, GPS, notifications and network changes.
+
+You need Node.js 22 or newer, a JDK for the Android build (`JAVA_HOME`), and an Android SDK named by
+`ANDROID_HOME` or `ANDROID_SDK_ROOT` with `platform-tools`, `emulator`, `cmdline-tools/latest`, the
+platform the app targets, and one system image (`system-images;android-<api>;google_apis;<abi>`).
+Hardware acceleration must work (`emulator -accel-check`). Android Studio is not needed.
+
+`android-dev-up.mjs` does the following:
+
+1. Starts the same backend, seeded database and dashboard as `dev-up.mjs` (shared code in
+   [`scripts/lib/devSession.mjs`](../../scripts/lib/devSession.mjs)), with the same session file.
+2. Builds the debug APK. One build runs at a time, because all sessions share the Android project.
+   The live-reload address goes only into the generated, gitignored runtime config, which is put
+   back after the build, as are the tracked Gradle files that `cap sync` regenerates.
+3. Creates the AVD `liftr-<id>` in `data/agent-<id>/avd/` and starts it on a free console port. Your
+   own AVDs live elsewhere and are never touched.
+4. Installs the app, then stores the server address and the owner's token in it through the WebView
+   DevTools protocol. The app has no code for this. `--loggedout` stores the address only.
+
+| Flag | Effect |
+|---|---|
+| `--bundled` | A self-contained debug APK instead of live reload, for release-like testing |
+| `--headless` | No emulator window and no audio |
+| `--loggedout` | The app starts on the login screen |
+| `--fresh`, `--verbose` | As for `dev-up.mjs` |
+| `--api <level>` | System image API level (default: the app's target level, else the newest installed) |
+| `--device <id>` | Device profile from `avdmanager list device -c` (default `pixel_6`) |
+
+The app reaches the host through `adb reverse`, so both servers are `http://localhost:<port>` on the
+device too. This keeps the WebView in a secure context, lets the bundled app's `https` page call the
+server, and needs no port open on your network. It also means that this setup cannot show how the app
+behaves with a plain `http` server on another machine.
+
+The script prints the commands for back, lock, unlock, GPS and the WebView inspector
+(`chrome://inspect`). [`scripts/android-dev.mjs`](../../scripts/android-dev.mjs) covers the rest:
+
+```bash
+node scripts/android-dev.mjs --id my-session screenshot shot.png
+node scripts/android-dev.mjs --id my-session logcat        # -d dumps and exits
+node scripts/android-dev.mjs --id my-session offline       # radios off, server unreachable
+node scripts/android-dev.mjs --id my-session online
+```
+
+Switching the radios off alone does not cut `adb reverse`, so use `offline` to test offline behavior.
+On a Play Store system image, which has no root, connections that are already open last until they
+idle out.
+
+`android-dev-down.mjs` stops the emulator through its console (or its recorded process id), stops the
+backend and dashboard, and deletes the session's data, logs and AVD. The adb server and the
+emulator's `netsimd` helper are shared by all emulators and stay running. A failed
+`android-dev-up.mjs` cleans up after itself, and running it again with the same id cleans that id
+first.
+
 ## Bootstrap: first-run data seeding
 
 `pnpm bootstrap` (`packages/ingest/src/bootstrap.ts`) is what turns an empty checkout into a

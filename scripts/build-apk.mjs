@@ -12,13 +12,8 @@
  * whatever local packages/client/android/keystore.properties docs/operations/
  * android-release-signing.md §3 already documents — this script doesn't set up signing itself.
  */
-import { execFileSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import fs from "node:fs";
+import { buildApk } from "./lib/apkBuild.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, "..");
 const log = (msg) => console.log(`[build-apk] ${msg}`);
 
 function parseArgs(argv) {
@@ -29,39 +24,17 @@ function parseArgs(argv) {
   return args;
 }
 
-function main() {
+async function main() {
   const { release } = parseArgs(process.argv.slice(2));
-
-  log(`building @liftr/shared...`);
-  execFileSync("pnpm", ["--filter", "@liftr/shared", "build"], { cwd: repoRoot, stdio: "inherit" });
-
-  log(`building client...`);
-  execFileSync("pnpm", ["--filter", "@liftr/client", "build"], { cwd: repoRoot, stdio: "inherit" });
-
-  log("syncing web assets into the Android project...");
-  execFileSync("npx", ["cap", "sync", "android"], {
-    cwd: path.join(repoRoot, "packages", "client"),
-    stdio: "inherit",
-  });
-
-  const androidDir = path.join(repoRoot, "packages", "client", "android");
-  const gradleTask = release ? "assembleRelease" : "assembleDebug";
-  log(`running ./gradlew ${gradleTask}...`);
-  execFileSync(process.platform === "win32" ? "gradlew.bat" : "./gradlew", [gradleTask], {
-    cwd: androidDir,
-    stdio: "inherit",
-  });
-
-  const outputDir = path.join(androidDir, "app", "build", "outputs", "apk", release ? "release" : "debug");
-  const apk = fs.readdirSync(outputDir).find((f) => f.endsWith(".apk"));
-  if (!apk) {
-    throw new Error(`No APK found under ${outputDir}`);
-  }
+  const apk = await buildApk({ release, log });
 
   console.log("");
   log("done.");
-  console.log(`  APK: ${path.join(outputDir, apk)}`);
-  console.log(`  Install on a connected device: adb install "${path.join(outputDir, apk)}"`);
+  console.log(`  APK: ${apk}`);
+  console.log(`  Install on a connected device: adb install "${apk}"`);
 }
 
-main();
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
