@@ -9,6 +9,8 @@ cut.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-04
+
 ### Added
 
 - A new "Unsent changes" screen in the profile shows entries that have not reached the server, with the reason for a rejected one, and lets you send them again or export them as JSON.
