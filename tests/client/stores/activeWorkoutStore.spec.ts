@@ -248,6 +248,16 @@ describe("activeWorkoutStore: server limits", () => {
     expect(enqueueAndAwaitFlushMock.mock.calls[0]![0].payload.pausedSeconds).toBe(86_400);
   });
 
+  it("sends a pausedSeconds of 0 when the clock moved back during a pause", async () => {
+    const store = useActiveWorkoutStore();
+    seedOneSetExercise(store);
+    store.$patch({ totalPausedMs: -60_000 });
+
+    await store.finish();
+
+    expect(enqueueAndAwaitFlushMock.mock.calls[0]![0].payload.pausedSeconds).toBe(0);
+  });
+
   it("start() clamps out-of-range routine targets", async () => {
     const store = useActiveWorkoutStore();
 

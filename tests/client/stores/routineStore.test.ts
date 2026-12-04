@@ -218,6 +218,39 @@ describe("routineStore", () => {
     });
   });
 
+  describe("duplicate() of a routine with out-of-range targets", () => {
+    it("clamps the copied targets, so the server accepts the copy", async () => {
+      const routine = makeRoutine({
+        routineExercises: [
+          {
+            id: "re-1",
+            exerciseId: "ex-1",
+            orderIndex: 0,
+            targetSets: [
+              { reps: 5000, weightKg: 9000, kind: "failure" },
+              { reps: 0, weightKg: -5 },
+              { reps: 8, weightKg: null },
+            ],
+            supersetGroup: null,
+            restBetweenSetsSeconds: 90,
+            restAfterExerciseSeconds: 120,
+            exercise: { id: "ex-1", slug: "bench", name: "Bench", isBodyweight: false },
+          },
+        ],
+      });
+      createRoutineMock.mockResolvedValue(makeRoutine({ id: "r-copy" }));
+      getRoutinesMock.mockResolvedValue([]);
+
+      await useRoutineStore().duplicate(routine);
+
+      expect(createRoutineMock.mock.calls[0]![1][0].targetSets).toEqual([
+        { reps: 200, weightKg: 500, kind: "failure" },
+        { reps: 1, weightKg: 0 },
+        { reps: 8, weightKg: null },
+      ]);
+    });
+  });
+
   describe("mesocycle actions", () => {
     it("startMesocycle() starts the cycle on the server, then reloads", async () => {
       startMesocycleMock.mockResolvedValue({ id: "m-1" });

@@ -15,3 +15,10 @@ export const MAX_PLAUSIBLE_REPS = 200;
 
 export const clampReps = (reps: number, min = 0) => Math.min(MAX_PLAUSIBLE_REPS, Math.max(min, reps));
 export const clampWeightKg = (weightKg: number) => Math.min(MAX_PLAUSIBLE_WEIGHT_KG, Math.max(0, weightKg));
+
+/** A routine target as the server accepts it: at least 1 rep, and a null weight stays null. */
+export const clampSetTarget = <T extends { reps: number; weightKg: number | null }>(target: T): T => ({
+  ...target,
+  reps: clampReps(target.reps, 1),
+  weightKg: target.weightKg === null ? null : clampWeightKg(target.weightKg),
+});

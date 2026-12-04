@@ -572,7 +572,8 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
     }> {
       const empty = { ranks: [], consistencyBonusXp: 0, varietyBonusXp: 0, newMuscleSlugs: [] };
       if (!this.workoutId) return empty;
-      const pausedSeconds = Math.min(SYNC_MAX_PAUSED_SECONDS, Math.floor(this.totalPausedMs / 1000));
+      // Below 0 when the device clock moved back during a pause.
+      const pausedSeconds = Math.min(SYNC_MAX_PAUSED_SECONDS, Math.max(0, Math.floor(this.totalPausedMs / 1000)));
       const workoutId = this.workoutId;
 
       const sync = useSyncStore();

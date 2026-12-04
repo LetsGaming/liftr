@@ -4,6 +4,7 @@
  * directly (not through the offline sync queue): building/editing a routine is a planning
  * activity done at a desk with signal, not part of the gym-basement logging loop.
  */
+import { clampSetTarget } from "@liftr/shared";
 import { defineStore } from "pinia";
 import { withLoadState } from "../lib/loadState";
 import {
@@ -75,7 +76,8 @@ export const useRoutineStore = defineStore("routine", {
         .map((re) => ({
           exerciseId: re.exerciseId,
           orderIndex: re.orderIndex,
-          targetSets: re.targetSets,
+          // A routine stored with out-of-range targets would otherwise be refused as a copy.
+          targetSets: re.targetSets.map(clampSetTarget),
           supersetGroup: re.supersetGroup,
           restBetweenSetsSeconds: re.restBetweenSetsSeconds,
           restAfterExerciseSeconds: re.restAfterExerciseSeconds,

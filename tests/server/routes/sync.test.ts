@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { LiftrDb } from "@liftr/db";
+import { workouts, type LiftrDb } from "@liftr/db";
 import { registerSyncRoutes } from "~server/routes/sync.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise } from "../helpers/testDb.js";
@@ -106,7 +106,7 @@ describe("POST /api/sync", () => {
           {
             clientId: "client-bad",
             type: "finish_workout",
-            payload: { workoutId: "workout-x", endedAt: "2026-01-01T11:00:00Z", pausedSeconds: 999_999 },
+            payload: { workoutId: "workout-x", endedAt: "not a date" },
           },
           {
             clientId: "client-good",
@@ -207,12 +207,35 @@ describe("POST /api/sync", () => {
       await expectInvalidItem(logSet({ reps: 1_000_001 }));
     });
 
-    it("rejects an absurdly large pausedSeconds on finish_workout", async () => {
-      await expectInvalidItem({
-        clientId: "client-1",
-        type: "finish_workout",
-        payload: { workoutId: "workout-1", endedAt: "2026-01-01T11:00:00Z", pausedSeconds: 999_999 },
+    it("finishes a queued workout paused for two days, storing at most 24h of pause", async () => {
+      const exercise = await insertTestExercise(db);
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/sync",
+        payload: {
+          items: [
+            {
+              clientId: "client-start",
+              type: "start_workout",
+              payload: {
+                id: "workout-paused",
+                startedAt: "2026-01-01T10:00:00Z",
+                exercises: [{ id: "we-paused", exerciseId: exercise.id, orderIndex: 0 }],
+              },
+            },
+            {
+              clientId: "client-finish",
+              type: "finish_workout",
+              payload: { workoutId: "workout-paused", endedAt: "2026-01-03T11:00:00Z", pausedSeconds: 172_800 },
+            },
+          ],
+        },
       });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json().results[1]).toMatchObject({ clientId: "client-finish", status: "created" });
+      const [stored] = await db.select().from(workouts);
+      expect(stored!.pausedSeconds).toBe(86_400);
     });
   });
 });

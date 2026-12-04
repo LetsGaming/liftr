@@ -4,7 +4,7 @@
  * logic, kept out of WorkoutPage.vue so it's testable without mounting the page: the litmus
  * test from this project's Vue conventions (domain logic doesn't need a component to run).
  */
-import { clampReps, clampWeightKg } from "@liftr/shared";
+import { clampSetTarget } from "@liftr/shared";
 import type { ActiveExercise } from "../stores/activeWorkoutStore";
 import type { Routine, RoutineExerciseInput } from "../stores/routineStore";
 
@@ -67,11 +67,7 @@ export function buildRoutineUpdate(routine: Routine, activeExercises: ActiveExer
       const active = byExerciseId.get(re.exerciseId);
       const targetSets = re.targetSets.map((stored, setIndex) => {
         // The server rejects the whole update for one stored out-of-range target.
-        const target = {
-          ...stored,
-          reps: clampReps(stored.reps, 1),
-          weightKg: stored.weightKg == null ? stored.weightKg : clampWeightKg(stored.weightKg),
-        };
+        const target = clampSetTarget(stored);
         const set = active?.sets.find((s) => s.index === setIndex && s.logged && !s.isWarmup);
         if (!set || !setBeatsTarget(set.weightKg, set.reps, target.weightKg, target.reps)) return target;
         return { reps: set.reps, weightKg: target.weightKg == null ? target.weightKg : set.weightKg };

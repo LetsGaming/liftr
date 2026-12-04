@@ -11,7 +11,7 @@
  * itself is never reassigned), same pattern the old RoutineBuilder.vue already used for its
  * `selected` Map.
  */
-import { clampReps, clampWeightKg, type SetKind } from "@liftr/shared";
+import { clampReps, clampSetTarget, clampWeightKg, type SetKind } from "@liftr/shared";
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import WizardHeader from "../patterns/WizardHeader.vue";
@@ -404,11 +404,7 @@ async function save() {
       // The server's schema requires integer reps and bounded values, and this is the single
       // choke point every save path (manual, suggested, or edited) funnels through, including
       // routines stored with out-of-range targets.
-      targetSets: cfg.sets.map((s) => ({
-        ...s,
-        reps: clampReps(Math.round(s.reps), 1),
-        weightKg: s.weightKg === null ? null : clampWeightKg(s.weightKg),
-      })),
+      targetSets: cfg.sets.map((s) => clampSetTarget({ ...s, reps: Math.round(s.reps) })),
       supersetGroup: supersetGroups.value[i] ?? null,
       restBetweenSetsSeconds: cfg.restBetweenSetsSeconds,
       restAfterExerciseSeconds: cfg.restAfterExerciseSeconds,

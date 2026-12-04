@@ -13,7 +13,7 @@ export const boundedNumber = (min: number, max: number) => z.number().finite().m
 /** Largest number of items the server accepts in one request. */
 export const SYNC_MAX_BATCH = 200;
 
-/** Longest pause a finish_workout may report. 24h is well beyond any real pause. */
+/** Most pause time a finish_workout stores. 24h is well beyond any real pause. */
 export const SYNC_MAX_PAUSED_SECONDS = 86_400;
 
 // Dates travel as ISO strings and parse to Date: the type argument types the wire side.
@@ -54,7 +54,14 @@ const logSetPayload = z.object({
 const finishWorkoutPayload = z.object({
   workoutId: z.string(),
   endedAt: wireDate(),
-  pausedSeconds: z.number().int().min(0).max(SYNC_MAX_PAUSED_SECONDS).default(0),
+  // Reduced, not rejected: older clients queued longer pauses, and a rejected finish_workout
+  // leaves the workout unfinished for good.
+  pausedSeconds: z
+    .number()
+    .int()
+    .min(0)
+    .default(0)
+    .transform((v) => Math.min(v, SYNC_MAX_PAUSED_SECONDS)),
   // Workout-level notes: see activeWorkoutStore.ts's finish(). Rides the same offline-safe
   // outbox path rather than a second online-only PATCH call bolted onto the finish flow.
   notes: z.string().max(500).nullable().optional(),
