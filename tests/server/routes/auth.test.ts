@@ -605,13 +605,13 @@ describe("first-time setup code", () => {
   });
 
   it("prints the preset code", async () => {
-    const { printed } = await buildLoggingApp("MY-OWN-CODE");
-    expect(printed()).toBe("MY-OWN-CODE");
+    const { printed } = await buildLoggingApp("MY-OWN-SETUP-CODE");
+    expect(printed()).toBe("MY-OWN-SETUP-CODE");
   });
 
   it("prints no code once the owner has a password", async () => {
     await setUserPassword(db, OWNER_ID, await hashPassword("ownerpass1"));
-    const { printed } = await buildLoggingApp("MY-OWN-CODE");
+    const { printed } = await buildLoggingApp("MY-OWN-SETUP-CODE");
     expect(printed()).toBeUndefined();
   });
 
@@ -620,5 +620,71 @@ describe("first-time setup code", () => {
     const results = await Promise.all([setup(app, SETUP_CODE), setup(app, SETUP_CODE)]);
     expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     expect(await db.query.sessions.findMany()).toHaveLength(1);
+  });
+});
+
+describe("login counters under a flood of junk usernames", () => {
+  /** More names than one limiter store holds (@fastify/rate-limit keeps 5000 keys). Sent in batches
+   *  that fit the password hash queue. */
+  async function floodUnknownNames(app: Awaited<ReturnType<typeof buildApp>>, remoteAddress: string) {
+    for (let i = 0; i < 5010; i += 10) {
+      await Promise.all(
+        Array.from({ length: 10 }, (_, j) =>
+          app.inject({
+            method: "POST",
+            url: "/api/auth/login",
+            remoteAddress,
+            payload: { username: `junk-${i + j}`, password: "wrong" },
+          }),
+        ),
+      );
+    }
+  }
+
+  it("keeps both limits of an existing user", async () => {
+    await setUserPassword(db, OWNER_ID, await hashPassword("ownerpass1"));
+    const app = await buildApp(db);
+    for (let address = 1; address <= 5; address++) {
+      for (let i = 0; i < 10; i++) await loginFrom(app, `10.0.1.${address}`, "wrong");
+    }
+
+    await floodUnknownNames(app, "10.0.1.1");
+
+    // The address-plus-username limit, then the username backstop.
+    expect((await loginFrom(app, "10.0.1.1", "ownerpass1")).statusCode).toBe(429);
+    expect((await loginFrom(app, "10.0.2.1", "ownerpass1")).statusCode).toBe(429);
+  }, 60000);
+
+  it("limits an unknown username like an existing one", async () => {
+    await setUserPassword(db, OWNER_ID, await hashPassword("ownerpass1"));
+    const app = await buildApp(db);
+    const attempts = async (username: string) => {
+      const seen: Array<[number, unknown]> = [];
+      for (let i = 0; i < 11; i++) {
+        const res = await app.inject({ method: "POST", url: "/api/auth/login", payload: { username, password: "wrong" } });
+        seen.push([res.statusCode, res.json()]);
+      }
+      return seen;
+    };
+
+    const existing = await attempts("owner");
+    expect(await attempts("nobody")).toEqual(existing);
+    expect(existing.at(-1)).toEqual([429, { error: "rate_limited" }]);
+    // Each unknown name has its own bucket.
+    expect((await attempts("someone-else"))[0]![0]).toBe(401);
+  });
+});
+
+describe("a full password hash queue", () => {
+  it("answers with its own error code, not the login limit's", async () => {
+    const app = await buildApp(db);
+    const results = await Promise.all(
+      Array.from({ length: 30 }, (_, i) =>
+        app.inject({ method: "POST", url: "/api/auth/login", payload: { username: `burst-${i}`, password: "wrong" } }),
+      ),
+    );
+    const refused = results.filter((r) => r.statusCode === 429);
+    expect(refused.length).toBeGreaterThan(0);
+    for (const res of refused) expect(res.json()).toEqual({ error: "server_busy" });
   });
 });

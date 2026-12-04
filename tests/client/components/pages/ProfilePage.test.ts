@@ -487,6 +487,22 @@ describe("ProfilePage", () => {
     expect(card.text()).toContain("Aktuelles Passwort falsch.");
   });
 
+  it("says the server is busy when the username change meets a full hash queue", async () => {
+    vi.mocked(authService.changeUsername).mockRejectedValue(new ApiError("server_busy", 429, undefined, "server_busy"));
+
+    const wrapper = mountWithProviders(ProfilePage);
+    await flushAsync();
+
+    const card = findCard(wrapper, "Anmeldedaten");
+    await card.find("input[autocomplete='username']").setValue("newname");
+    await card.find("input[autocomplete='current-password']").setValue("currentpass1");
+    await card.findAll("button").find((b) => b.text() === "Benutzername ändern")!.trigger("click");
+    await flushAsync();
+
+    expect(card.text()).toContain("Der Server ist gerade ausgelastet.");
+    expect(card.text()).not.toContain("15 Minuten");
+  });
+
   it("changes the password and reports other devices were signed out", async () => {
     vi.mocked(authService.changePassword).mockResolvedValue(undefined);
 

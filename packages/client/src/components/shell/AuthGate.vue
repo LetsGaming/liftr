@@ -33,12 +33,13 @@ function getInviteCodeFromUrl(): string | null {
 }
 
 /**
- * Names the rejections the user can act on: a 429 (a login limit or a busy server, wait and
- * retry), a wrong setup code, and `password_too_common`. Every other failure (bad invite code,
+ * Names the rejections the user can act on: a busy server (retry soon), a spent login limit
+ * (wait), a wrong setup code, and `password_too_common`. Every other failure (bad invite code,
  * taken username, plain validation failures) falls through to `fallback`.
  */
 function describeAuthError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
+    if (err.code === "server_busy") return t("profile.errors.serverBusy");
     if (err.status === 429) return t("profile.errors.tooManyAttempts");
     if (err.code === "invalid_setup_code") return t("shell.authGate.invalidSetupCode");
     if (err.status === 400 && err.code === "password_too_common") {

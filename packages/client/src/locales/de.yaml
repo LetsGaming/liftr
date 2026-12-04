@@ -135,6 +135,7 @@ profile:
     checkFailed: "Update-Prüfung fehlgeschlagen. Später erneut versuchen."
   errors:
     tooManyAttempts: "Zu viele Versuche. Bitte warte 15 Minuten."
+    serverBusy: "Der Server ist gerade ausgelastet. Bitte versuche es gleich noch einmal."
     usernameTaken: "Benutzername bereits vergeben."
     passwordTooWeak: "Passwort zu unsicher. Bitte wähle ein anderes Passwort."
     displayNameChangeFailed: "Anzeigename konnte nicht geändert werden."

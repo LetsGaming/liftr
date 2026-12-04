@@ -38,7 +38,7 @@ const MAX_QUEUED_HASHES = 8;
 let runningHashes = 0;
 const queuedHashes: Array<() => void> = [];
 
-class HashQueueFullError extends Error {
+export class HashQueueFullError extends Error {
   readonly statusCode = 429;
   constructor() {
     super("too many password hashes in progress");

@@ -63,7 +63,9 @@ was built on).
   minutes with `@fastify/rate-limit`. `login` allows 10 tries per client address and username, so
   bad tries from one address do not lock that user elsewhere. A looser limit of 50 tries per
   username, from all addresses together, bounds guessing from many addresses; a try that the first
-  limit refuses does not count toward it. `setup` and `register` allow 10 tries per client address
+  limit refuses does not count toward it. Existing and unknown usernames have the same limits and
+  answers, but separate counters: each store keeps its last 5000 keys, and in one store a flood of
+  made-up names would reset the counters of a real account. `setup` and `register` allow 10 tries per client address
   (a username in the key would let an invite-code guesser pick a new one on each try). An IPv6
   client is counted by its /64 network. The two password-gated PATCH routes above allow 10 tries per
   authenticated `userId` (`lib/rateLimit.ts`'s `userRateLimit`). The counters are in memory, so a
@@ -74,11 +76,13 @@ was built on).
   Whoever can connect from a trusted address can claim any client address.
 - **Password hashing load**: one scrypt run holds about 128 MiB. At most two run at once and a
   short queue waits (`packages/server/src/lib/passwords.ts`); beyond that the server answers `429`,
-  so parallel logins cannot exceed the container's memory limit.
+  (`{ "error": "server_busy" }`), so parallel logins cannot exceed the container's memory limit.
 - **Username enumeration resistance**: a nonexistent username still pays the full scrypt cost
   against a dummy hash before returning `401`, so a wrong-password check and an unknown-username
   check take statistically indistinguishable time (`routes/auth.ts`'s `dummyPasswordHashPromise`).
-  The credential-change routes don't need this: the caller is already authenticated, so there's no
+  The login limits leave one gap: a flood of more than 5000 made-up names can push out the counters
+  of an unknown name but not those of an existing one, so someone who locks a name, floods, and
+  tries it again can learn whether it exists. The credential-change routes don't need this: the caller is already authenticated, so there's no
   username to enumerate.
 - This is still deliberately minimal for a homelab-scale app: the design bet is that the reverse
   proxy in front of Liftr is the outer perimeter, real per-person login is the inner gate, and

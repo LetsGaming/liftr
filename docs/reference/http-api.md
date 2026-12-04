@@ -42,8 +42,9 @@ wired up in `app.ts`'s `onRequest` hook for every request whose URL starts with 
   connecting address, or the `X-Forwarded-For` one behind a proxy named in `LIFTR_TRUST_PROXY`.
   See [SECURITY.md](../SECURITY.md#auth-model).
 - Every route that hashes or checks a password (setup, login, register, the two credential
-  changes) can also answer `429` when too many password hashes are already in progress.
-- A refusal is `429 { "error": "rate_limited" }`.
+  changes) can also answer `429 { "error": "server_busy" }` when too many password hashes are
+  already in progress. Such a request still counts toward its rate limit.
+- A rate-limit refusal is `429 { "error": "rate_limited" }`.
 
 ## Auth routes (`auth.ts`)
 

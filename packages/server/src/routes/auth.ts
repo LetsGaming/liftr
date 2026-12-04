@@ -6,7 +6,7 @@ import { generateSessionToken, hashSessionToken } from "../lib/sessionTokens.js"
 import { COMMON_PASSWORD_MESSAGE, isCommonPassword } from "../lib/commonPasswords.js";
 import { deviceLabel } from "../lib/deviceLabel.js";
 import { addressKey, userRateLimit } from "../lib/rateLimit.js";
-import { createSetupCode, matchesSetupCode } from "../lib/setupCode.js";
+import { createSetupCode, matchesSetupCode, MAX_SETUP_CODE_LENGTH } from "../lib/setupCode.js";
 import {
   createSession,
   deleteOtherSessionsForUser,
@@ -39,7 +39,7 @@ const passwordSchema = z
   .refine((pw) => !isCommonPassword(pw), { message: COMMON_PASSWORD_MESSAGE });
 
 // A missing code is a wrong code (403), not a malformed request.
-const setupInput = z.object({ password: passwordSchema, setupCode: z.string().max(128).default("") });
+const setupInput = z.object({ password: passwordSchema, setupCode: z.string().max(MAX_SETUP_CODE_LENGTH).default("") });
 const loginInput = z.object({ username: usernameSchema, password: z.string() });
 const registerInput = z.object({ code: z.string().length(8), username: usernameSchema, password: passwordSchema });
 const changePasswordInput = z.object({ currentPassword: z.string(), newPassword: passwordSchema });
@@ -69,10 +69,15 @@ const addressRateLimit = {
 /** Two budgets for login, checked in order: address plus username, then username alone. A try the
  *  first one refuses never reaches the second. `@fastify/rate-limit` runs only one limiter per
  *  request through route config, so both are checked by hand. Needs the parsed body, so it must run
- *  as a preHandler. */
-function loginRateLimit(app: ZodFastifyInstance) {
+ *  as a preHandler.
+ *
+ *  Existing and unknown usernames have the same limits in separate stores. A store keeps its last
+ *  5000 keys and the caller picks the username, so in one store a flood of made-up names would push
+ *  out, and so reset, the counters of a real account. */
+function loginRateLimit(app: ZodFastifyInstance, db: LiftrDb) {
   const username = (req: FastifyRequest) => (req.body as z.infer<typeof loginInput>).username;
-  const limiters = [
+  // Each createRateLimit call gets its own store.
+  const budgets = () => [
     app.createRateLimit({
       max: ATTEMPTS_PER_ADDRESS,
       timeWindow: AUTH_WINDOW,
@@ -80,7 +85,10 @@ function loginRateLimit(app: ZodFastifyInstance) {
     }),
     app.createRateLimit({ max: LOGIN_ATTEMPTS_PER_USERNAME, timeWindow: AUTH_WINDOW, keyGenerator: username }),
   ];
+  const existingUser = budgets();
+  const unknownName = budgets();
   return async (req: FastifyRequest, reply: FastifyReply) => {
+    const limiters = (await findUserByUsername(db, username(req))) ? existingUser : unknownName;
     for (const limit of limiters) {
       const result = await limit(req);
       if (!result.isAllowed && result.isExceeded) {
@@ -158,7 +166,7 @@ export function registerAuthRoutes(app: ZodFastifyInstance, db: LiftrDb, options
   app.post(
     "/api/auth/login",
     {
-      preHandler: loginRateLimit(app),
+      preHandler: loginRateLimit(app, db),
       schema: { body: loginInput, response: { 200: tokenResponse, 401: errorResponse, 429: errorResponse } },
     },
     async (req, reply) => {

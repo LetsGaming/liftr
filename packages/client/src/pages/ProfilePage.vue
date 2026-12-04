@@ -196,6 +196,7 @@ async function removeMemberAndRefresh(id: string) {
  *  gets its own message per call site instead of AuthGate's generic one. */
 function describeCredentialError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
+    if (err.code === "server_busy") return t("profile.errors.serverBusy");
     if (err.status === 429) return t("profile.errors.tooManyAttempts");
     if (err.status === 409) return t("profile.errors.usernameTaken");
     if (err.status === 400 && err.code === "password_too_common") {

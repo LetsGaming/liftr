@@ -16,6 +16,7 @@ import { dbErrorReporter, fileErrorReporter } from "./lib/errorReporters.js";
 import { reportError, type ErrorReporter } from "./lib/errorReporting.js";
 import { COMMON_PASSWORD_MESSAGE } from "./lib/commonPasswords.js";
 import { ConflictError, NotFoundError } from "./lib/errors.js";
+import { HashQueueFullError } from "./lib/passwords.js";
 import { recomputeAllCardioRanks } from "./services/runRankService.js";
 import { repairImpossibleRunValues } from "./services/startupRepair.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -138,6 +139,10 @@ export function configureApp(
     }
     if (error instanceof ConflictError) {
       return reply.code(409).send({ error: "conflict", detail: error.message });
+    }
+    if (error instanceof HashQueueFullError) {
+      // Its own code: this clears in seconds, unlike a spent rate limit.
+      return reply.code(429).send({ error: "server_busy" });
     }
     if (error.statusCode === 429) {
       // Thrown by @fastify/rate-limit (see routes/auth.ts's per-route config): a real client

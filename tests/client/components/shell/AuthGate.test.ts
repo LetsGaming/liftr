@@ -341,6 +341,24 @@ describe("AuthGate", () => {
     expect(mockPost).not.toHaveBeenCalled();
   });
 
+  it("says the server is busy, not to wait 15 minutes, when the hash queue is full", async () => {
+    mockGet.mockImplementation((path: string) => {
+      if (path === "/api/auth/status") return Promise.resolve({ needsSetup: false });
+      return Promise.reject(new ApiError("unauthorized", 401));
+    });
+    mockPost.mockRejectedValue(new ApiError("server_busy", 429, undefined, "server_busy"));
+    const wrapper = mountWithProviders(AuthGate);
+    await flushPromises();
+
+    await wrapper.find("input[aria-label='Benutzername']").setValue("owner");
+    await wrapper.find("input[type='password']").setValue("ownerpass1");
+    await wrapper.find("button.btn-primary").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Der Server ist gerade ausgelastet.");
+    expect(wrapper.text()).not.toContain("15 Minuten");
+  });
+
   it("names a wrong setup code as the reason", async () => {
     mockGet.mockResolvedValue({ needsSetup: true });
     mockPost.mockRejectedValue(new ApiError("invalid_setup_code", 403, undefined, "invalid_setup_code"));

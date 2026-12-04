@@ -131,6 +131,7 @@ profile:
     checkFailed: "Update check failed. Try again later."
   errors:
     tooManyAttempts: "Too many attempts. Please wait 15 minutes."
+    serverBusy: "The server is busy. Please try again in a moment."
     usernameTaken: "Username is already taken."
     passwordTooWeak: "Password too weak. Please choose a different password."
     displayNameChangeFailed: "Couldn't change display name."
