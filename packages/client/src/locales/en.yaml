@@ -871,6 +871,9 @@ shell:
     submitJoin: Join
     submitLogin: Log in
     forgotPasswordHint: "Forgot your password? The server operator can reset it."
+    setupCodePlaceholder: Setup code
+    setupCodeHint: "The code is in the server log:"
+    invalidSetupCode: Wrong setup code.
     setupFailed: Setup failed.
     loginFailed: Wrong username or password.
     joinFailed: Invalid invite code or username already taken.

@@ -30,6 +30,38 @@ const SCRYPT_P = 1;
 const SCRYPT_MAXMEM = 256 * 1024 * 1024;
 const ALGO_TAG = "scrypt";
 
+/** At production cost one scrypt run holds ~128 MiB. Two runs fit in the container's 512 MiB limit
+ *  (docker-compose.yml); libuv's default of four would not. The queue is short, so a burst gets a
+ *  fast 429 instead of requests that wait longer than a client does. */
+const MAX_CONCURRENT_HASHES = 2;
+const MAX_QUEUED_HASHES = 8;
+let runningHashes = 0;
+const queuedHashes: Array<() => void> = [];
+
+class HashQueueFullError extends Error {
+  readonly statusCode = 429;
+  constructor() {
+    super("too many password hashes in progress");
+  }
+}
+
+async function deriveKey(password: string, salt: Buffer, keylen: number, options: ScryptOptions): Promise<Buffer> {
+  if (runningHashes < MAX_CONCURRENT_HASHES) {
+    runningHashes++;
+  } else {
+    if (queuedHashes.length >= MAX_QUEUED_HASHES) throw new HashQueueFullError();
+    await new Promise<void>((resolve) => queuedHashes.push(resolve));
+  }
+  try {
+    return await scryptAsync(password, salt, keylen, options);
+  } finally {
+    // A finished run hands its slot straight to the next waiter, so the count does not change.
+    const next = queuedHashes.shift();
+    if (next) next();
+    else runningHashes--;
+  }
+}
+
 /** Hashes a password with a fresh random salt. Stored format is self-describing so future
  *  parameter/algorithm changes can be rolled out without invalidating existing hashes:
  *
@@ -38,12 +70,12 @@ const ALGO_TAG = "scrypt";
  *  where N/r/p are the actual scrypt cost parameters used (decimal), salt/hash are hex. */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  const derived = (await scryptAsync(password, salt, KEY_LENGTH, {
+  const derived = await deriveKey(password, salt, KEY_LENGTH, {
     N: SCRYPT_N,
     r: SCRYPT_R,
     p: SCRYPT_P,
     maxmem: SCRYPT_MAXMEM,
-  })) as Buffer;
+  });
   return `${ALGO_TAG}:${SCRYPT_N}:${SCRYPT_R}:${SCRYPT_P}:${salt.toString("hex")}:${derived.toString("hex")}`;
 }
 
@@ -52,7 +84,8 @@ export async function hashPassword(password: string): Promise<string> {
  *  the hash for comparison uses whatever cost parameters actually produced it: this is what makes
  *  the format tolerate a future parameter change without invalidating hashes made under the old one.
  *  Any malformed/wrong-shaped input (wrong part count, non-numeric N/r/p, wrong algorithm tag, or a
- *  hex/length mismatch) is treated as a mismatch and returns `false` rather than throwing. */
+ *  hex/length mismatch) is treated as a mismatch and returns `false` rather than throwing. A full
+ *  hash queue does throw: it says nothing about the password. */
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const parts = stored.split(":");
   if (parts.length !== 6) return false;
@@ -80,13 +113,14 @@ export async function verifyPassword(password: string, stored: string): Promise<
 
   let derived: Buffer;
   try {
-    derived = (await scryptAsync(password, salt, expected.length, {
+    derived = await deriveKey(password, salt, expected.length, {
       N,
       r,
       p,
       maxmem: SCRYPT_MAXMEM,
-    })) as Buffer;
-  } catch {
+    });
+  } catch (err) {
+    if (err instanceof HashQueueFullError) throw err;
     return false;
   }
 

@@ -37,11 +37,13 @@ wired up in `app.ts`'s `onRequest` hook for every request whose URL starts with 
 - This resolves a real per-person `userId`/`role` (inline in `auth.ts`'s `requireAuth`), not a
   single shared identity: every per-user table/route is scoped by that resolved `userId` (see
   [ADR 0006](../adr/0006-multi-user-hardening.md) for the schema groundwork this was built on).
-- `/api/auth/setup` and `/api/auth/login` are additionally rate-limited (10 attempts / 15 minutes,
-  keyed by username). `/api/auth/register` is separately rate-limited at the same 10/15-minute
-  budget but keyed purely by request IP, never by username: an attacker guessing an invite code
-  can pick a fresh throwaway username on every attempt, which would make a username-keyed bucket
-  never actually engage for that route. See [SECURITY.md](../SECURITY.md#auth-model).
+- Rate limits, per 15 minutes: `login` 10 per client address and username, plus 50 per username
+  from all addresses; `setup` and `register` 10 per client address. The client address is the
+  connecting address, or the `X-Forwarded-For` one behind a proxy named in `LIFTR_TRUST_PROXY`.
+  See [SECURITY.md](../SECURITY.md#auth-model).
+- Every route that hashes or checks a password (setup, login, register, the two credential
+  changes) can also answer `429` when too many password hashes are already in progress.
+- A refusal is `429 { "error": "rate_limited" }`.
 
 ## Auth routes (`auth.ts`)
 
@@ -55,9 +57,11 @@ Response `200`: `{ needsSetup: boolean }`
 
 ### `POST /api/auth/setup`
 One-time: sets the owner's password. Public. `409 { "error": "already_set_up" }` if setup already
-ran.
+ran, or if another request completed it first. `403 { "error": "invalid_setup_code" }` for a missing
+or wrong setup code.
 
-Request body: `{ password: string }` (min 8 chars, rejected if it's a common/guessable password;
+Request body: `{ password: string; setupCode: string }` (`setupCode`: the code from the server log,
+or `LIFTR_SETUP_CODE`; case, spaces and hyphens do not matter. `password`: min 8 chars, rejected if it's a common/guessable password;
 see [SECURITY.md](../SECURITY.md#auth-model)) · `400 { "error": "password_too_common" }` for that
 rejection specifically, distinct from the generic `invalid_request` other validation failures use.
 

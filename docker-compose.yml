@@ -19,7 +19,8 @@ services:
       # the only thing a custom host port should ever change.
       PORT: "3001"
     ports:
-      - "${LIFTR_HOST_PORT:-3001}:3001"
+      # Only this machine can connect by default. Set LIFTR_HOST_BIND=0.0.0.0 in .env for LAN access.
+      - "${LIFTR_HOST_BIND:-127.0.0.1}:${LIFTR_HOST_PORT:-3001}:3001"
     volumes:
       - liftr-data:/data
     healthcheck:

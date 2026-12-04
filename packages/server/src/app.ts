@@ -180,6 +180,7 @@ export async function buildApp() {
       // 1MB, Fastify's own default, made explicit rather than implicit so an oversized request
       // cleanly 413s instead of surfacing as a bare, unexplained 500.
       bodyLimit: 1_048_576,
+      trustProxy: env.trustProxy,
     }),
     {
       onUnexpectedError: (error, request) => {
@@ -266,7 +267,7 @@ export async function buildApp() {
     app.log.error({ err }, "cardio standards self-heal failed");
   }
 
-  registerAuthRoutes(app, db);
+  registerAuthRoutes(app, db, { setupCode: env.setupCode });
   registerMemberRoutes(app, db);
   registerDiagnosticsRoutes(app, db);
   registerExerciseRoutes(app, db, imagesRoot);

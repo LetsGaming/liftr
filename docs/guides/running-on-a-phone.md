@@ -37,6 +37,8 @@ To install it:
 4. On first launch, enter your self-hosted server's address on the one-time server-URL screen
    (`ServerGate`) before you can log in: unlike the PWA, a native build has no server address
    baked in at build time, so it has to be told where to find your instance.
+   A Docker install accepts connections from the server machine only by default: see
+   [who can connect](../operations/docker-deployment.md#who-can-connect).
 
 Because every release is signed with the same keystore, installing a newer release's APK later
 will upgrade in place rather than requiring an uninstall, as long as that keystore hasn't

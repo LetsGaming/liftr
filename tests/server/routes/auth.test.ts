@@ -1,5 +1,5 @@
 import rateLimit from "@fastify/rate-limit";
-import Fastify from "fastify";
+import Fastify, { type FastifyServerOptions } from "fastify";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { LiftrDb } from "@liftr/db";
 import { configureApp } from "~server/app.js";
@@ -11,15 +11,17 @@ import { createInviteCode, findUserByUsername, setUserPassword } from "~server/r
 
 let db: LiftrDb;
 
+const SETUP_CODE = "TEST-SETUP-CODE";
+
 const PUBLIC_AUTH_ROUTES = new Set(["/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/register"]);
 
-async function buildApp(db: LiftrDb) {
-  const app = configureApp(Fastify({ logger: false }));
+async function buildApp(db: LiftrDb, fastifyOptions: FastifyServerOptions = { logger: false }, setupCode: string | undefined = SETUP_CODE) {
+  const app = configureApp(Fastify(fastifyOptions));
   // Mirrors app.ts's registration (global: false: only routes with their own `config.rateLimit`,
   // set in routes/auth.ts, are actually limited). A fresh app per test gives each test its own
   // rate-limit counter, so this doesn't bleed between tests.
   await app.register(rateLimit, { global: false });
-  registerAuthRoutes(app, db);
+  registerAuthRoutes(app, db, { setupCode });
   // Every /api/auth/* route except the four public ones needs requireAuth wired the same way
   // app.ts wires it in production (app.ts's own isPublicRoute allowlist).
   app.addHook("onRequest", async (request, reply) => {
@@ -52,14 +54,14 @@ describe("GET /api/auth/status", () => {
 describe("POST /api/auth/setup", () => {
   it("sets the owner's password and returns a usable token", async () => {
     const app = await buildApp(db);
-    const res = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { password: "ownerpass1" } });
+    const res = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { setupCode: SETUP_CODE, password: "ownerpass1" } });
     expect(res.statusCode).toBe(200);
     expect(typeof res.json().token).toBe("string");
   });
 
   it("rejects a password shorter than 8 characters", async () => {
     const app = await buildApp(db);
-    const res = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { password: "short" } });
+    const res = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { setupCode: SETUP_CODE, password: "short" } });
     expect(res.statusCode).toBe(400);
   });
 
@@ -68,7 +70,7 @@ describe("POST /api/auth/setup", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/auth/setup",
-      payload: { password: "aaaaaaaa" },
+      payload: { setupCode: SETUP_CODE, password: "aaaaaaaa" },
     });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toEqual({ error: "password_too_common" });
@@ -81,15 +83,15 @@ describe("POST /api/auth/setup", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/auth/setup",
-      payload: { password: "a".repeat(129) },
+      payload: { setupCode: SETUP_CODE, password: "a".repeat(129) },
     });
     expect(res.statusCode).toBe(400);
   });
 
   it("refuses to run again once setup is already done", async () => {
     const app = await buildApp(db);
-    await app.inject({ method: "POST", url: "/api/auth/setup", payload: { password: "ownerpass1" } });
-    const res = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { password: "different1" } });
+    await app.inject({ method: "POST", url: "/api/auth/setup", payload: { setupCode: SETUP_CODE, password: "ownerpass1" } });
+    const res = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { setupCode: SETUP_CODE, password: "different1" } });
     expect(res.statusCode).toBe(409);
   });
 });
@@ -176,7 +178,7 @@ describe("POST /api/auth/register", () => {
 describe("GET /api/auth/me and POST /api/auth/logout", () => {
   it("me returns the current user's identity", async () => {
     const app = await buildApp(db);
-    const setupRes = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { password: "ownerpass1" } });
+    const setupRes = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { setupCode: SETUP_CODE, password: "ownerpass1" } });
     const token = setupRes.json().token;
     const res = await app.inject({ method: "GET", url: "/api/auth/me", headers: { authorization: `Bearer ${token}` } });
     expect(res.json()).toMatchObject({ username: "owner", role: "owner" });
@@ -184,7 +186,7 @@ describe("GET /api/auth/me and POST /api/auth/logout", () => {
 
   it("logout invalidates the token", async () => {
     const app = await buildApp(db);
-    const setupRes = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { password: "ownerpass1" } });
+    const setupRes = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { setupCode: SETUP_CODE, password: "ownerpass1" } });
     const token = setupRes.json().token;
     await app.inject({ method: "POST", url: "/api/auth/logout", headers: { authorization: `Bearer ${token}` } });
     const res = await app.inject({ method: "GET", url: "/api/auth/me", headers: { authorization: `Bearer ${token}` } });
@@ -195,7 +197,7 @@ describe("GET /api/auth/me and POST /api/auth/logout", () => {
 describe("DELETE /api/auth/me", () => {
   it("owner cannot self-delete", async () => {
     const app = await buildApp(db);
-    const setupRes = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { password: "ownerpass1" } });
+    const setupRes = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { setupCode: SETUP_CODE, password: "ownerpass1" } });
     const token = setupRes.json().token;
     const res = await app.inject({ method: "DELETE", url: "/api/auth/me", headers: { authorization: `Bearer ${token}` } });
     expect(res.statusCode).toBe(400);
@@ -267,7 +269,7 @@ describe("POST /api/auth/login rate limiting", () => {
 });
 
 async function setupOwner(app: Awaited<ReturnType<typeof buildApp>>, password = "ownerpass1") {
-  const res = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { password } });
+  const res = await app.inject({ method: "POST", url: "/api/auth/setup", payload: { setupCode: SETUP_CODE, password } });
   return res.json().token as string;
 }
 
@@ -490,5 +492,133 @@ describe("POST /api/auth/register rate limiting", () => {
       lastStatus = res.statusCode;
     }
     expect(lastStatus).toBe(429);
+  });
+});
+
+const OWNER_ID = "00000000-0000-4000-8000-000000000001";
+
+async function loginFrom(
+  app: Awaited<ReturnType<typeof buildApp>>,
+  remoteAddress: string,
+  password: string,
+  headers: Record<string, string> = {},
+) {
+  return app.inject({
+    method: "POST",
+    url: "/api/auth/login",
+    remoteAddress,
+    headers,
+    payload: { username: "owner", password },
+  });
+}
+
+describe("login limits per address and username", () => {
+  beforeEach(async () => {
+    await setUserPassword(db, OWNER_ID, await hashPassword("ownerpass1"));
+  });
+
+  it("ten bad tries from one address do not lock the same user from another", async () => {
+    const app = await buildApp(db);
+    for (let i = 0; i < 10; i++) expect((await loginFrom(app, "10.0.0.1", "wrong")).statusCode).toBe(401);
+
+    const locked = await loginFrom(app, "10.0.0.1", "ownerpass1");
+    expect(locked.statusCode).toBe(429);
+    expect(locked.json()).toEqual({ error: "rate_limited" });
+    expect(Number(locked.headers["retry-after"])).toBeGreaterThan(0);
+
+    expect((await loginFrom(app, "10.0.0.2", "ownerpass1")).statusCode).toBe(200);
+  });
+
+  // A refused try must not count against the username, or one address could still lock the user.
+  it("does not count refused tries against the username", async () => {
+    const app = await buildApp(db);
+    for (let i = 0; i < 80; i++) await loginFrom(app, "10.0.0.1", "wrong");
+    expect((await loginFrom(app, "10.0.0.2", "ownerpass1")).statusCode).toBe(200);
+  });
+
+  it("limits one username across many addresses", async () => {
+    const app = await buildApp(db);
+    for (let address = 1; address <= 5; address++) {
+      for (let i = 0; i < 10; i++) expect((await loginFrom(app, `10.0.1.${address}`, "wrong")).statusCode).toBe(401);
+    }
+    expect((await loginFrom(app, "10.0.2.1", "ownerpass1")).statusCode).toBe(429);
+  });
+
+  it("treats one IPv6 /64 network as one address", async () => {
+    const app = await buildApp(db);
+    for (let i = 0; i < 10; i++) await loginFrom(app, `2001:db8:1:1::${i + 1}`, "wrong");
+    expect((await loginFrom(app, "2001:db8:1:1::ffff", "wrong")).statusCode).toBe(429);
+  });
+
+  it("ignores X-Forwarded-For when no proxy is trusted", async () => {
+    const app = await buildApp(db);
+    for (let i = 0; i < 10; i++) await loginFrom(app, "127.0.0.1", "wrong", { "x-forwarded-for": `203.0.113.${i}` });
+    expect((await loginFrom(app, "127.0.0.1", "wrong", { "x-forwarded-for": "203.0.113.99" })).statusCode).toBe(429);
+  });
+
+  it("limits by the forwarded client address behind a trusted proxy", async () => {
+    const app = await buildApp(db, { logger: false, trustProxy: ["127.0.0.1"] });
+    for (let i = 0; i < 10; i++) await loginFrom(app, "127.0.0.1", "wrong", { "x-forwarded-for": "203.0.113.1" });
+    expect((await loginFrom(app, "127.0.0.1", "wrong", { "x-forwarded-for": "203.0.113.1" })).statusCode).toBe(429);
+    expect((await loginFrom(app, "127.0.0.1", "ownerpass1", { "x-forwarded-for": "203.0.113.2" })).statusCode).toBe(200);
+  });
+});
+
+describe("first-time setup code", () => {
+  function setup(app: Awaited<ReturnType<typeof buildApp>>, setupCode?: string) {
+    return app.inject({ method: "POST", url: "/api/auth/setup", payload: { password: "ownerpass1", setupCode } });
+  }
+
+  /** The app under a code the server generates itself, plus everything it logged. */
+  async function buildLoggingApp(preset?: string) {
+    const lines: string[] = [];
+    const stream = { write: (line: string) => void lines.push(line) };
+    const app = await buildApp(db, { logger: { level: "warn", stream } }, preset ?? "");
+    await app.ready();
+    const printed = () => /setup code: ([A-Z0-9-]+)/.exec(lines.join(""))?.[1];
+    return { app, printed };
+  }
+
+  it("setup without the code is rejected", async () => {
+    const app = await buildApp(db);
+    for (const setupCode of [undefined, "", "WRONG-CODE"]) {
+      const res = await setup(app, setupCode);
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toEqual({ error: "invalid_setup_code" });
+    }
+    const status = await app.inject({ method: "GET", url: "/api/auth/status" });
+    expect(status.json()).toEqual({ needsSetup: true });
+  });
+
+  it("accepts the code in lower case and without separators", async () => {
+    const app = await buildApp(db);
+    expect((await setup(app, " testsetupcode ")).statusCode).toBe(200);
+  });
+
+  it("prints a random code at startup that completes setup", async () => {
+    const first = await buildLoggingApp();
+    const second = await buildLoggingApp();
+    const code = first.printed();
+    expect(code).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/);
+    expect(second.printed()).not.toBe(code);
+    expect((await setup(first.app, code)).statusCode).toBe(200);
+  });
+
+  it("prints the preset code", async () => {
+    const { printed } = await buildLoggingApp("MY-OWN-CODE");
+    expect(printed()).toBe("MY-OWN-CODE");
+  });
+
+  it("prints no code once the owner has a password", async () => {
+    await setUserPassword(db, OWNER_ID, await hashPassword("ownerpass1"));
+    const { printed } = await buildLoggingApp("MY-OWN-CODE");
+    expect(printed()).toBeUndefined();
+  });
+
+  it("two concurrent setups yield one success", async () => {
+    const app = await buildApp(db);
+    const results = await Promise.all([setup(app, SETUP_CODE), setup(app, SETUP_CODE)]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(await db.query.sessions.findMany()).toHaveLength(1);
   });
 });

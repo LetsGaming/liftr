@@ -875,6 +875,9 @@ shell:
     submitJoin: Beitreten
     submitLogin: Anmelden
     forgotPasswordHint: "Passwort vergessen? Der Server-Betreiber kann es zurücksetzen."
+    setupCodePlaceholder: Einrichtungscode
+    setupCodeHint: "Der Code steht im Server-Log:"
+    invalidSetupCode: Einrichtungscode falsch.
     setupFailed: Einrichtung fehlgeschlagen.
     loginFailed: Benutzername oder Passwort falsch.
     joinFailed: Einladungscode ungültig oder Benutzername bereits vergeben.

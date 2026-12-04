@@ -133,11 +133,12 @@ describe("AuthGate", () => {
     const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
     await flushPromises();
 
+    await wrapper.find("input[aria-label='Einrichtungscode']").setValue("ABCD-EFGH");
     await wrapper.find("input[type='password']").setValue("ownerpass1");
     await wrapper.find("button.btn-primary").trigger("click");
     await flushPromises();
 
-    expect(mockPost).toHaveBeenCalledWith("/api/auth/setup", { password: "ownerpass1" });
+    expect(mockPost).toHaveBeenCalledWith("/api/auth/setup", { password: "ownerpass1", setupCode: "ABCD-EFGH" });
     expect(mockSetToken).toHaveBeenCalledWith("owner-token");
     expect(wrapper.find(".protected").exists()).toBe(true);
     // App.vue re-runs its App-mount store loads (streak/xp/settings/overallRank) off this emit;
@@ -245,6 +246,7 @@ describe("AuthGate", () => {
     const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
     await flushPromises();
 
+    await wrapper.find("input[aria-label='Einrichtungscode']").setValue("ABCD-EFGH");
     await wrapper.find("input[type='password']").setValue("password1");
     await wrapper.find("button.btn-primary").trigger("click");
     await flushPromises();
@@ -260,6 +262,7 @@ describe("AuthGate", () => {
     const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
     await flushPromises();
 
+    await wrapper.find("input[aria-label='Einrichtungscode']").setValue("ABCD-EFGH");
     await wrapper.find("input[type='password']").setValue("short1");
     await wrapper.find("button.btn-primary").trigger("click");
     await flushPromises();
@@ -286,6 +289,7 @@ describe("AuthGate", () => {
     const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
     await flushPromises();
 
+    await wrapper.find("input[aria-label='Einrichtungscode']").setValue("ABCD-EFGH");
     const input = wrapper.find("input[aria-label='Passwort']");
     await input.setValue("ownerpass1");
     await input.trigger("keyup.enter");
@@ -293,5 +297,61 @@ describe("AuthGate", () => {
 
     expect(mockSetToken).toHaveBeenCalledWith("owner-token");
     expect(wrapper.find(".protected").exists()).toBe(true);
+  });
+
+  it("tells the owner where to find the setup code, on the setup form only", async () => {
+    mockGet.mockResolvedValue({ needsSetup: true });
+    const wrapper = mountWithProviders(AuthGate);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("docker compose logs liftr");
+
+    mockGet.mockImplementation((path: string) => {
+      if (path === "/api/auth/status") return Promise.resolve({ needsSetup: false });
+      return Promise.reject(new ApiError("unauthorized", 401));
+    });
+    const login = mountWithProviders(AuthGate);
+    await flushPromises();
+
+    expect(login.find("input[aria-label='Einrichtungscode']").exists()).toBe(false);
+    expect(login.text()).not.toContain("docker compose logs liftr");
+  });
+
+  it("keeps the setup button disabled until a code is entered", async () => {
+    mockGet.mockResolvedValue({ needsSetup: true });
+    const wrapper = mountWithProviders(AuthGate);
+    await flushPromises();
+
+    await wrapper.find("input[type='password']").setValue("ownerpass1");
+    expect(wrapper.find("button.btn-primary").attributes("disabled")).toBeDefined();
+    await wrapper.find("input[aria-label='Einrichtungscode']").setValue("ABCD-EFGH");
+    expect(wrapper.find("button.btn-primary").attributes("disabled")).toBeUndefined();
+  });
+
+  it("does not send the setup request on Enter without a code", async () => {
+    mockGet.mockResolvedValue({ needsSetup: true });
+    const wrapper = mountWithProviders(AuthGate);
+    await flushPromises();
+
+    const input = wrapper.find("input[aria-label='Passwort']");
+    await input.setValue("ownerpass1");
+    await input.trigger("keyup.enter");
+    await flushPromises();
+
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("names a wrong setup code as the reason", async () => {
+    mockGet.mockResolvedValue({ needsSetup: true });
+    mockPost.mockRejectedValue(new ApiError("invalid_setup_code", 403, undefined, "invalid_setup_code"));
+    const wrapper = mountWithProviders(AuthGate);
+    await flushPromises();
+
+    await wrapper.find("input[aria-label='Einrichtungscode']").setValue("WRONG");
+    await wrapper.find("input[type='password']").setValue("ownerpass1");
+    await wrapper.find("button.btn-primary").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Einrichtungscode falsch.");
   });
 });

@@ -16,6 +16,12 @@ const serverVersion = (
   JSON.parse(readFileSync(path.join(repoRoot, "packages/server/package.json"), "utf8")) as { version: string }
 ).version;
 
+function commaList(value: string | undefined): string[] {
+  return value?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
+}
+
+const trustedProxies = commaList(process.env.LIFTR_TRUST_PROXY);
+
 /** Minimal env config. Auth stays deliberately simple: present, not elaborate. */
 export const env = {
   port: Number(process.env.PORT ?? 3001),
@@ -29,7 +35,13 @@ export const env = {
    *  still can't read the token out of another origin's localStorage. Set this once the server
    *  is reachable beyond the reverse proxy's own trusted network to lock CORS down to known
    *  origins for real. */
-  allowedOrigins: process.env.LIFTR_ALLOWED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? null,
+  allowedOrigins: process.env.LIFTR_ALLOWED_ORIGINS === undefined ? null : commaList(process.env.LIFTR_ALLOWED_ORIGINS),
+  /** Addresses or CIDR ranges of the reverse proxy whose `X-Forwarded-For` header names the real
+   *  client. Off by default: a client that connects directly could otherwise claim any address and
+   *  get a new login budget on each try. */
+  trustProxy: trustedProxies.length > 0 ? trustedProxies : (false as const),
+  /** Presets the first-time setup code (lib/setupCode.ts). Unset: a random one per start. */
+  setupCode: process.env.LIFTR_SETUP_CODE,
   /** OpenRouteService: BYO API key for planned-route road-snapping + elevation. Unset is a fully
    *  supported degraded state (straight-line distance, no elevation), since self-hosting without
    *  this key is a legitimate, deliberate choice. */

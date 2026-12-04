@@ -37,8 +37,10 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Open `http://localhost:3001/`: first visit prompts the owner to set a password, no token or
-extra config needed. From there, invite anyone else in your household via a time-limited code
+Open `http://localhost:3001/`: first visit prompts the owner to set a password and asks for the
+setup code, which `docker compose logs liftr` shows. No token or extra config is needed. The port
+is open only on the machine that runs Docker; to connect from a phone or another computer, use a
+reverse proxy or set `LIFTR_HOST_BIND=0.0.0.0` in `.env`. From there, invite anyone else in your household via a time-limited code
 from the members screen; everyone gets their own login.
 
 <details>

@@ -9,7 +9,17 @@ cut.
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: Docker Compose now publishes Liftr only on the server machine itself (127.0.0.1), so phones, other computers and a proxy on another machine cannot connect until you set `LIFTR_HOST_BIND=0.0.0.0` in `.env`.
+- First-time setup now asks for a setup code, which `docker compose logs liftr` shows until the owner password is set. Update the app on your phone before you set up a new server with it.
+- Behind a reverse proxy, set `LIFTR_TRUST_PROXY` to the proxy's address, otherwise all users share one limit for login tries.
+
 ### Fixed
+
+- Security: many logins at the same time could run the server out of memory. It now checks only two passwords at once and asks further requests to retry.
+- Security: ten wrong passwords from one place no longer lock the same user out everywhere.
+- Security: only one person can claim a new server, also if two try at the same moment.
 
 - Security: a run with an impossible value could freeze the whole server, also again after every restart. The server now rejects such a run from Health Connect, and at startup it corrects impossible values that are already stored, after it saves a backup in a `backups` folder next to the database.
 - A run with a broken altitude, heart rate or pace value no longer stops the run list from loading, and a watch workout with such a value is now imported without it.

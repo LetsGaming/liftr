@@ -19,6 +19,17 @@ export async function setUserPassword(db: LiftrDb, userId: string, passwordHash:
   await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
 }
 
+/** Conditional update: writes only while no password is set, so of two concurrent setups exactly
+ *  one claims the account. Returns whether this call was that one. */
+export async function setInitialPassword(db: LiftrDb, userId: string, passwordHash: string): Promise<boolean> {
+  const rows = await db
+    .update(users)
+    .set({ passwordHash })
+    .where(and(eq(users.id, userId), isNull(users.passwordHash)))
+    .returning({ id: users.id });
+  return rows.length > 0;
+}
+
 export async function setUsername(db: LiftrDb, userId: string, username: string): Promise<void> {
   await db.update(users).set({ username }).where(eq(users.id, userId));
 }

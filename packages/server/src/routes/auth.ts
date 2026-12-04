@@ -1,10 +1,12 @@
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { LiftrDb } from "@liftr/db";
 import { hashPassword, verifyPassword } from "../lib/passwords.js";
 import { generateSessionToken, hashSessionToken } from "../lib/sessionTokens.js";
 import { COMMON_PASSWORD_MESSAGE, isCommonPassword } from "../lib/commonPasswords.js";
 import { deviceLabel } from "../lib/deviceLabel.js";
-import { userRateLimit } from "../lib/rateLimit.js";
+import { addressKey, userRateLimit } from "../lib/rateLimit.js";
+import { createSetupCode, matchesSetupCode } from "../lib/setupCode.js";
 import {
   createSession,
   deleteOtherSessionsForUser,
@@ -19,6 +21,7 @@ import {
   listSessionsForUser,
   redeemInviteCode,
   setDisplayName,
+  setInitialPassword,
   setUserPassword,
   setUsername,
 } from "../repositories/authRepository.js";
@@ -35,7 +38,8 @@ const passwordSchema = z
   .max(128, "at most 128 characters")
   .refine((pw) => !isCommonPassword(pw), { message: COMMON_PASSWORD_MESSAGE });
 
-const setupInput = z.object({ password: passwordSchema });
+// A missing code is a wrong code (403), not a malformed request.
+const setupInput = z.object({ password: passwordSchema, setupCode: z.string().max(128).default("") });
 const loginInput = z.object({ username: usernameSchema, password: z.string() });
 const registerInput = z.object({ code: z.string().length(8), username: usernameSchema, password: passwordSchema });
 const changePasswordInput = z.object({ currentPassword: z.string(), newPassword: passwordSchema });
@@ -49,45 +53,42 @@ const changeNameInput = z.object({ name: z.string().trim().min(1).max(40) });
  *  so the format is guaranteed valid; the one-time cost at startup is negligible. */
 const dummyPasswordHashPromise = hashPassword("dummy-password-for-timing");
 
-/** 10 attempts per 15 minutes per username (falling back to IP when no username is present, e.g.
- *  a malformed body or /api/auth/setup which takes no username): generous enough that a real
- *  user fat-fingering their password a few times never gets blocked, tight enough to make
- *  scripted guessing impractical even parallelized across a handful of connections. Scoped to
- *  these three routes only: they're the ones an attacker can use to guess a credential (password
- *  or invite code); every other route already requires a valid session.
- *
- *  Keyed on `req.body.username` rather than the default `req.ip`: this app's documented
- *  deployment sits behind a reverse proxy with no `trustProxy` configured (see
- *  docs/operations/docker-deployment.md), so every real client's `request.ip` resolves to the
- *  proxy's own address: an IP-only key would put every legitimate user behind one shared bucket,
- *  letting an outsider lock everyone out with 10 failed attempts. `hook: "preHandler"` is required
- *  so `request.body` has already been parsed/validated when the key generator runs (the default
- *  hook, onRequest, runs before body parsing). */
-const authRateLimit = {
-  rateLimit: {
-    max: 10,
-    timeWindow: "15 minutes",
-    hook: "preHandler" as const,
-    keyGenerator: (req: import("fastify").FastifyRequest) => {
-      const username = (req.body as { username?: unknown } | undefined)?.username;
-      return typeof username === "string" && username.length > 0 ? username : req.ip;
-    },
-  },
+const AUTH_WINDOW = "15 minutes";
+const ATTEMPTS_PER_ADDRESS = 10;
+/** The backstop against guessing one account from many addresses. Higher than the per-address
+ *  budget, so that one address cannot use it up and lock the user out everywhere. */
+const LOGIN_ATTEMPTS_PER_USERNAME = 50;
+
+/** For `/api/auth/setup` and `/api/auth/register`. Keyed on the client address only: on register
+ *  the caller guesses the invite code and picks a new username on each try, so a username in the
+ *  key would never fill a bucket. */
+const addressRateLimit = {
+  rateLimit: { max: ATTEMPTS_PER_ADDRESS, timeWindow: AUTH_WINDOW, hook: "preHandler" as const, keyGenerator: addressKey },
 };
 
-/** 10 attempts per 15 minutes per IP, for `/api/auth/register` only. Unlike login/setup, the
- *  attacker here is guessing an 8-character invite `code` and freely chooses their own `username`
- *  on every attempt: keying by username (like `authRateLimit` above) would let them pick a fresh
- *  throwaway username per attempt and land in a fresh, empty bucket every time, so the limit would
- *  never actually engage. Keyed on `req.ip` instead, same fallback `authRateLimit` already uses. */
-const registerRateLimit = {
-  rateLimit: {
-    max: 10,
-    timeWindow: "15 minutes",
-    hook: "preHandler" as const,
-    keyGenerator: (req: import("fastify").FastifyRequest) => req.ip,
-  },
-};
+/** Two budgets for login, checked in order: address plus username, then username alone. A try the
+ *  first one refuses never reaches the second. `@fastify/rate-limit` runs only one limiter per
+ *  request through route config, so both are checked by hand. Needs the parsed body, so it must run
+ *  as a preHandler. */
+function loginRateLimit(app: ZodFastifyInstance) {
+  const username = (req: FastifyRequest) => (req.body as z.infer<typeof loginInput>).username;
+  const limiters = [
+    app.createRateLimit({
+      max: ATTEMPTS_PER_ADDRESS,
+      timeWindow: AUTH_WINDOW,
+      keyGenerator: (req) => `${addressKey(req)} ${username(req)}`,
+    }),
+    app.createRateLimit({ max: LOGIN_ATTEMPTS_PER_USERNAME, timeWindow: AUTH_WINDOW, keyGenerator: username }),
+  ];
+  return async (req: FastifyRequest, reply: FastifyReply) => {
+    for (const limit of limiters) {
+      const result = await limit(req);
+      if (!result.isAllowed && result.isExceeded) {
+        return reply.header("retry-after", result.ttlInSeconds).code(429).send({ error: "rate_limited" });
+      }
+    }
+  };
+}
 
 const tokenResponse = z.object({ token: z.string() });
 const statusResponse = z.object({ needsSetup: z.boolean() });
@@ -108,9 +109,8 @@ const sessionSummaryResponse = z.object({
 });
 
 /** 10 attempts per 15 minutes per user: for the two authenticated routes that re-verify a
- *  password (change password/username). Keyed on `req.userId` via `userRateLimit`, not on
- *  `req.body.username` like `authRateLimit` above: the caller is already authenticated, so their
- *  own id is a stable, spoof-proof key. */
+ *  password (change password/username). Keyed on `req.userId` via `userRateLimit`: the caller is
+ *  already authenticated, so their own id is a stable, spoof-proof key. */
 const credentialChangeRateLimit = userRateLimit(10, "15 minutes");
 
 async function issueSession(db: LiftrDb, userId: string, userAgent?: string | null) {
@@ -121,7 +121,17 @@ async function issueSession(db: LiftrDb, userId: string, userAgent?: string | nu
 
 /** No auth is required on setup/login/register: they're how a bearer token is obtained in the
  *  first place. `/me` and `/logout` need one, wired via `app.ts`'s auth hook. */
-export function registerAuthRoutes(app: ZodFastifyInstance, db: LiftrDb) {
+export function registerAuthRoutes(app: ZodFastifyInstance, db: LiftrDb, options: { setupCode?: string } = {}) {
+  const setupCode = createSetupCode(options.setupCode);
+
+  // At warn level, because the default log level drops info (see app.ts).
+  app.addHook("onReady", async () => {
+    const owner = await findOwnerUser(db);
+    if (owner && owner.passwordHash == null) {
+      app.log.warn(`No owner password yet. Enter this on the setup screen. Owner setup code: ${setupCode}`);
+    }
+  });
+
   app.get("/api/auth/status", { schema: { response: { 200: statusResponse } } }, async () => {
     const owner = await findOwnerUser(db);
     return { needsSetup: owner?.passwordHash == null };
@@ -129,19 +139,28 @@ export function registerAuthRoutes(app: ZodFastifyInstance, db: LiftrDb) {
 
   app.post(
     "/api/auth/setup",
-    { config: authRateLimit, schema: { body: setupInput, response: { 200: tokenResponse, 409: errorResponse, 500: errorResponse } } },
+    {
+      config: addressRateLimit,
+      schema: { body: setupInput, response: { 200: tokenResponse, 403: errorResponse, 409: errorResponse, 500: errorResponse } },
+    },
     async (req, reply) => {
       const owner = await findOwnerUser(db);
       if (!owner) return reply.code(500).send({ error: "no_owner" });
       if (owner.passwordHash != null) return reply.code(409).send({ error: "already_set_up" });
-      await setUserPassword(db, owner.id, await hashPassword(req.body.password));
+      if (!matchesSetupCode(req.body.setupCode, setupCode)) return reply.code(403).send({ error: "invalid_setup_code" });
+      // Another request can finish setup while this one hashes, so the write decides, not the check above.
+      const claimed = await setInitialPassword(db, owner.id, await hashPassword(req.body.password));
+      if (!claimed) return reply.code(409).send({ error: "already_set_up" });
       return { token: await issueSession(db, owner.id, req.headers["user-agent"]) };
     },
   );
 
   app.post(
     "/api/auth/login",
-    { config: authRateLimit, schema: { body: loginInput, response: { 200: tokenResponse, 401: errorResponse } } },
+    {
+      preHandler: loginRateLimit(app),
+      schema: { body: loginInput, response: { 200: tokenResponse, 401: errorResponse, 429: errorResponse } },
+    },
     async (req, reply) => {
       const user = await findUserByUsername(db, req.body.username);
       if (!user?.passwordHash) {
@@ -162,7 +181,7 @@ export function registerAuthRoutes(app: ZodFastifyInstance, db: LiftrDb) {
 
   app.post(
     "/api/auth/register",
-    { config: registerRateLimit, schema: { body: registerInput, response: { 200: tokenResponse, 400: errorResponse, 409: errorResponse } } },
+    { config: addressRateLimit, schema: { body: registerInput, response: { 200: tokenResponse, 400: errorResponse, 409: errorResponse } } },
     async (req, reply) => {
       const invite = await findValidInviteCode(db, req.body.code.toUpperCase());
       if (!invite) return reply.code(400).send({ error: "invalid_invite_code" });

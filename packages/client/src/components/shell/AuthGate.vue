@@ -5,7 +5,7 @@
  * (default). All three exchange credentials for a bearer token via `startSession`, then flush the
  * offline queue. A session that ends during use brings the login form back.
  */
-import { onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ApiError, api, getToken, onSessionExpired } from "../../lib/api";
 import { currentScope, refreshOwner, startSession } from "../../lib/ownerScope";
@@ -23,6 +23,7 @@ const status = ref<Status>("checking");
 const username = ref("");
 const password = ref("");
 const inviteCode = ref("");
+const setupCode = ref("");
 const submitting = ref(false);
 const error = ref<string | null>(null);
 const passwordVisible = ref(false);
@@ -32,18 +33,14 @@ function getInviteCodeFromUrl(): string | null {
 }
 
 /**
- * The three submit handlers below all showed one fixed message per form regardless of the actual
- * server response, which became actively misleading once this branch added two new rejection
- * paths: a 429 from `authRateLimit` (routes/auth.ts) reads as a wrong password/code with no way to
- * learn "wait and retry", and a `password_too_common` from the common-password refine
- * (passwordSchema in routes/auth.ts, backed by lib/commonPasswords.ts, recognized and given its
- * own error code by app.ts's error handler) reads as a generic setup/invite failure with no way
- * to learn the password itself was rejected. Every other 400 (bad invite code, taken username,
- * plain validation failures) falls through to `fallback`.
+ * Names the rejections the user can act on: a 429 (a login limit or a busy server, wait and
+ * retry), a wrong setup code, and `password_too_common`. Every other failure (bad invite code,
+ * taken username, plain validation failures) falls through to `fallback`.
  */
 function describeAuthError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
     if (err.status === 429) return t("profile.errors.tooManyAttempts");
+    if (err.code === "invalid_setup_code") return t("shell.authGate.invalidSetupCode");
     if (err.status === 400 && err.code === "password_too_common") {
       return t("profile.errors.passwordTooWeak");
     }
@@ -59,6 +56,7 @@ let shownScope = currentScope();
 /** This component stays mounted: the next person must not find the password in the form. */
 function clearCredentials() {
   password.value = "";
+  setupCode.value = "";
   passwordVisible.value = false;
   error.value = null;
 }
@@ -144,7 +142,11 @@ async function signIn(path: string, body: unknown, fallbackKey: string) {
 }
 
 function submitSetup() {
-  return signIn("/api/auth/setup", { password: password.value }, "shell.authGate.setupFailed");
+  return signIn(
+    "/api/auth/setup",
+    { password: password.value, setupCode: setupCode.value.trim() },
+    "shell.authGate.setupFailed",
+  );
 }
 
 function submitLogin() {
@@ -163,7 +165,16 @@ function submitJoin() {
   );
 }
 
+const canSubmit = computed(
+  () =>
+    !submitting.value &&
+    !!password.value.trim() &&
+    (status.value === "setup" ? !!setupCode.value.trim() : !!username.value.trim()) &&
+    (status.value !== "join" || !!inviteCode.value.trim()),
+);
+
 function submit() {
+  if (!canSubmit.value) return;
   if (status.value === "setup") return submitSetup();
   if (status.value === "join") return submitJoin();
   return submitLogin();
@@ -178,6 +189,21 @@ function submit() {
       <p v-else-if="status === 'join'">{{ t("shell.authGate.joinIntro") }}</p>
       <p v-else>{{ t("shell.authGate.loginIntro") }}</p>
 
+      <template v-if="status === 'setup'">
+        <input
+          v-model="setupCode"
+          type="text"
+          :placeholder="t('shell.authGate.setupCodePlaceholder')"
+          :aria-label="t('shell.authGate.setupCodePlaceholder')"
+          aria-describedby="setup-code-hint"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+        />
+        <p id="setup-code-hint" class="field-hint">
+          {{ t("shell.authGate.setupCodeHint") }} <code>docker compose logs liftr</code>
+        </p>
+      </template>
       <input
         v-if="status === 'join'"
         v-model="inviteCode"
@@ -214,7 +240,7 @@ function submit() {
       <Button
         size="lg"
         block
-        :disabled="submitting || !password.trim() || (status !== 'setup' && !username.trim()) || (status === 'join' && !inviteCode.trim())"
+        :disabled="!canSubmit"
         @click="submit"
       >
         {{
@@ -271,6 +297,15 @@ function submit() {
   color: var(--text);
   font-size: 14px;
   margin-bottom: var(--sp2);
+}
+.card .field-hint {
+  margin: 0 0 var(--sp3);
+  color: var(--faint);
+  font-size: 12px;
+  text-align: left;
+}
+.field-hint code {
+  display: block;
 }
 .password-row {
   display: flex;

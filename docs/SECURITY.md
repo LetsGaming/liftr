@@ -20,7 +20,11 @@ was built on).
 
 - **First-run setup**: `POST /api/auth/setup` sets the owner's password once
   (`GET /api/auth/status` reports `needsSetup` so the client knows whether to show setup or login).
-  A second attempt after setup is done returns `409`.
+  It requires a setup code (`packages/server/src/lib/setupCode.ts`), so that reaching the server
+  first is not enough to claim it: the caller must also read the server log. While no owner password
+  exists, each start logs the code; `LIFTR_SETUP_CODE` presets it. It is held in memory only. The
+  password is written only while none is set, so two concurrent setups give one success. A second
+  attempt after setup is done returns `409`.
 - **Invite-based onboarding**: the owner generates a time-limited (24h) invite code
   (`POST /api/members/invite`, owner-only), which a new person redeems via
   `POST /api/auth/register` to create a `member`-role account. Redemption is a conditional DB
@@ -55,18 +59,22 @@ was built on).
   every session but the one that made the change. A stolen token can therefore be evicted by
   changing the password/username from any still-trusted device, without needing to enumerate or
   individually revoke the attacker's session.
-- **Rate limiting**: `/api/auth/{setup,login,register}`: the only *unauthenticated* routes an
-  attacker can use to guess a credential or invite code: are all limited to 10 attempts per 15
-  minutes via `@fastify/rate-limit`, but not all keyed the same way. `setup` and `login` are keyed
-  on the request's `username` field (falling back to IP for a malformed body) rather than IP alone,
-  since this app's documented reverse-proxy deployment (see
-  [docker-deployment.md](operations/docker-deployment.md)) would otherwise collapse every real user
-  behind one shared IP-based bucket. `register` is deliberately keyed on IP alone instead: an
-  attacker guessing an invite code can pick a fresh throwaway username on every attempt, which
-  would make a username-keyed bucket never actually engage for that route. The two password-gated
-  PATCH routes above carry the same 10/15-minute budget, keyed on the authenticated `userId`
-  instead (`lib/rateLimit.ts`'s `userRateLimit`) since there's no IP-collapse concern once a
-  session already exists.
+- **Rate limiting**: the unauthenticated routes that accept a credential are limited per 15
+  minutes with `@fastify/rate-limit`. `login` allows 10 tries per client address and username, so
+  bad tries from one address do not lock that user elsewhere. A looser limit of 50 tries per
+  username, from all addresses together, bounds guessing from many addresses; a try that the first
+  limit refuses does not count toward it. `setup` and `register` allow 10 tries per client address
+  (a username in the key would let an invite-code guesser pick a new one on each try). An IPv6
+  client is counted by its /64 network. The two password-gated PATCH routes above allow 10 tries per
+  authenticated `userId` (`lib/rateLimit.ts`'s `userRateLimit`). The counters are in memory, so a
+  restart clears them.
+- **The client address behind a proxy**: without `LIFTR_TRUST_PROXY`, every client behind a reverse
+  proxy has the proxy's address, and the per-address limits act on all of them together. Set it as
+  described in [docker-deployment.md](operations/docker-deployment.md#behind-a-reverse-proxy).
+  Whoever can connect from a trusted address can claim any client address.
+- **Password hashing load**: one scrypt run holds about 128 MiB. At most two run at once and a
+  short queue waits (`packages/server/src/lib/passwords.ts`); beyond that the server answers `429`,
+  so parallel logins cannot exceed the container's memory limit.
 - **Username enumeration resistance**: a nonexistent username still pays the full scrypt cost
   against a dummy hash before returning `401`, so a wrong-password check and an unknown-username
   check take statistically indistinguishable time (`routes/auth.ts`'s `dummyPasswordHashPromise`).

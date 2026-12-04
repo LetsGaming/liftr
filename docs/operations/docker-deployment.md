@@ -5,7 +5,7 @@ client's built assets as a static origin in production (see `docs/reference/envi
 `LIFTR_CLIENT_DIST`), so there's no separate web container. This guide assumes you already have
 Docker and Docker Compose installed, and, per `docs/reference/environment-variables.md`'s note on
 `LIFTR_ALLOWED_ORIGINS`, a reverse proxy of your own in front of this for TLS/domain routing; the
-container itself only publishes plain HTTP.
+container itself only publishes plain HTTP, and by default only on `127.0.0.1`.
 
 ## 1. Configure `.env`
 
@@ -16,6 +16,37 @@ cp .env.example .env
 There's nothing required to set: every variable in `.env.example` is optional (see the comments
 there for what each one does). On first launch you'll set the owner's password directly in the
 app; there's no `LIFTR_TOKEN` or other secret to configure beforehand.
+
+### Who can connect
+
+Compose publishes the port on `127.0.0.1`, so only programs on the host can connect. A reverse
+proxy on the host needs nothing else. To let phones and other computers connect to the port
+directly, put this in `.env` and run `docker compose up -d`:
+
+```
+LIFTR_HOST_BIND=0.0.0.0
+```
+
+Older versions published on all interfaces. If you relied on that (LAN access without a proxy, or a
+proxy on another machine), set this when you update.
+
+### Behind a reverse proxy
+
+The server limits login tries by client address and username. Behind a proxy, every request seems
+to come from the proxy until you name it:
+
+```
+LIFTR_TRUST_PROXY=172.18.0.1
+```
+
+Use the address that the server sees, which in Docker is usually not `127.0.0.1`. For a proxy on
+the host it is the gateway of the Compose network. To find it, set `LIFTR_LOG_VERBOSE=1`, open the
+app through the proxy, and read `remoteAddress` in `docker compose logs liftr`. Then remove
+`LIFTR_LOG_VERBOSE` again. The proxy must send `X-Forwarded-For`.
+
+The server believes that header from every address you list. Set it only if clients can reach
+Liftr through the proxy alone, not with `LIFTR_HOST_BIND=0.0.0.0`. Otherwise a client can claim any
+address and avoid the per-address limit.
 
 ## 2. Start it
 
@@ -30,7 +61,14 @@ nothing missing logs `bootstrap: nothing to seed, skipping.` and does not use th
 Once it is up, `curl http://localhost:3001/api/health` returns a JSON object with `ok`, `service`
 and `version` (this endpoint is public, no token needed). The web UI is at `http://localhost:3001/`
 (or through your reverse proxy, wherever you pointed it). The first visit prompts the owner to set
-a password.
+a password and asks for the setup code. While no owner password exists, the server writes the code
+to its log at each start:
+
+```bash
+docker compose logs liftr | grep "setup code"
+```
+
+The code changes at each restart unless you set `LIFTR_SETUP_CODE` in `.env`.
 
 ## 3. Back up your data
 
