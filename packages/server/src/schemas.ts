@@ -22,3 +22,14 @@ export const activityTypeSchema = z.enum(ACTIVITY_TYPES);
 export const rankedActivityTypeSchema = z.enum(["run", "walk", "hike"]);
 
 export { boundedNumber } from "@liftr/shared";
+
+/** Limits of a stored run, shared by the run routes and the startup repair. */
+export const RUN_LIMITS = {
+  manualDistanceMaxM: 500_000,
+  importDistanceMaxM: 1_000_000,
+  durationMaxS: 86_400,
+  elevationMinM: -2000,
+  elevationMaxM: 10_000,
+  heartRateMaxBpm: 300,
+  pointsMax: 100_000,
+} as const;

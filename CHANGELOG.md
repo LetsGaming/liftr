@@ -9,6 +9,10 @@ cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- Security: a run with an impossible value could freeze the whole server, also again after every restart. The server now rejects such a run from Health Connect, and at startup it corrects impossible values that are already stored, after it saves a backup in a `backups` folder next to the database.
+
 ## [1.10.0] - 2026-12-04
 
 ### Added

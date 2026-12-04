@@ -17,6 +17,7 @@ import { reportError, type ErrorReporter } from "./lib/errorReporting.js";
 import { COMMON_PASSWORD_MESSAGE } from "./lib/commonPasswords.js";
 import { ConflictError, NotFoundError } from "./lib/errors.js";
 import { recomputeAllCardioRanks } from "./services/runRankService.js";
+import { repairImpossibleRunValues } from "./services/startupRepair.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDiagnosticsRoutes } from "./routes/diagnostics.js";
 import { registerBodyweightRoutes } from "./routes/bodyweight.js";
@@ -241,6 +242,13 @@ export async function buildApp() {
   }
 
   registerAuthGate(app, db);
+
+  // A failed repair leaves the rows as they are and must not take the app down.
+  try {
+    repairImpossibleRunValues(db, env.dbPath, app.log);
+  } catch (err) {
+    app.log.error({ err }, "startup repair of run values failed");
+  }
 
   // Self-heals `run_standards`: an install that predates walk/hike becoming rankable activities
   // never got those rows (the ingest bootstrap only fills an empty `run_standards` table),

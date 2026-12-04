@@ -155,12 +155,14 @@ export function xpAtLevel(level: number): number {
   return LEVEL_XP_SCALE * Math.pow(level, 1 / LEVEL_CURVE_EXPONENT);
 }
 
+/** Far beyond any reachable total. Above float integer precision `level += 1` stops changing the
+ *  level and the loops in `computeLevel` never end. */
+const MAX_LEVEL_XP = 1e12;
+
 export function computeLevel(totalXp: number): LevelInfo {
-  // Guard against non-finite/NaN input (e.g. a client-supplied Infinity reaching this via
-  // computeRunXp) before it can hang the `while` loops below or propagate as a NaN level.
-  // Falls back to level 0/0xp: the same shape as a brand-new user with no XP.
+  // Non-finite input counts as no XP, so it cannot propagate as a NaN level.
   const safeXp = Number.isFinite(totalXp) ? totalXp : 0;
-  const xp = Math.max(0, safeXp);
+  const xp = Math.min(MAX_LEVEL_XP, Math.max(0, safeXp));
   let level = Math.floor(Math.pow(xp / LEVEL_XP_SCALE, LEVEL_CURVE_EXPONENT));
 
   // Floating-point guard. `Math.pow` round-trips through logs, so at a level's exact boundary XP

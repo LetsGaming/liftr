@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import multipart from "@fastify/multipart";
 import { plannedRoutes, runPoints, runs, type LiftrDb } from "@liftr/db";
-import { registerRunRoutes } from "~server/routes/runs.js";
+import { healthConnectRunInput, registerRunRoutes } from "~server/routes/runs.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestUser } from "../helpers/testDb.js";
 
@@ -255,6 +255,33 @@ describe("run routes", () => {
       const second = await app.inject({ method: "POST", url: "/api/runs/healthconnect", payload });
 
       expect(first.json().id).toBe(second.json().id);
+    });
+
+    const routeless = { platformId: "hc-big", workoutType: "RUNNING", startedAt: "2026-01-03T08:00:00Z" };
+    const point = { t: "2026-01-03T08:00:00Z", lat: 52.0, lon: 13.0 };
+
+    it.each([
+      ["distanceM above 1_000_000", { ...routeless, distanceM: 1_000_001, durationS: 600 }],
+      ["a huge finite distanceM", { ...routeless, distanceM: 1e300, durationS: 600 }],
+      ["durationS above 86_400", { ...routeless, distanceM: 5000, durationS: 86_401 }],
+      ["a latitude above 90", { ...routeless, points: [{ ...point, lat: 91 }] }],
+      ["a longitude below -180", { ...routeless, points: [{ ...point, lon: -181 }] }],
+      ["an elevation above 10_000", { ...routeless, points: [{ ...point, ele: 10_001 }] }],
+      ["a heart rate above 300", { ...routeless, points: [{ ...point, hr: 301 }] }],
+    ])("rejects %s", async (_label, payload) => {
+      const res = await app.inject({ method: "POST", url: "/api/runs/healthconnect", payload });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: "invalid_request" });
+      expect(await db.select().from(runs)).toEqual([]);
+    });
+
+    // Checked on the schema: a payload this long exceeds the body limit before validation.
+    it("rejects more than 100_000 points", () => {
+      const points = Array.from({ length: 100_000 }, () => point);
+
+      expect(healthConnectRunInput.safeParse({ ...routeless, points }).success).toBe(true);
+      expect(healthConnectRunInput.safeParse({ ...routeless, points: [...points, point] }).success).toBe(false);
     });
 
     it("rejects a body missing platformId", async () => {

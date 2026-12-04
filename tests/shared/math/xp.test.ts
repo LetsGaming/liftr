@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   computeConsistencyBonus,
@@ -337,6 +338,14 @@ describe("computeLevel", () => {
     const result = computeLevel(NaN);
     expect(result.level).toBe(0);
     expect(Number.isNaN(result.level)).toBe(false);
+  });
+
+  // A test timeout cannot interrupt a synchronous loop, the vm timeout can.
+  it.each([1e300, Number.MAX_VALUE])("computeLevel returns for %s", (totalXp) => {
+    const result = runInNewContext("run()", { run: () => computeLevel(totalXp) }, { timeout: 2000 });
+
+    expect(Number.isSafeInteger(result.level)).toBe(true);
+    expect(result).toEqual(computeLevel(1e12));
   });
 
   it("returns promptly with level 0 for -Infinity", () => {

@@ -11,7 +11,7 @@ import {
   UnsupportedFileFormatError,
 } from "../services/runImportService.js";
 import type { ZodFastifyInstance } from "../types.js";
-import { activityTypeSchema, boundedNumber } from "../schemas.js";
+import { activityTypeSchema, boundedNumber, RUN_LIMITS } from "../schemas.js";
 
 /**
  * Running: import a GPX you own, or log a run manually with no file. Both paths converge on the
@@ -23,21 +23,20 @@ import { activityTypeSchema, boundedNumber } from "../schemas.js";
 const manualRunInput = z.object({
   name: z.string().nullable().optional(),
   startedAt: z.coerce.date(),
-  // 500,000 m (500 km) / 86,400 s (24 h): far beyond any real run, but finite so it can't hang
-  // computeLevel/computeRunXp downstream (see schemas.ts's boundedNumber doc comment).
-  distanceM: boundedNumber(0, 500_000).positive(),
-  durationS: boundedNumber(0, 86_400).positive(),
+  // Far beyond any real run, but finite so that XP and level math stay in range.
+  distanceM: boundedNumber(0, RUN_LIMITS.manualDistanceMaxM).positive(),
+  durationS: boundedNumber(0, RUN_LIMITS.durationMaxS).positive(),
   plannedRouteId: z.string().nullable().optional(),
-  elevationGainM: boundedNumber(-2000, 10_000).nullable().optional(),
+  elevationGainM: boundedNumber(RUN_LIMITS.elevationMinM, RUN_LIMITS.elevationMaxM).nullable().optional(),
   activityType: activityTypeSchema.default("run"),
 });
 
 const healthConnectPointSchema = z.object({
   t: z.coerce.date(),
-  lat: z.number(),
-  lon: z.number(),
-  ele: z.number().nullable().optional(),
-  hr: z.number().nullable().optional(),
+  lat: boundedNumber(-90, 90),
+  lon: boundedNumber(-180, 180),
+  ele: boundedNumber(RUN_LIMITS.elevationMinM, RUN_LIMITS.elevationMaxM).nullable().optional(),
+  hr: boundedNumber(0, RUN_LIMITS.heartRateMaxBpm).nullable().optional(),
 });
 
 // Health Connect import: the client (capacitor-health's queryWorkouts, called from the app
@@ -53,14 +52,14 @@ const healthConnectPointSchema = z.object({
 // aggregate, requested via READ_DISTANCE) are the fallback, and `startedAt` is required since
 // there's no first point to derive it from. At least one of "points" or "distanceM+durationS"
 // must be present; the service rejects a payload with neither.
-const healthConnectRunInput = z.object({
+export const healthConnectRunInput = z.object({
   platformId: z.string().min(1),
   name: z.string().nullable().optional(),
   workoutType: z.string().min(1),
   startedAt: z.coerce.date().optional(),
-  distanceM: z.number().positive().optional(),
-  durationS: z.number().positive().optional(),
-  points: z.array(healthConnectPointSchema).default([]),
+  distanceM: boundedNumber(0, RUN_LIMITS.importDistanceMaxM).positive().optional(),
+  durationS: boundedNumber(0, RUN_LIMITS.durationMaxS).positive().optional(),
+  points: z.array(healthConnectPointSchema).max(RUN_LIMITS.pointsMax).default([]),
 });
 
 const runIdParams = z.object({ id: z.string() });
