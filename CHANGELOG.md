@@ -13,6 +13,7 @@ cut.
 
 - Breaking: Docker Compose now publishes Liftr to the server machine only, so phones, other computers and a proxy on another machine cannot connect until you set `LIFTR_HOST_BIND`. Set it to `0.0.0.0` in `.env` to allow them again.
 - First-time setup now asks for a setup code from `docker compose logs liftr`, so update the app on your phone before you set up a new server with it. The log shows the code until the owner password is set.
+- A GPX or FIT import is now limited to 5 MiB and 100000 track points, instead of a file size of 20 MiB. This also applies to a run that you record live in the app, which can reach the size limit after more than 10 hours of recording.
 - One client address now gets at most 60 login tries in 15 minutes, and behind a reverse proxy without `LIFTR_TRUST_PROXY` the whole household shares them. Set it to the proxy's address to count each person on their own.
 
 ### Removed
@@ -30,6 +31,8 @@ cut.
 - Security: a run with an impossible value could freeze the whole server, also again after every restart. The server now rejects such a run from Health Connect, and at startup it corrects impossible values that are already stored, after it saves a backup in a `backups` folder next to the database.
 - A run with a broken altitude, heart rate or pace value no longer stops the run list from loading, and a watch workout with such a value is now imported without it.
 - A run shorter than 1 m is now rejected.
+- A request that the server refuses, such as a malformed address or an upload that is too large, is no longer answered and recorded as a server error. Such requests can no longer push real errors out of the Diagnostics page.
+- A FIT file with a broken position value in some records is now imported without those records.
 
 ## [1.10.0] - 2026-12-04
 

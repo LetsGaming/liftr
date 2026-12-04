@@ -124,9 +124,14 @@ them by hand and don't worry that a locked-down allow-list will lock the app out
 
 ## File upload handling
 
-Run imports (GPX/FIT) come in via `@fastify/multipart`, registered in `app.ts` with a blanket
-`limits: { fileSize: 20 * 1024 * 1024 }` (20MB): generous headroom for what are normally small
-text/binary route files, and a hard ceiling on the size of any uploaded body regardless of route.
+Run imports (GPX/FIT) come in via `@fastify/multipart`, registered in `app.ts` with
+`MULTIPART_LIMITS`: 5 MiB per file, one file and 10 fields per request. A file over the size limit
+gets a `413`, and a further file or field is ignored. The parsers stop at `RUN_LIMITS.pointsMax` (100000) track points, and the route
+answers `400`. These limits do not make parsing cheap: a crafted file within them can still use
+several hundred MB of memory and keep the server busy for many seconds.
+
+A client error (any `4xx`, also from a plugin) is answered with its status and is not written to the
+error log or the Diagnostics page.
 
 Format validation (`packages/server/src/services/runImportService.ts`, `importRunFile`) is by
 filename extension (`.gpx` / `.fit`): anything else is rejected as

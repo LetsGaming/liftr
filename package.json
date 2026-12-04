@@ -29,6 +29,7 @@
     "@fastify/helmet": "^13.2.0",
     "@fastify/multipart": "^10.1.9",
     "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
     "@intlify/unplugin-vue-i18n": "^11.2.9",
     "@liftr/db": "workspace:*",
     "@liftr/shared": "workspace:*",

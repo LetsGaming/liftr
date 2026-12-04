@@ -45,6 +45,9 @@ import { registerSyncRoutes } from "./routes/sync.js";
 import { registerWorkoutRoutes } from "./routes/workouts.js";
 import { registerXpRoutes } from "./routes/xp.js";
 
+/** Parsing an upload costs many times its size in memory, so the size limit bounds the heap. */
+export const MULTIPART_LIMITS = { fileSize: 5 * 1024 * 1024, files: 1, fields: 10 };
+
 /**
  * Validation/serialization + the one error handler: typed failures map to responses here,
  * nothing else leaks internals. Factored out of buildApp() so tests can get a real, isolated app
@@ -52,7 +55,7 @@ import { registerXpRoutes } from "./routes/xp.js";
  * validation/error behavior as production, without the singleton db/static-file wiring below.
  */
 /** Called only for the genuinely-unexpected (500) branch below. Every typed/expected error above
- *  it (validation, not-found, conflict, rate-limit, oversized-body) returns before reaching this,
+ *  it (validation, not-found, conflict, rate-limit, other client errors) returns before reaching this,
  *  same as it never reaching `request.log.error`. Defaults to a no-op so every test file that
  *  builds its own bare `configureApp(Fastify())` (see this function's own doc comment) keeps
  *  working unchanged; `buildApp` below is the only caller that passes a real one. */
@@ -149,11 +152,11 @@ export function configureApp(
       // condition, not a server failure, so it must not fall through to the generic 500 below.
       return reply.code(429).send({ error: "rate_limited" });
     }
-    if (error.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
-      // Thrown by Fastify itself before routing/Zod ever run, once a request exceeds the
-      // `bodyLimit` set on the Fastify() constructor. This is a real client condition (oversized
-      // payload), not a server failure, so it must not fall through to the generic 500 below.
-      return reply.code(413).send({ error: "payload_too_large" });
+    // Fastify and its plugins (body parser, multipart, static) mark a bad request with a 4xx
+    // statusCode. Reporting those would let anyone fill the error log.
+    const status = error.statusCode;
+    if (status !== undefined && status >= 400 && status < 500) {
+      return reply.code(status).send({ error: status === 413 ? "payload_too_large" : "bad_request" });
     }
     request.log.error(error);
     onUnexpectedError(error, request);
@@ -222,7 +225,7 @@ export async function buildApp() {
     crossOriginResourcePolicy: { policy: "cross-origin" },
   });
   await app.register(rateLimit, { global: false }); // opt-in per route below, not applied by default
-  await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024 } }); // GPX files are small text; 20MB is generous
+  await app.register(multipart, { limits: MULTIPART_LIMITS });
 
   // Paths in env.ts are resolved relative to process.cwd() (the package's own directory when
   // run via `pnpm --filter @liftr/server dev/start`), matching how LIFTR_DB_PATH already

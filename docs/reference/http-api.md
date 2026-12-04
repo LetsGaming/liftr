@@ -221,6 +221,9 @@ Source: `configureApp()`'s `setErrorHandler` in
 | `401` | `{ "error": "unauthorized" }` | Missing/wrong bearer token (see [Auth](#auth)) |
 | `404` | `{ "error": "not_found" }` | Route throws `NotFoundError`: entity looked up by id doesn't exist |
 | `409` | `{ "error": "conflict", "detail": string }` | Route throws `ConflictError`: action conflicts with current state |
+| `413` | `{ "error": "payload_too_large" }` | Body or uploaded file over its limit |
+| `429` | `{ "error": "rate_limited" }` or `{ "error": "server_busy" }` | Too many requests, or too many password checks at once |
+| other `4xx` | `{ "error": "bad_request" }` | Fastify or a plugin refuses the request (malformed path, broken JSON, wrong content type) |
 | `500` | `{ "error": "internal_error" }` | Anything else (unexpected exception); real error is logged server-side only, never leaked to the client |
 
 A few routes without a Zod `body` schema (multipart upload endpoints) do inline validation and
@@ -859,15 +862,18 @@ Notable statuses: `404 { error: "not_found" }` if the run doesn't exist.
 Multipart GPX/FIT file upload. **No `schema.body`**: this route is multipart, not JSON, so
 validation happens inline in the handler rather than via a declared Zod schema.
 
-Request: `multipart/form-data` with a `file` part.
+Request: `multipart/form-data` with a `file` part. Limits: 5 MiB per file, one file, 10 fields,
+and 100000 track points in the file. The server ignores a second file and any field over the limit.
 
 Response `201`: `runResponse` (source `"gpx"` or `"fit"` depending on the file).
 
 Notable statuses (all inline, not the generic `invalid_request` shape):
 - `400 { "error": "no_file" }`: no file part in the multipart body
+- `413 { "error": "payload_too_large" }`: the file is over 5 MiB
+- `406 { "error": "bad_request" }`: the request is not multipart
 - `400 { "error": "unsupported_format", "detail": string }`: unrecognized file extension
 - `400 { "error": "parse_failed", "detail": string }`: recognized extension, but the file
-  couldn't be parsed (thrown as `RunParseError`)
+  couldn't be parsed or holds more than 100000 track points (thrown as `RunParseError`)
 
 ### `POST /api/runs/healthconnect`
 Native in-app import via `capacitor-health`. `platformId` (Health Connect's own record id) is the

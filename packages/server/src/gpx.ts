@@ -7,6 +7,7 @@
 import { XMLParser } from "fast-xml-parser";
 import type { RunPoint } from "@liftr/shared";
 import { finiteOrNull } from "./lib/finite.js";
+import { addTrackPoint } from "./lib/trackPoints.js";
 
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_" });
 
@@ -53,7 +54,7 @@ export function parseGpx(xml: string): RunPoint[] {
         const hr = finiteOrNull(findExtension(pt.extensions, "hr")) ?? undefined;
         const cadence = finiteOrNull(findExtension(pt.extensions, "cad")) ?? undefined;
 
-        points.push({ t, lat, lon, ele, hr, cadence });
+        addTrackPoint(points, { t, lat, lon, ele, hr, cadence });
       }
     }
   }

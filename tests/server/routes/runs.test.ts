@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import multipart from "@fastify/multipart";
 import { plannedRoutes, runPoints, runs, type LiftrDb } from "@liftr/db";
+import { RUN_LIMITS } from "@liftr/shared";
+import { MULTIPART_LIMITS } from "~server/app.js";
 import { healthConnectRunInput, registerRunRoutes } from "~server/routes/runs.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestUser } from "../helpers/testDb.js";
@@ -52,7 +54,7 @@ describe("run routes", () => {
     const testApp = await createTestApp();
     app = testApp.app;
     db = testApp.db;
-    await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024 } });
+    await app.register(multipart, { limits: MULTIPART_LIMITS });
     registerRunRoutes(app, db);
   });
 
@@ -453,6 +455,16 @@ describe("run routes", () => {
 
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ error: "parse_failed" });
+    });
+
+    it("rejects a file over the point cap with 400", async () => {
+      const point = '<trkpt lat="1" lon="1"><time>1</time></trkpt>';
+      const gpx = `<gpx><trk><trkseg>${point.repeat(RUN_LIMITS.pointsMax + 1)}</trkseg></trk></gpx>`;
+      const { body, headers } = buildMultipart([{ name: "file", value: gpx, filename: "huge.gpx" }]);
+      const res = await app.inject({ method: "POST", url: "/api/runs/import", payload: body, headers });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: "parse_failed", detail: "more than 100000 track points" });
     });
 
     it("returns 400 no_file when the multipart body carries no file part", async () => {

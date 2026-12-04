@@ -1,9 +1,19 @@
 import Fastify from "fastify";
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { get } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import helmet from "@fastify/helmet";
-import { configureApp, corsOrigin, NATIVE_APP_ORIGINS } from "~server/app.js";
+import multipart from "@fastify/multipart";
+import staticFiles from "@fastify/static";
+import { errorLogs } from "@liftr/db";
+import { configureApp, corsOrigin, MULTIPART_LIMITS, NATIVE_APP_ORIGINS } from "~server/app.js";
 import { registerAuthGate } from "~server/auth.js";
 import { env } from "~server/env.js";
+import { dbErrorReporter } from "~server/lib/errorReporters.js";
+import { reportError } from "~server/lib/errorReporting.js";
 import { registerRunRoutes } from "~server/routes/runs.js";
 import { createTestApp } from "./helpers/testApp.js";
 import { createTestDb } from "./helpers/testDb.js";
@@ -95,5 +105,117 @@ describe("/api/health version", () => {
       (m) => m.default.version,
     );
     expect(env.version).toBe(pkgVersion);
+  });
+});
+
+/** `app.inject` and `fetch` normalise the path, so only a raw request line sends it unchanged. */
+function rawGet(port: number, target: string): Promise<{ status: number | undefined; body: unknown }> {
+  return new Promise((resolve, reject) => {
+    get({ host: "127.0.0.1", port, path: target }, (res) => {
+      let body = "";
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
+    }).on("error", reject);
+  });
+}
+
+describe("client errors", () => {
+  async function appWithErrorLog() {
+    const db = createTestDb();
+    const reports: Promise<void>[] = [];
+    const app = configureApp(Fastify({ logger: false }), {
+      onUnexpectedError: (error, request) => {
+        const context = { method: request.method, url: request.url, statusCode: 500 };
+        reports.push(reportError([dbErrorReporter(db)], error, context, () => {}));
+      },
+    });
+    const errorLogRows = async () => {
+      await Promise.all(reports);
+      return db.select().from(errorLogs);
+    };
+    return { app, errorLogRows };
+  }
+
+  it("a malformed path returns its 4xx status and writes no error log row", async () => {
+    const { app, errorLogRows } = await appWithErrorLog();
+    const root = mkdtempSync(path.join(tmpdir(), "liftr-static-"));
+    try {
+      await app.register(staticFiles, { root, prefix: "/" });
+      await app.listen({ port: 0, host: "127.0.0.1" });
+      const { port } = app.server.address() as AddressInfo;
+      for (const target of ["//api/workouts", "/z/.."]) {
+        expect(await rawGet(port, target), target).toEqual({ status: 403, body: { error: "bad_request" } });
+      }
+      expect(await errorLogRows()).toEqual([]);
+    } finally {
+      await app.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("still reports an unexpected error as a 500", async () => {
+    const { app, errorLogRows } = await appWithErrorLog();
+    app.get("/boom", async () => {
+      throw new Error("boom");
+    });
+    const res = await app.inject({ method: "GET", url: "/boom" });
+
+    expect(res.statusCode).toBe(500);
+    expect(await errorLogRows()).toHaveLength(1);
+  });
+
+  describe("upload limits", () => {
+    const boundary = "----liftrLimitBoundary";
+    const field = (name: string) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\nx\r\n`;
+    const file = (content: string) =>
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="run.gpx"\r\n\r\n${content}\r\n`;
+
+    async function upload(parts: string[]) {
+      const onUnexpectedError = vi.fn();
+      const app = configureApp(Fastify({ logger: false }), { onUnexpectedError });
+      await app.register(multipart, { limits: MULTIPART_LIMITS });
+      app.post("/upload", async (req) => {
+        const part = await req.file();
+        return { size: (await part!.toBuffer()).length };
+      });
+      const res = await app.inject({
+        method: "POST",
+        url: "/upload",
+        payload: parts.join("") + `--${boundary}--\r\n`,
+        headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      });
+      expect(onUnexpectedError).not.toHaveBeenCalled();
+      return res;
+    }
+
+    it("accepts a file of 5 MiB", async () => {
+      const res = await upload([file("a".repeat(5 * 1024 * 1024))]);
+      expect(res.json()).toEqual({ size: 5 * 1024 * 1024 });
+    });
+
+    it("rejects a file over 5 MiB with 413", async () => {
+      const res = await upload([file("a".repeat(5 * 1024 * 1024 + 1))]);
+      expect(res.statusCode).toBe(413);
+      expect(res.json()).toEqual({ error: "payload_too_large" });
+    });
+
+    it("rejects more than 10 fields and no file with 413", async () => {
+      const res = await upload(Array.from({ length: 11 }, (_, i) => field(`f${i}`)));
+      expect(res.statusCode).toBe(413);
+    });
+
+    it("reads only the first of two files", async () => {
+      const res = await upload([file("a"), file("bb")]);
+      expect(res.json()).toEqual({ size: 1 });
+    });
+
+    it("answers a request that is not multipart with 406", async () => {
+      const app = configureApp(Fastify({ logger: false }));
+      await app.register(multipart, { limits: MULTIPART_LIMITS });
+      app.post("/upload", async (req) => ({ file: await req.file() }));
+      const res = await app.inject({ method: "POST", url: "/upload", payload: {} });
+
+      expect(res.statusCode).toBe(406);
+    });
   });
 });

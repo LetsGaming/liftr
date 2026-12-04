@@ -8,6 +8,7 @@
 import { Decoder, Stream } from "@garmin/fitsdk";
 import type { RunPoint } from "@liftr/shared";
 import { finiteOrNull } from "./lib/finite.js";
+import { addTrackPoint } from "./lib/trackPoints.js";
 
 const SEMICIRCLE_TO_DEG = 180 / 2 ** 31;
 
@@ -35,14 +36,16 @@ export function parseFit(buffer: Buffer): RunPoint[] {
   for (const r of records) {
     // Records before GPS lock (or on an indoor trainer) carry no position, the same "skip
     // incomplete points" rule gpx.ts applies to trackpoints missing lat/lon.
-    if (r.positionLat == null || r.positionLong == null || !r.timestamp) continue;
+    const lat = finiteOrNull(r.positionLat);
+    const lon = finiteOrNull(r.positionLong);
+    if (lat == null || lon == null || !r.timestamp) continue;
     const t = new Date(r.timestamp).getTime();
     if (!Number.isFinite(t)) continue;
 
-    points.push({
+    addTrackPoint(points, {
       t,
-      lat: r.positionLat * SEMICIRCLE_TO_DEG,
-      lon: r.positionLong * SEMICIRCLE_TO_DEG,
+      lat: lat * SEMICIRCLE_TO_DEG,
+      lon: lon * SEMICIRCLE_TO_DEG,
       ele: finiteOrNull(r.enhancedAltitude ?? r.altitude) ?? undefined,
       hr: finiteOrNull(r.heartRate) ?? undefined,
       cadence: finiteOrNull(r.cadence) ?? undefined,
