@@ -1,4 +1,4 @@
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { LiftrDb } from "@liftr/db";
 import { deleteSessionByTokenHash, findSessionByTokenHash, touchSession } from "./repositories/authRepository.js";
 import { hashSessionToken } from "./lib/sessionTokens.js";
@@ -32,4 +32,27 @@ export function requireAuth(db: LiftrDb) {
     request.role = session.role;
     await touchSession(db, tokenHash, session.absoluteExpiresAt);
   };
+}
+
+/** Reachable with no session: the routes that hand out a token, and the health check that Docker,
+ *  CI and external monitoring call without credentials. */
+const PUBLIC_API_ROUTES = new Set([
+  "/api/auth/status",
+  "/api/auth/setup",
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/health",
+]);
+
+/** Gates every `/api/*` route except the public ones. It decides on the matched route pattern,
+ *  never on `request.url`: the router decodes percent-escapes and accepts absolute-form request
+ *  targets, so the raw string does not tell which handler runs. */
+export function registerAuthGate(app: FastifyInstance, db: LiftrDb) {
+  const authenticate = requireAuth(db);
+  app.addHook("onRequest", async (request, reply) => {
+    const route = request.routeOptions.url;
+    if (route?.startsWith("/api/") && !PUBLIC_API_ROUTES.has(route)) {
+      await authenticate(request, reply);
+    }
+  });
 }

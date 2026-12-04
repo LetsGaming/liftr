@@ -11,6 +11,7 @@ cut.
 
 ### Fixed
 
+- Security: some specially written web addresses reached the server without a login and could add data to the owner account, so update now.
 - The ⋮ menu on routine and route cards opens above the card content again, so you can use its entries.
 - A tap anywhere on the back of a rank card turns it to the front again.
 - A tap anywhere on a routine or route card opens it again, not only a tap on its edges.

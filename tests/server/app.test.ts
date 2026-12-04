@@ -2,7 +2,7 @@ import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import helmet from "@fastify/helmet";
 import { configureApp, corsOrigin, NATIVE_APP_ORIGINS } from "~server/app.js";
-import { requireAuth } from "~server/auth.js";
+import { registerAuthGate } from "~server/auth.js";
 import { env } from "~server/env.js";
 import { registerRunRoutes } from "~server/routes/runs.js";
 import { createTestApp } from "./helpers/testApp.js";
@@ -66,23 +66,10 @@ describe("validation error responses", () => {
 });
 
 describe("public routes", () => {
-  // Mirrors app.ts's onRequest hook (the real allowlist), same pattern as
-  // tests/server/routes/auth.test.ts's buildApp helper: this avoids depending on the production
-  // db singleton buildApp() itself pulls in.
   function appWithAuthHook() {
     const db = createTestDb();
     const app = configureApp(Fastify({ logger: false }));
-    app.addHook("onRequest", async (request, reply) => {
-      const isPublicRoute =
-        request.url === "/api/auth/status" ||
-        request.url === "/api/auth/setup" ||
-        request.url === "/api/auth/login" ||
-        request.url === "/api/auth/register" ||
-        request.url === "/api/health";
-      if (request.url.startsWith("/api/") && !isPublicRoute) {
-        await requireAuth(db)(request, reply);
-      }
-    });
+    registerAuthGate(app, db);
     app.get("/api/health", async () => ({ ok: true, service: "liftr", version: env.version }));
     app.get("/api/workouts", async () => ({ workouts: [] }));
     return app;

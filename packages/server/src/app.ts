@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { z, ZodError } from "zod";
 import { syncCardioStandards } from "@liftr/db";
-import { requireAuth } from "./auth.js";
+import { registerAuthGate } from "./auth.js";
 import { db } from "./db.js";
 import { env } from "./env.js";
 import { dbErrorReporter, fileErrorReporter } from "./lib/errorReporters.js";
@@ -240,21 +240,7 @@ export async function buildApp() {
     app.log.warn(`client dist ${clientDistRoot} does not exist yet, run \`pnpm --filter @liftr/client build\``);
   }
 
-  app.addHook("onRequest", async (request, reply) => {
-    // /api/auth/{status,setup,login,register} must be reachable with no session yet, since they're
-    // how a token is obtained in the first place. /api/health must also stay public: Docker
-    // healthchecks, the CI boot-smoke test, and external monitoring all need to reach it with no
-    // credentials, the same as any other health-check endpoint's usual contract.
-    const isPublicRoute =
-      request.url === "/api/auth/status" ||
-      request.url === "/api/auth/setup" ||
-      request.url === "/api/auth/login" ||
-      request.url === "/api/auth/register" ||
-      request.url === "/api/health";
-    if (request.url.startsWith("/api/") && !isPublicRoute) {
-      await requireAuth(db)(request, reply);
-    }
-  });
+  registerAuthGate(app, db);
 
   // Self-heals `run_standards`: an install that predates walk/hike becoming rankable activities
   // never got those rows (the ingest bootstrap only runs once, against a completely empty

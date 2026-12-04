@@ -11,8 +11,8 @@ removed from the repo; this document reflects the current, post-hardening state 
 
 Every `/api/*` request (other than `/api/auth/{status,setup,login,register}`, which have to be
 reachable before a session exists) carries a session bearer token, checked against the `sessions`
-table (`packages/server/src/app.ts`'s `onRequest` hook calls `requireAuth`,
-`packages/server/src/auth.ts`), resolving to a real per-person `userId`/`role` set on
+table (`registerAuthGate` in `packages/server/src/auth.ts` calls `requireAuth`,
+and decides on the matched route, not on the raw URL), resolving to a real per-person `userId`/`role` set on
 `request.userId`/`request.role` for the rest of the request to use (this used to live in a
 separate `userContext.ts` module; it's since been merged into `auth.ts`'s `requireAuth`: see
 [ADR 0006](adr/0006-multi-user-hardening.md) for the schema/scoping groundwork this login system
