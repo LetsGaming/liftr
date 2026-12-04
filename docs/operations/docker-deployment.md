@@ -46,42 +46,114 @@ Run the commands in this section in a host shell, in the directory with `docker-
 ### Back up
 
 ```bash
-mkdir -p "$HOME/liftr-backups"
-name="liftr-$(date +%Y%m%d-%H%M%S).db"
-docker compose exec -T liftr node packages/server/dist/backup.js "/data/backups/$name"
-docker compose cp "liftr:/data/backups/$name" "$HOME/liftr-backups/$name" &&
+mkdir -p "$HOME/liftr-backups" && chmod 700 "$HOME/liftr-backups" &&
+  name="liftr-$(date +%Y%m%d-%H%M%S).db" &&
+  docker compose exec -T liftr node packages/server/dist/backup.js "/data/backups/$name" &&
+  docker compose cp "liftr:/data/backups/$name" "$HOME/liftr-backups/$name.part" &&
+  mv "$HOME/liftr-backups/$name.part" "$HOME/liftr-backups/$name" &&
   docker compose exec -T liftr rm "/data/backups/$name"
 ```
 
-The last command removes the copy in the volume, so backups do not accumulate there. A backup
-contains password hashes and sessions: keep it private, and keep a copy on another machine.
+The copy gets its `.db` name only when it is complete, so a restore never picks a half copy. The
+last command removes the copy in the volume, so backups do not accumulate there. A backup contains
+password hashes and sessions: keep the directory private, and keep a copy on another machine.
 
 ### Restore
 
-The restore replaces the current database. All changes made after the backup are lost.
+The restore replaces the current database. All changes made after the backup are lost. The previous
+database files stay in `/data/pre-restore-<timestamp>/` in the volume.
 
 ```bash
-# The newest backup. To restore an older one, set backup to its path instead.
-backup="$(ls -1t "$HOME"/liftr-backups/liftr-*.db | head -n 1)"
-docker compose stop liftr
-docker compose run --rm --no-deps -T --entrypoint sh liftr -c 'cat > /data/liftr.db.restore && rm -f /data/liftr.db-wal /data/liftr.db-shm && mv /data/liftr.db.restore /data/liftr.db' < "$backup"
-docker compose up -d --wait liftr
-docker compose exec -T -w /app/packages/db liftr node -e "const D = require('better-sqlite3'); console.log(new D('/data/liftr.db', { readonly: true }).pragma('integrity_check', { simple: true }))"
+# The newest backup by name. To restore another one, set backup to its path instead.
+backup="$(ls -1 "$HOME"/liftr-backups/liftr-*.db | sort | tail -n 1)"
+test -s "$backup" &&
+  docker compose stop liftr &&
+  docker compose run --rm --no-deps -T -w /app/packages/db --entrypoint sh liftr -c '
+    set -e
+    new=/data/liftr.db.restore
+    trap "rm -f $new $new-wal $new-shm" EXIT
+    cat > "$new"
+    node -e "
+      const D = require(\"better-sqlite3\");
+      const db = new D(process.argv[1], { readonly: true, fileMustExist: true });
+      const check = db.pragma(\"integrity_check\", { simple: true });
+      const pages = db.pragma(\"page_count\", { simple: true });
+      const bytes = pages * db.pragma(\"page_size\", { simple: true });
+      const users = db.prepare(\"SELECT 1 FROM sqlite_master WHERE name = ?\").get(\"users\");
+      db.close();
+      const size = require(\"node:fs\").statSync(process.argv[1]).size;
+      if (check !== \"ok\" || !users || size !== bytes) {
+        console.error(\"not a complete Liftr database, nothing was replaced\");
+        process.exit(1);
+      }
+    " "$new"
+    keep=/data/pre-restore-$(date +%Y%m%d-%H%M%S)
+    mkdir "$keep"
+    for file in /data/liftr.db /data/liftr.db-wal /data/liftr.db-shm; do
+      if [ -e "$file" ]; then cp -p "$file" "$keep/"; fi
+    done
+    rm -f /data/liftr.db-wal /data/liftr.db-shm
+    mv "$new" /data/liftr.db
+    echo "previous database kept in $keep"
+  ' < "$backup" &&
+  docker compose up -d --wait liftr &&
+  docker compose exec -T -w /app/packages/db liftr node -e "const D = require('better-sqlite3'); console.log(new D('/data/liftr.db', { readonly: true }).pragma('integrity_check', { simple: true }))"
 ```
 
-The last command must print `ok`. The restore writes the file from inside a container, so it
-belongs to the container user `node` (uid 1000). A file that you copy in with `docker compose cp`
-belongs to root, and the server cannot write to it.
+The last command must print `ok`.
+
+Each step runs only if the step before it succeeded:
+
+- If the block prints no `previous database kept in` line, the live database was not replaced. If
+  the service was already stopped, it stays stopped. Start it with `docker compose up -d liftr`.
+  One exception: if `rm` or `mv` reported the error, roll back before you start the service.
+- If a step fails after that line, the database was replaced. Read `docker compose logs liftr`,
+  then roll back.
+
+The restore writes the file from inside a container, so it belongs to the container user `node`
+(uid 1000). A file that you copy in with `docker compose cp` belongs to root, and the server cannot
+write to it.
+
+### Roll back a restore
+
+This puts back the files from the newest `pre-restore-*` directory. To use an older one, set `keep`
+to its path.
+
+```bash
+docker compose stop liftr &&
+  docker compose run --rm --no-deps -T --entrypoint sh liftr -c '
+    set -e
+    keep="$(ls -d /data/pre-restore-* | sort | tail -n 1)"
+    test -s "$keep/liftr.db"
+    rm -f /data/liftr.db-wal /data/liftr.db-shm
+    cp -p "$keep"/liftr.db* /data/
+  ' &&
+  docker compose up -d --wait liftr
+```
+
+The `pre-restore-*` directories hold complete copies of your data and use space in the volume.
+Delete them after you have checked the restored data in the app:
+
+```bash
+docker compose exec -T liftr sh -c 'rm -rf /data/pre-restore-*'
+```
 
 ### Back up on a schedule
 
-Add this line to the host's crontab (`crontab -e`). Replace `/path/to` and `/home/you`, and create
-`/home/you/liftr-backups` first. It runs daily at 03:00 and keeps 14 days. It must stay on one
-line, and each `%` must stay escaped as `\%`.
+Create the backup directory first: `mkdir -p /home/you/liftr-backups && chmod 700
+/home/you/liftr-backups`. Then add this line to the host's crontab (`crontab -e`) and replace
+`/path/to` and `/home/you`. It runs daily at 03:00 and keeps 14 days. It must stay on one line, and
+each `%` must stay escaped as `\%`.
 
 ```cron
-0 3 * * * f=liftr-$(date +\%Y\%m\%d-\%H\%M\%S).db && docker compose -f /path/to/docker-compose.yml exec -T liftr node packages/server/dist/backup.js /data/backups/$f && docker compose -f /path/to/docker-compose.yml cp liftr:/data/backups/$f /home/you/liftr-backups/$f && docker compose -f /path/to/docker-compose.yml exec -T liftr rm /data/backups/$f && find /home/you/liftr-backups -name 'liftr-*.db' -mtime +14 -delete
+0 3 * * * f=liftr-$(date +\%Y\%m\%d-\%H\%M\%S).db && docker compose -f /path/to/docker-compose.yml exec -T liftr node packages/server/dist/backup.js /data/backups/$f && docker compose -f /path/to/docker-compose.yml cp liftr:/data/backups/$f /home/you/liftr-backups/$f.part && mv /home/you/liftr-backups/$f.part /home/you/liftr-backups/$f && docker compose -f /path/to/docker-compose.yml exec -T liftr rm /data/backups/$f && find /home/you/liftr-backups -name 'liftr-*.db*' -mtime +14 -delete
 ```
+
+Cron differs from your login shell:
+
+- Its `PATH` is short. If it does not find `docker`, use the full path from `command -v docker`.
+- The user who owns the crontab needs access to Docker.
+- A failure is silent unless the host can deliver cron mail. Check regularly that new files appear.
 
 Test a restore from time to time. A backup that you never restored is not proven.
 
@@ -133,6 +205,8 @@ requiring a cloud account or a second service to run:
 - **On disk**: the same errors, one JSON line each, at `/data/logs/errors.log` inside the volume.
   The file survives restarts. The database backup does not include it. Read it with
   `docker compose exec -T liftr tail -n 50 /data/logs/errors.log`.
+  If the container restarts in a loop, `exec` does not work. Copy the file out with
+  `docker compose cp liftr:/data/logs/errors.log .` instead.
 - For routine request logging (not just unexpected errors), `docker compose logs -f liftr` remains
   the way to watch what the server is doing live.
 
