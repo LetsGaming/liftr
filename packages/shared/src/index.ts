@@ -27,4 +27,5 @@ export * from "./rank/defaultStandards.js";
 export * from "./rank/runStandards.js";
 export * from "./share/layout.js";
 export * from "./streak/streak.js";
+export * from "./sync/contract.js";
 export * from "./workout/setKind.js";

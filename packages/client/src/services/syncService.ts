@@ -1,10 +1,7 @@
+import type { SyncItem } from "@liftr/shared";
 import { api } from "../lib/api";
 
-export interface SyncItem {
-  clientId: string;
-  type: "start_workout" | "log_set" | "finish_workout" | "add_exercise";
-  payload: unknown;
-}
+export type { SyncItem };
 
 export interface SyncResult {
   clientId: string;

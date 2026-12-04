@@ -22,8 +22,8 @@ beforeEach(() => {
 describe("postSyncBatch", () => {
   it("POSTs the given items wrapped in { items } and unwraps the { results } envelope", async () => {
     const items: SyncItem[] = [
-      { clientId: "c1", type: "log_set", payload: { reps: 5 } },
-      { clientId: "c2", type: "finish_workout", payload: {} },
+      { clientId: "c1", type: "log_set", payload: { reps: 5 } as never },
+      { clientId: "c2", type: "finish_workout", payload: {} as never },
     ];
     const results = [
       { clientId: "c1", status: "created" as const, serverId: "s1" },

@@ -515,7 +515,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       await sync.enqueue({
         clientId: crypto.randomUUID(),
         type: "add_exercise",
-        payload: { id: workoutExerciseId, workoutId: this.workoutId, exerciseId: input.exerciseId, orderIndex },
+        payload: { id: workoutExerciseId, workoutId: this.workoutId!, exerciseId: input.exerciseId, orderIndex },
       });
     },
 

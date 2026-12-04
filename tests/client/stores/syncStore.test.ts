@@ -147,7 +147,7 @@ describe("syncStore: enqueue()", () => {
     setOnline(false); // keep the fire-and-forget flush from racing this test's assertions
     const store = useSyncStore();
 
-    await store.enqueue({ clientId: "c1", type: "log_set", payload: { reps: 5 } });
+    await store.enqueue({ clientId: "c1", type: "log_set", payload: { reps: 5 } as never });
 
     expect(enqueueOutboxItemMock).toHaveBeenCalledWith({
       clientId: "c1",
@@ -162,7 +162,7 @@ describe("syncStore: enqueue()", () => {
     apiPostMock.mockResolvedValue({ results: [{ clientId: "c1", status: "created" }] });
     const store = useSyncStore();
 
-    await store.enqueue({ clientId: "c1", type: "log_set", payload: {} });
+    await store.enqueue({ clientId: "c1", type: "log_set", payload: {} as never });
     await tick();
 
     expect(apiPostMock).toHaveBeenCalledTimes(1);
@@ -175,7 +175,7 @@ describe("syncStore: enqueueAndAwaitFlush()", () => {
     apiPostMock.mockResolvedValue({ results: [{ clientId: "c-finish", status: "created" }] });
     const store = useSyncStore();
 
-    const result = await store.enqueueAndAwaitFlush({ clientId: "c-finish", type: "finish_workout", payload: {} });
+    const result = await store.enqueueAndAwaitFlush({ clientId: "c-finish", type: "finish_workout", payload: {} as never });
 
     expect(result).toEqual({ clientId: "c-finish", status: "created" });
     expect(store.pendingCount).toBe(0);
@@ -185,7 +185,7 @@ describe("syncStore: enqueueAndAwaitFlush()", () => {
     setOnline(false);
     const store = useSyncStore();
 
-    const result = await store.enqueueAndAwaitFlush({ clientId: "c-off", type: "finish_workout", payload: {} });
+    const result = await store.enqueueAndAwaitFlush({ clientId: "c-off", type: "finish_workout", payload: {} as never });
 
     expect(result).toBeNull();
     expect(apiPostMock).not.toHaveBeenCalled();
@@ -196,7 +196,7 @@ describe("syncStore: enqueueAndAwaitFlush()", () => {
     apiPostMock.mockResolvedValue({ results: [{ clientId: "some-other-item", status: "created" }] });
     const store = useSyncStore();
 
-    const result = await store.enqueueAndAwaitFlush({ clientId: "c-missing", type: "finish_workout", payload: {} });
+    const result = await store.enqueueAndAwaitFlush({ clientId: "c-missing", type: "finish_workout", payload: {} as never });
 
     expect(result).toBeNull();
   });
@@ -211,12 +211,12 @@ describe("syncStore: enqueueAndAwaitFlush()", () => {
     const store = useSyncStore();
 
     // Kick off a background flush that stays pending until we resolve it below.
-    await store.enqueue({ clientId: "c-first", type: "log_set", payload: {} });
+    await store.enqueue({ clientId: "c-first", type: "log_set", payload: {} as never });
     await tick();
     expect(store.flushing).toBe(true);
 
     apiPostMock.mockResolvedValueOnce({ results: [{ clientId: "c-second", status: "created" }] });
-    const resultPromise = store.enqueueAndAwaitFlush({ clientId: "c-second", type: "finish_workout", payload: {} });
+    const resultPromise = store.enqueueAndAwaitFlush({ clientId: "c-second", type: "finish_workout", payload: {} as never });
 
     resolveFirst({ results: [{ clientId: "c-first", status: "created" }] });
     const result = await resultPromise;
@@ -349,8 +349,8 @@ describe("syncStore: flush()", () => {
 
   it("sends fresh items but excludes stuck ones from the same flush, and drains the fresh one normally", async () => {
     const store = useSyncStore();
-    outbox.set("c-fresh", { clientId: "c-fresh", type: "log_set", payload: {}, queuedAt: Date.now() });
-    outbox.set("c-old", { clientId: "c-old", type: "log_set", payload: {}, queuedAt: Date.now() - 73 * 60 * 60 * 1000 });
+    outbox.set("c-fresh", { clientId: "c-fresh", type: "log_set", payload: {} as never, queuedAt: Date.now() });
+    outbox.set("c-old", { clientId: "c-old", type: "log_set", payload: {} as never, queuedAt: Date.now() - 73 * 60 * 60 * 1000 });
     apiPostMock.mockResolvedValue({ results: [{ clientId: "c-fresh", status: "created" }] });
 
     const results = await store.flush();

@@ -6,14 +6,10 @@
  * This is the only place raw IndexedDB access happens: everything else goes through the
  * Pinia stores in ./stores/.
  */
+import type { SyncItem } from "@liftr/shared";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 
-export interface OutboxItem {
-  clientId: string;
-  type: "start_workout" | "log_set" | "finish_workout" | "add_exercise";
-  payload: unknown;
-  queuedAt: number;
-}
+export type OutboxItem = SyncItem & { queuedAt: number };
 
 interface LiftrIDB extends DBSchema {
   outbox: {

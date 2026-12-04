@@ -7,12 +7,13 @@
  */
 import { App as CapacitorApp } from "@capacitor/app";
 import { Network } from "@capacitor/network";
+import type { SyncItem } from "@liftr/shared";
 import { defineStore } from "pinia";
 import { refreshCardioDerivedStores } from "../composables/useCardioDerivedStores";
 import { useToast } from "../composables/useToast";
 import { importNewHealthConnectWorkouts } from "../health/healthConnect";
 import { t } from "../i18n";
-import { enqueueOutboxItem, listOutboxItems, removeOutboxItem, type OutboxItem } from "../lib/idb";
+import { enqueueOutboxItem, listOutboxItems, removeOutboxItem } from "../lib/idb";
 import { isNative } from "../lib/platform";
 import { router } from "../router";
 import { postSyncBatch, type SyncResult } from "../services/syncService";
@@ -24,8 +25,8 @@ export type { SyncResult };
  *  pub-sub needed now that recompute happens once at finish rather than streaming in per set. */
 export type RankVerdict = NonNullable<SyncResult["ranks"]>[number];
 
-/** Server's `syncBody` schema (`routes/sync.ts`) caps a single request at 200 items: chunk
- *  comfortably under that so a batch built from a stale/slow-changing `items` snapshot (another
+/** Server's `syncBody` schema (`routes/sync.ts`) caps a single request at `SYNC_MAX_BATCH`
+ *  items: chunk comfortably under that so a batch built from a stale/slow-changing `items` snapshot (another
  *  item could enqueue mid-flush) never risks tipping over the server's own limit. An outbox this
  *  large only happens after an extended offline stretch ("gym basement, no signal"), but when
  *  it does, sending the whole thing in one request meant every flush attempt 400'd forever:
@@ -60,7 +61,7 @@ export const useSyncStore = defineStore("sync", {
     lastError: null as string | null,
   }),
   actions: {
-    async enqueue(item: Omit<OutboxItem, "queuedAt">) {
+    async enqueue(item: SyncItem) {
       await enqueueOutboxItem({ ...item, queuedAt: Date.now() });
       this.pendingCount = (await listOutboxItems()).length;
       // fire-and-forget: don't make the caller (a set-log tap) wait on the network
@@ -76,7 +77,7 @@ export const useSyncStore = defineStore("sync", {
      * the round that ran: the caller falls back to showing no rank-ups for that session rather
      * than blocking; a later background flush still lands the workout itself either way.
      */
-    async enqueueAndAwaitFlush(item: Omit<OutboxItem, "queuedAt">): Promise<SyncResult | null> {
+    async enqueueAndAwaitFlush(item: SyncItem): Promise<SyncResult | null> {
       await enqueueOutboxItem({ ...item, queuedAt: Date.now() });
       this.pendingCount = (await listOutboxItems()).length;
       if (!navigator.onLine) return null;
@@ -113,7 +114,7 @@ export const useSyncStore = defineStore("sync", {
 
         const allResults: SyncResult[] = [];
         for (const batch of chunk(sendable, SYNC_CHUNK_SIZE)) {
-          const results = await postSyncBatch(batch.map(({ clientId, type, payload }) => ({ clientId, type, payload })));
+          const results = await postSyncBatch(batch.map(({ clientId, type, payload }) => ({ clientId, type, payload }) as SyncItem));
 
           for (const r of results) {
             if (r.status === "created" || r.status === "already_synced") {

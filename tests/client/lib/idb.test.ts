@@ -39,7 +39,7 @@ describe("idb", () => {
   // test shares one memoized connection, so this also anchors the "opened only once" assertion
   // at the bottom of this file.
   it("opens the 'liftr' database at version 1 and creates both object stores on upgrade", async () => {
-    await enqueueOutboxItem({ clientId: "c1", type: "log_set", payload: { reps: 5 }, queuedAt: 1 });
+    await enqueueOutboxItem({ clientId: "c1", type: "log_set", payload: { reps: 5 } as never, queuedAt: 1 });
 
     expect(openDBMock).toHaveBeenCalledWith("liftr", 1, expect.objectContaining({ upgrade: expect.any(Function) }));
     expect(getCapturedUpgrade()).toBeTypeOf("function");
@@ -51,16 +51,16 @@ describe("idb", () => {
   });
 
   it("enqueueOutboxItem puts the item into the outbox store keyed by its own clientId field", async () => {
-    const item = { clientId: "c2", type: "finish_workout" as const, payload: { notes: "leg day" }, queuedAt: 42 };
+    const item = { clientId: "c2", type: "finish_workout" as const, payload: { notes: "leg day" } as never, queuedAt: 42 };
     await enqueueOutboxItem(item);
     expect(putMock).toHaveBeenCalledWith("outbox", item);
   });
 
   it("listOutboxItems returns whatever the outbox store's getAll resolves to", async () => {
-    getAllMock.mockResolvedValueOnce([{ clientId: "a", type: "log_set", payload: {}, queuedAt: 1 }]);
+    getAllMock.mockResolvedValueOnce([{ clientId: "a", type: "log_set", payload: {} as never, queuedAt: 1 }]);
     const result = await listOutboxItems();
     expect(getAllMock).toHaveBeenCalledWith("outbox");
-    expect(result).toEqual([{ clientId: "a", type: "log_set", payload: {}, queuedAt: 1 }]);
+    expect(result).toEqual([{ clientId: "a", type: "log_set", payload: {} as never, queuedAt: 1 }]);
   });
 
   it("listOutboxItems sorts by queuedAt ascending, not by getAll's (UUID key) order", async () => {
@@ -69,9 +69,9 @@ describe("idb", () => {
     // queuedAt order, mirroring a real offline session's start_workout/log_set/finish_workout
     // sequence, each minted with a fresh random UUID.
     getAllMock.mockResolvedValueOnce([
-      { clientId: "b-uuid", type: "finish_workout", payload: {}, queuedAt: 300 },
-      { clientId: "a-uuid", type: "start_workout", payload: {}, queuedAt: 100 },
-      { clientId: "c-uuid", type: "log_set", payload: {}, queuedAt: 200 },
+      { clientId: "b-uuid", type: "finish_workout", payload: {} as never, queuedAt: 300 },
+      { clientId: "a-uuid", type: "start_workout", payload: {} as never, queuedAt: 100 },
+      { clientId: "c-uuid", type: "log_set", payload: {} as never, queuedAt: 200 },
     ]);
     const result = await listOutboxItems();
     expect(result.map((r) => r.clientId)).toEqual(["a-uuid", "c-uuid", "b-uuid"]);

@@ -21,9 +21,4 @@ export const activityTypeSchema = z.enum(ACTIVITY_TYPES);
  *  `?activityType=` query param. */
 export const rankedActivityTypeSchema = z.enum(["run", "walk", "hike"]);
 
-/** Finite, bounded number: the standard shape for any client-supplied numeric input that flows
- *  into math (XP/level/pace calculations etc). Plain `.positive()`/`.min()` alone still let
- *  `Infinity`/`-Infinity` through (both satisfy those comparisons), which can hang unbounded
- *  loops downstream (see computeLevel) or return NaN. Always use this at trust boundaries instead
- *  of hand-rolling `.finite()` on each field. */
-export const boundedNumber = (min: number, max: number) => z.number().finite().min(min).max(max);
+export { boundedNumber } from "@liftr/shared";
