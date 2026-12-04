@@ -249,6 +249,10 @@ async function main() {
   console.log(`  Dashboard:  ${dashboardUrl}`);
   console.log(`  Backend:    http://localhost:${backendPort}`);
   console.log(`  Auth:       ${DEV_OWNER_USERNAME} / ${DEV_OWNER_PASSWORD}${devToken ? " (already logged in via the dashboard URL above)" : ""}`);
+  const queueUrl = new URL(dashboardUrl);
+  queueUrl.pathname = "/sync-queue";
+  queueUrl.searchParams.set("devQueue", "1");
+  console.log(`  Unsynced:   ${queueUrl}  (fills the browser's unsent entries)`);
   console.log(`  Logs:       ${logDir}`);
   console.log(`  When done:  node scripts/dev-down.mjs --id ${id}`);
   // Deliberately no process.exit(0) here: both children are already detached + unref'd, so the

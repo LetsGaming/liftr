@@ -13,9 +13,9 @@ import type { SyncItem } from "@liftr/shared";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { isPendingScope } from "./id";
 
-/** `firstRejectedAt` is set on the first per-item error from the server. Items stored by older
- *  versions have neither it nor `scope`. */
-export type OutboxItem = SyncItem & { queuedAt: number; scope?: string; firstRejectedAt?: number };
+/** `firstRejectedAt` is set on the first per-item error from the server, `rejectedError` holds the
+ *  code of the latest one. Items stored by older versions can lack all three optional fields. */
+export type OutboxItem = SyncItem & { queuedAt: number; scope?: string; firstRejectedAt?: number; rejectedError?: string };
 
 interface LiftrIDB extends DBSchema {
   outbox: {
@@ -102,6 +102,40 @@ export async function clearActiveWorkout(scope: string) {
   const db = await getDb();
   await db.delete("activeWorkout", activeWorkoutKey(scope));
   if (isPendingScope(scope)) await db.delete("activeWorkout", UNSCOPED_WORKOUT_KEY);
+}
+
+/** The scopes that have an active workout. */
+export async function listWorkoutScopes(): Promise<string[]> {
+  const db = await getDb();
+  const prefix = activeWorkoutKey("x").slice(0, -1);
+  return (await db.getAllKeys("activeWorkout")).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+}
+
+/** The same entry without the server's verdict, so that it is sent again. */
+export function withoutRejection(item: OutboxItem): OutboxItem {
+  const copy = { ...item };
+  delete copy.firstRejectedAt;
+  delete copy.rejectedError;
+  return copy;
+}
+
+/** Gives `to` the listed outbox items of `from`, without their rejection, and the active workout of
+ *  `from`. An active workout of `to` is never replaced: then `from` keeps its own. */
+export async function claimRecords(from: string, clientIds: string[], to: string) {
+  const db = await getDb();
+  const tx = db.transaction(["outbox", "activeWorkout"], "readwrite");
+  const outbox = tx.objectStore("outbox");
+  const chosen = new Set(clientIds);
+  for (const item of await outbox.getAll()) {
+    if (item.scope === from && chosen.has(item.clientId)) await outbox.put({ ...withoutRejection(item), scope: to });
+  }
+  const workouts = tx.objectStore("activeWorkout");
+  const source = (await workouts.get(activeWorkoutKey(from))) as object | undefined;
+  if (source && !(await workouts.get(activeWorkoutKey(to)))) {
+    await workouts.put({ ...source, scope: to }, activeWorkoutKey(to));
+    await workouts.delete(activeWorkoutKey(from));
+  }
+  await tx.done;
 }
 
 /** Gives every record of `from` to `scope`. "" stands for the records of older versions. */

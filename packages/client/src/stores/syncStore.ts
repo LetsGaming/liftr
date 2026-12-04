@@ -16,7 +16,14 @@ import { refreshCardioDerivedStores } from "../composables/useCardioDerivedStore
 import { useToast } from "../composables/useToast";
 import { importNewHealthConnectWorkouts } from "../health/healthConnect";
 import { t } from "../i18n";
-import { enqueueOutboxItem, enqueueWithActiveWorkout, listOutboxItems, removeOutboxItem, type OutboxItem } from "../lib/idb";
+import {
+  enqueueOutboxItem,
+  enqueueWithActiveWorkout,
+  listOutboxItems,
+  removeOutboxItem,
+  withoutRejection,
+  type OutboxItem,
+} from "../lib/idb";
 import { isPendingScope } from "../lib/id";
 import { currentScope, learnScope, recordScope } from "../lib/ownerScope";
 import { isNative } from "../lib/platform";
@@ -47,9 +54,11 @@ const SYNC_CHUNK_SIZE = 150;
  *  flush (seconds to minutes), not days. A genuinely permanent error (`implausible_set`, a
  *  workout that will never exist) is rare, but when it happens this is what stops it from
  *  retrying: and cluttering every future flush: forever. The item is never deleted (no data
- *  loss); it just stops being attempted and is counted in `stuckCount` so the UI has somewhere
- *  to surface it later. */
+ *  loss); it just stops being attempted until the user retries it on SyncQueuePage.vue. */
 const STUCK_AFTER_MS = 72 * 60 * 60 * 1000; // 72h
+
+export const isStuck = (item: OutboxItem, now = Date.now()): boolean =>
+  item.firstRejectedAt !== undefined && now - item.firstRejectedAt > STUCK_AFTER_MS;
 
 function chunk<T>(items: T[], size: number): T[][] {
   const chunks: T[][] = [];
@@ -62,7 +71,7 @@ function chunk<T>(items: T[], size: number): T[][] {
 const awaitedResults = new Map<string, SyncResult | null>();
 
 /** A session whose user is unknown also owns the unsent records of older versions. */
-async function listOwnItems(scope: string): Promise<OutboxItem[]> {
+export async function listOwnItems(scope: string): Promise<OutboxItem[]> {
   const pending = isPendingScope(scope);
   return (await listOutboxItems()).filter((item) => (item.scope ?? "") === scope || (pending && !item.scope));
 }
@@ -76,8 +85,7 @@ export const useSyncStore = defineStore("sync", {
   state: () => ({
     pendingCount: 0,
     /** Items that the server first rejected more than STUCK_AFTER_MS ago and are no longer being
-     *  retried automatically. Not surfaced in the UI yet (SyncIndicator.vue could be extended to
-     *  show it), but the data is available. */
+     *  retried automatically. */
     stuckCount: 0,
     flushing: false,
     lastError: null as string | null,
@@ -122,6 +130,23 @@ export const useSyncStore = defineStore("sync", {
       this.pendingCount = (await listOwnItems(recordScope())).length;
     },
 
+    /** Waits for a running flush, which does not send everything that changed meanwhile, then
+     *  flushes. */
+    async flushAfterCurrent() {
+      while (this.flushing) await new Promise((r) => setTimeout(r, 50));
+      await this.flush();
+    },
+
+    /** Sends every unsent entry of this session again, also those that no longer retry. */
+    async retry() {
+      // A running flush would stamp the entry again from its older copy.
+      while (this.flushing) await new Promise((r) => setTimeout(r, 50));
+      for (const item of await listOwnItems(recordScope())) {
+        if (item.firstRejectedAt !== undefined) await enqueueOutboxItem(withoutRejection(item));
+      }
+      await this.flushAfterCurrent();
+    },
+
     async flush(): Promise<SyncResult[] | undefined> {
       if (this.flushing || !navigator.onLine) return undefined;
       this.flushing = true;
@@ -137,7 +162,7 @@ export const useSyncStore = defineStore("sync", {
           const items = await listOwnItems(scope);
           this.pendingCount = items.length;
           const now = Date.now();
-          const retryable = items.filter((item) => item.firstRejectedAt === undefined || now - item.firstRejectedAt <= STUCK_AFTER_MS);
+          const retryable = items.filter((item) => !isStuck(item, now));
           this.stuckCount = items.length - retryable.length;
           if (this.stuckCount > 0) {
             this.lastError ??= t("syncStore.stuckWarning", { n: this.stuckCount });
@@ -161,10 +186,11 @@ export const useSyncStore = defineStore("sync", {
                 // 04895e8) unless/until it crosses STUCK_AFTER_MS above. Surfaced here (rather
                 // than staying silent) so SyncIndicator.vue's "error" state can actually trigger:
                 // previously only a thrown/network-level failure set lastError.
-                this.lastError = r.error ?? "unknown_error";
+                const error = r.error ?? "unknown_error";
+                this.lastError = error;
                 const rejected = batch.find((item) => item.clientId === r.clientId);
-                if (rejected && rejected.firstRejectedAt === undefined) {
-                  await enqueueOutboxItem({ ...rejected, firstRejectedAt: Date.now() });
+                if (rejected && (rejected.firstRejectedAt === undefined || rejected.rejectedError !== error)) {
+                  await enqueueOutboxItem({ ...rejected, firstRejectedAt: rejected.firstRejectedAt ?? Date.now(), rejectedError: error });
                 }
               }
             }

@@ -9,10 +9,15 @@ cut.
 
 ## [Unreleased]
 
+### Added
+
+- A new "Unsent changes" screen in the profile shows entries that have not reached the server, with the reason for a rejected one, and lets you send them again or export them as JSON.
+- Entries recorded under an old server address, or in a session whose account the app could not confirm, can now be taken over into your account after you confirm it.
+
 ### Changed
 
 - Update the server first and then the app on every phone before you finish a workout, otherwise a mesocycle can skip a week or not advance.
-- Logging out with unsynced entries now warns you first, and the entries stay on the device until you log in with the same account again.
+- Logging out with unsynced entries now warns you first, and the entries stay on the device.
 - If a workout is open in two tabs, only one of them can change it.
 - A session that ends while you use the app now brings up the login screen, and your offline data syncs after you log in.
 - Changing the server address now logs you out.

@@ -18,6 +18,7 @@ nav:
   runs: Läufe
   profile: Profil
 common:
+  cancel: Abbrechen
   save: Speichern
   savingEllipsis: "Wird gespeichert…"
   workout: Workout
@@ -120,8 +121,12 @@ profile:
     dark: Dunkel
     light: Hell
   logoutLabel: Abmelden
+  syncQueue:
+    title: Offene Einträge
+    hint: Einträge, die noch nicht beim Server angekommen sind.
+    open: Anzeigen
   logoutUnsent:
-    warning: "{n} Eintrag ist noch nicht synchronisiert. Er bleibt auf diesem Gerät und wird erst gesendet, wenn du dich wieder mit diesem Konto anmeldest. | {n} Einträge sind noch nicht synchronisiert. Sie bleiben auf diesem Gerät und werden erst gesendet, wenn du dich wieder mit diesem Konto anmeldest."
+    warning: "{n} Eintrag ist noch nicht synchronisiert. Er bleibt auf diesem Gerät, wird aber nach der nächsten Anmeldung nicht in jedem Fall von selbst gesendet. Prüfe dann im Profil \"Offene Einträge\". | {n} Einträge sind noch nicht synchronisiert. Sie bleiben auf diesem Gerät, werden aber nach der nächsten Anmeldung nicht in jedem Fall von selbst gesendet. Prüfe dann im Profil \"Offene Einträge\"."
     confirm: Trotzdem abmelden
     stay: Angemeldet bleiben
   checkingEllipsis: "Prüfe…"
@@ -231,7 +236,7 @@ profile:
       versionPrefix: "Server-Version: v"
       appVersionSuffix: " · App-Version: v{version}"
       versionMismatch: "Server- und App-Version stimmen nicht überein. Das kann zu Fehlern führen."
-      changeUnsent: "{n} Eintrag ist noch nicht synchronisiert. Ein Wechsel der Adresse meldet dich ab, und er wird nur an die bisherige Adresse gesendet. | {n} Einträge sind noch nicht synchronisiert. Ein Wechsel der Adresse meldet dich ab, und sie werden nur an die bisherige Adresse gesendet."
+      changeUnsent: "{n} Eintrag ist noch nicht synchronisiert. Ein Wechsel der Adresse meldet dich ab, und er wird nicht von selbst an die neue Adresse gesendet. Prüfe nach der Anmeldung im Profil \"Offene Einträge\". | {n} Einträge sind noch nicht synchronisiert. Ein Wechsel der Adresse meldet dich ab, und sie werden nicht von selbst an die neue Adresse gesendet. Prüfe nach der Anmeldung im Profil \"Offene Einträge\"."
     version:
       title: Version
     update:
@@ -971,7 +976,56 @@ runValidation:
   durationRequired: "Bitte eine Dauer in Minuten angeben."
   dateRequired: "Bitte ein gültiges Datum angeben."
 syncStore:
-  stuckWarning: "{n} Eintrag/Einträge werden seit über 72 Stunden nicht synchronisiert und dauerhaft nicht mehr automatisch erneut versucht."
+  stuckWarning: "{n} Eintrag/Einträge werden seit über 72 Stunden nicht synchronisiert und nicht mehr automatisch erneut versucht. Du findest sie im Profil unter \"Offene Einträge\"."
+syncQueuePage:
+  title: Offene Einträge
+  loadFailed: Die gespeicherten Einträge konnten nicht gelesen werden.
+  actionFailed: Das hat nicht geklappt. Es wurde nichts gelöscht. Versuch es noch einmal.
+  exportFailed: Der Export hat nicht geklappt.
+  shareTitle: Nicht gesendete Liftr-Einträge
+  reps: "{n} Wdh."
+  types:
+    start_workout: Workout-Start
+    log_set: Satz
+    finish_workout: Workout-Abschluss
+    add_exercise: Hinzugefügte Übung
+  status:
+    pending: Wartet auf Übertragung
+    rejected: Vom Server abgelehnt, wird automatisch erneut versucht
+    stuck: Vom Server abgelehnt, wird nicht mehr automatisch versucht
+  errors:
+    unknownExercise: Der Server kennt eine Übung dieses Workouts nicht.
+    unknownWorkout: Das zugehörige Workout ist nicht auf dem Server.
+    unknownWorkoutExercise: Die zugehörige Übung des Workouts ist nicht auf dem Server.
+    implausibleLoggedAt: Der Zeitpunkt des Satzes passt nicht zum Workout.
+    implausibleSet: Gewicht oder Wiederholungen sind unplausibel.
+    internal: Beim Server ist ein Fehler aufgetreten.
+    invalidItem: Der Server kann diesen Eintrag nicht lesen.
+    other: "Fehler des Servers: {code}"
+    none: Kein Grund gespeichert.
+  own:
+    heading: Dein Konto
+    empty: Alles ist beim Server angekommen.
+    hint: Diese Einträge liegen nur auf diesem Gerät.
+    retry: Erneut senden
+    export: Als JSON exportieren
+  group:
+    count: "{n} Eintrag | {n} Einträge"
+    workout: Dazu gehört ein laufendes Workout.
+    ownWorkout: Du hast schon ein aktives Workout. Das andere wird deshalb nicht übernommen, beide bleiben erhalten.
+  moved:
+    heading: Unter anderer Adresse erfasst
+    hint: Diese Einträge deines Kontos wurden unter einer anderen Server-Adresse erfasst.
+    start: An diesen Server senden
+    confirm: Jetzt senden
+    warning: "Diese Einträge wurden unter der alten Adresse {from} erfasst. Sie werden an den aktuellen Server {to} gesendet und deinem Konto dort zugeordnet. Mach das nur, wenn beide Adressen zu deinem Server und deinem Konto gehören."
+  unassigned:
+    heading: Nicht zugeordnete Einträge aus einer früheren Sitzung
+    hint: Die App konnte nicht mehr feststellen, zu welchem Konto diese Einträge gehören.
+    start: In mein Konto übernehmen
+    confirm: Jetzt übernehmen
+    warning: "Diese Einträge werden dem Konto {account} zugeordnet und gesendet. Erfasst hat sie, wer damals dieses Gerät benutzt hat. Das musst nicht du gewesen sein."
+    accountUnknown: Dein Konto konnte nicht bestätigt werden. Verbinde dich mit dem Server und versuch es noch einmal.
 serverErrors:
   generic: "Ein Fehler ist aufgetreten."
 setKind:

@@ -15,6 +15,7 @@ nav:
   runs: Runs
   profile: Profile
 common:
+  cancel: Cancel
   save: Save
   savingEllipsis: "Saving…"
   workout: Workout
@@ -116,8 +117,12 @@ profile:
     dark: Dark
     light: Light
   logoutLabel: Log out
+  syncQueue:
+    title: Unsent changes
+    hint: Entries that have not reached the server yet.
+    open: Show
   logoutUnsent:
-    warning: "{n} entry is not synced yet. It stays on this device and is sent only after you log in with this account again. | {n} entries are not synced yet. They stay on this device and are sent only after you log in with this account again."
+    warning: "{n} entry is not synced yet. It stays on this device, but it is not always sent by itself after your next login. Check \"Unsent changes\" in your profile then. | {n} entries are not synced yet. They stay on this device, but they are not always sent by themselves after your next login. Check \"Unsent changes\" in your profile then."
     confirm: Log out anyway
     stay: Stay logged in
   checkingEllipsis: "Checking…"
@@ -227,7 +232,7 @@ profile:
       versionPrefix: "Server version: v"
       appVersionSuffix: " · App version: v{version}"
       versionMismatch: "Server and app versions don't match. This can cause errors."
-      changeUnsent: "{n} entry is not synced yet. A new address logs you out, and the entry is sent only to the old address. | {n} entries are not synced yet. A new address logs you out, and they are sent only to the old address."
+      changeUnsent: "{n} entry is not synced yet. A new address logs you out, and the entry is not sent to the new address by itself. Check \"Unsent changes\" in your profile after you log in. | {n} entries are not synced yet. A new address logs you out, and they are not sent to the new address by themselves. Check \"Unsent changes\" in your profile after you log in."
     version:
       title: Version
     update:
@@ -967,7 +972,56 @@ runValidation:
   durationRequired: "Please enter a duration in minutes."
   dateRequired: "Please enter a valid date."
 syncStore:
-  stuckWarning: "{n} entries haven't synced in over 72 hours and will no longer be retried automatically."
+  stuckWarning: "{n} entries haven't synced in over 72 hours and will no longer be retried automatically. You find them under \"Unsent changes\" in your profile."
+syncQueuePage:
+  title: Unsent changes
+  loadFailed: The stored entries could not be read.
+  actionFailed: That did not work. Nothing was deleted. Try again.
+  exportFailed: The export did not work.
+  shareTitle: Unsent Liftr entries
+  reps: "{n} reps"
+  types:
+    start_workout: Workout start
+    log_set: Set
+    finish_workout: Workout finish
+    add_exercise: Added exercise
+  status:
+    pending: Waiting to be sent
+    rejected: Rejected by the server, retried automatically
+    stuck: Rejected by the server, no longer retried automatically
+  errors:
+    unknownExercise: The server does not know an exercise of this workout.
+    unknownWorkout: The workout of this entry is not on the server.
+    unknownWorkoutExercise: The workout exercise of this entry is not on the server.
+    implausibleLoggedAt: The time of the set does not match the workout.
+    implausibleSet: Weight or reps are not plausible.
+    internal: The server had an error.
+    invalidItem: The server cannot read this entry.
+    other: "Server error: {code}"
+    none: No reason stored.
+  own:
+    heading: Your account
+    empty: Everything has reached the server.
+    hint: These entries are only on this device.
+    retry: Send again
+    export: Export as JSON
+  group:
+    count: "{n} entry | {n} entries"
+    workout: A running workout belongs to these entries.
+    ownWorkout: You already have an active workout. So the other one is not taken over, and both are kept.
+  moved:
+    heading: Recorded under another address
+    hint: These entries of your account were recorded under another server address.
+    start: Send to this server
+    confirm: Send now
+    warning: "These entries were recorded against the old address {from}. They are sent to the current server {to} and filed under your account there. Do this only if both addresses belong to your server and your account."
+  unassigned:
+    heading: Unassigned entries from an earlier session
+    hint: The app could no longer tell which account these entries belong to.
+    start: Claim for my account
+    confirm: Claim now
+    warning: "These entries are filed under the account {account} and sent. Whoever used this phone at that time recorded them. That may not have been you."
+    accountUnknown: Your account could not be confirmed. Connect to the server and try again.
 serverErrors:
   generic: "An error occurred."
 setKind:

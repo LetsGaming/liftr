@@ -1,6 +1,7 @@
 /**
  * Run by scripts/dev-up.mjs against that session's own LIFTR_DB_PATH: never invoked directly
- * outside of it. Brings a freshly-migrated, empty database to "every feature has something real
+ * outside of it. The unsent entries of the "Unsent changes" screen exist only in the browser:
+ * packages/client/src/lib/devSeedQueue.ts creates those. Brings a freshly-migrated, empty database to "every feature has something real
  * to show" in three phases:
  *
  *  1. Exercise catalog: ingests tools/catalog/curated.yaml (movements, muscles, strength

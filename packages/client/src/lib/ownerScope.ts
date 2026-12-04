@@ -3,8 +3,8 @@
  * local record: outbox items, the active workout, the Health Connect scan time and the sync log.
  *
  * While the user of a token is unknown, new records carry a random marker of that token. They get
- * the scope only when the server names the user of the same token. Records without any scope come
- * from older versions.
+ * the scope when the server names the user of the same token, or later when a user claims them
+ * (lib/syncQueue.ts). Records without any scope come from older versions.
  */
 import { api, apiBase, getPendingScope, getToken, getUserId, setPendingScope, setToken, setUserId } from "./api";
 import { newPendingScope, randomId } from "./id";
@@ -18,6 +18,11 @@ export function currentScope(): string {
   const userId = getUserId();
   if (!userId || !getToken()) return "";
   return `${new URL(apiBase() || window.location.origin).origin}|${userId}`;
+}
+
+export function parseScope(scope: string): { origin: string; userId: string } {
+  const split = scope.lastIndexOf("|");
+  return { origin: scope.slice(0, split), userId: scope.slice(split + 1) };
 }
 
 /** The scope of a new record. "" only without a session. */
@@ -57,12 +62,15 @@ async function adoptRecords(scope: string) {
   }
 }
 
+/** The account of the current token, never from a cache: the service worker caches GET /api/* by
+ *  URL, not by token, and a URL that was never requested before cannot be answered with another
+ *  user's cached response. */
+export const fetchOwner = () => api.get<{ id: string; name: string; username: string }>(`/api/auth/me?fresh=${randomId()}`);
+
 /** Asks the server who owns the current token. */
 export async function refreshOwner(): Promise<void> {
   const token = getToken();
-  // The service worker caches GET /api/* by URL, not by token. A URL that was never requested
-  // before cannot be answered with another user's cached response.
-  const { id } = await api.get<{ id: string }>(`/api/auth/me?fresh=${randomId()}`);
+  const { id } = await fetchOwner();
   if (!id || getToken() !== token) return;
   setUserId(id);
   const scope = currentScope();

@@ -37,3 +37,12 @@ app.use(IonicVue).use(pinia).use(router).use(i18n).mount("#app");
 
 // starts flushing the offline write queue as soon as we're online
 useSyncStore(pinia).startAutoFlush();
+
+// scripts/dev-up.mjs prints a URL with ?devQueue=1: the unsent entries exist only in the browser,
+// so the server seed cannot create them.
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("devQueue")) {
+  void import("./lib/devSeedQueue").then(async ({ seedDevQueue }) => {
+    await seedDevQueue();
+    await useSyncStore(pinia).flushAfterCurrent();
+  });
+}

@@ -28,6 +28,7 @@ import { useToast } from "../composables/useToast";
 import { equipmentLabel, EQUIPMENT_SLUGS, supportEquipmentLabel } from "../lib/equipmentIcons";
 import { ApiError } from "../lib/api";
 import { isAndroid, isNative } from "../lib/platform";
+import { countNeedingAttention } from "../lib/syncQueue";
 import { useSyncStore } from "../stores/syncStore";
 import {
   changeDisplayName,
@@ -111,6 +112,8 @@ async function countUnsent(): Promise<number> {
 }
 
 const unsentOnServerChange = ref(0);
+
+const syncAttention = ref(0);
 
 async function startEditingServer() {
   serverInput.value = serverUrl.value;
@@ -339,6 +342,10 @@ const { trigger: triggerDeleteAccount, isArmed: isDeleteAccountArmed } = useConf
 });
 
 onMounted(async () => {
+  countNeedingAttention().then(
+    (count) => (syncAttention.value = count),
+    () => {},
+  );
   void bodyweight.load();
   if (!settingsStore.profileLoaded) void settingsStore.load();
   me.value = await getMe();
@@ -745,6 +752,15 @@ async function saveWeight() {
     </section>
 
     <section class="card card--quiet surface-hybrid">
+      <h2 class="eyebrow">{{ t("profile.syncQueue.title") }}</h2>
+      <p class="hint">{{ t("profile.syncQueue.hint") }}</p>
+      <Button as="router-link" to="/sync-queue" variant="secondary" block>
+        {{ t("profile.syncQueue.open") }}
+        <Chip v-if="syncAttention" size="sm" class="attention-badge" data-sync-attention>{{ syncAttention }}</Chip>
+      </Button>
+    </section>
+
+    <section class="card card--quiet surface-hybrid">
       <h2 class="eyebrow">{{ t("profile.export.title") }}</h2>
       <p class="hint">{{ t("profile.export.hint") }}</p>
       <Button :disabled="exporting" @click="exportData">
@@ -974,6 +990,16 @@ input.server-address-input {
     background: var(--surface-2);
     border-color: var(--nebula-m);
   }
+}
+/* After .chip: same specificity, so the order decides. */
+.attention-badge {
+  margin-left: var(--sp2);
+  min-height: 0;
+  padding: 2px 8px;
+  background: transparent;
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 800;
 }
 .support-label {
   display: block;

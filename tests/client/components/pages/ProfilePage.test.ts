@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reactive } from "vue";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 
-const { isNativeMock, isAndroidMock, getInfoMock, shareOrDownloadBlobMock } = vi.hoisted(() => ({
+const { isNativeMock, isAndroidMock, getInfoMock, shareOrDownloadBlobMock, countNeedingAttentionMock } = vi.hoisted(() => ({
+  countNeedingAttentionMock: vi.fn().mockResolvedValue(0),
   isNativeMock: vi.fn().mockReturnValue(false),
   isAndroidMock: vi.fn().mockReturnValue(false),
   getInfoMock: vi.fn().mockResolvedValue({ version: "1.0.0" }),
@@ -13,6 +14,7 @@ const { isNativeMock, isAndroidMock, getInfoMock, shareOrDownloadBlobMock } = vi
 // instead of clicking a plain `<a download>` itself: Capacitor's Android WebView is known to
 // silently drop blob: downloads triggered that way. Mocked here since shareCard.ts's own logic
 // already has dedicated tests (tests/client/lib/shareCard.test.ts).
+vi.mock("~client/lib/syncQueue", () => ({ countNeedingAttention: countNeedingAttentionMock }));
 vi.mock("~client/lib/shareCard", () => ({ shareOrDownloadBlob: shareOrDownloadBlobMock }));
 vi.mock("~client/lib/platform", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~client/lib/platform")>();
@@ -423,6 +425,16 @@ describe("ProfilePage", () => {
     await flushAsync();
 
     expect(authService.logout).toHaveBeenCalledOnce();
+  });
+
+  it("links to the unsent changes and shows how many need attention", async () => {
+    countNeedingAttentionMock.mockResolvedValue(3);
+    const wrapper = mountWithProviders(ProfilePage);
+    await flushAsync();
+
+    const link = wrapper.get('a[href="/sync-queue"]');
+    expect(link.element.closest("section")!.textContent).toContain("Offene Einträge");
+    expect(wrapper.get("[data-sync-attention]").text()).toBe("3");
   });
 
   function findCard(wrapper: VueWrapper, title: string) {

@@ -111,6 +111,12 @@ export const router = createRouter({
       meta: { title: "attributionsPage.title", backButton: true },
     },
     {
+      path: "/sync-queue",
+      name: "sync-queue",
+      component: () => import("./pages/SyncQueuePage.vue"),
+      meta: { title: "syncQueuePage.title", backButton: true },
+    },
+    {
       path: "/diagnostics",
       name: "diagnostics",
       component: () => import("./pages/DiagnosticsPage.vue"),

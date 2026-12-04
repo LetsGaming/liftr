@@ -22,7 +22,7 @@ directly) true even with a dead connection.
 else goes through the Pinia stores that wrap it. Two object stores, one database (`liftr`):
 
 - **`outbox`**: queued mutations, keyed by client-generated `clientId`. Each `OutboxItem` is
-  `{ clientId, type, payload, queuedAt, scope?, firstRejectedAt? }`, where `type` is one of
+  `{ clientId, type, payload, queuedAt, scope?, firstRejectedAt?, rejectedError? }`, where `type` is one of
   `"start_workout" | "log_set" | "finish_workout" | "add_exercise"`.
 - **`activeWorkout`**: one snapshot of the in-progress workout per scope, overwritten on every
   mutation. This is crash recovery: a reload mid-workout (dead battery, app killed, browser
@@ -44,12 +44,31 @@ the active workout, the Health Connect scan time and the sync log each belong to
 - Logout, a server change and a rejected session remove the token, never the local data. Its owner
   finds it again at the next login. A server address with another origin is another scope.
 - While the user of a token is unknown, new records carry a random marker of that token. They get
-  the user's scope only when the server names the user of that same token.
+  the user's scope when the server names the user of that same token, or later when a user claims
+  them on the unsent changes screen.
 - Records without any scope, written by older versions, go to the first user who is known after the
   update.
 - No workout starts without a session, and a session that ends drops the workout from memory.
 - The user id is stored with the token. It is read with a unique URL, so the service worker cannot
   answer with the cached response of another user.
+
+## The unsent changes screen
+
+`SyncQueuePage.vue` (route `/sync-queue`, reached from the profile) shows the records of the current
+scope with their state, retries them (this removes `firstRejectedAt`) and exports them as JSON. It
+deletes nothing. `packages/client/src/lib/syncQueue.ts` also lists two kinds of records that no flush
+would send, and moves them only after a confirm:
+
+- Records of the same user id under another server origin, for example after the server address
+  changed. The confirm names both addresses.
+- Records of a `pending:` marker whose token is gone. The confirm names the receiving account.
+
+A move takes one address or one marker as a whole, because its entries depend on each other. It never
+replaces an active workout of the current account: then the other workout stays where it is. Records
+of another user id are never listed.
+
+The entries exist only in the browser, so the server seed cannot create them. In a dev session, open
+the sync queue URL that `scripts/dev-up.mjs` prints.
 
 ## One writer for the active workout
 
@@ -92,8 +111,8 @@ plainly: "never a duplicate set, workout, or run."
   `STUCK_AFTER_MS` (see `syncStore.ts`) after that stamp, the item is no longer sent. It's never
   deleted, and is counted in `stuckCount` so the rest of the store has somewhere to surface it.
   Only a per-item error sets the stamp: a network failure or a whole-request error does not. An
-  item without the stamp is always sent, however long it waited in the queue. `stuckCount` has no
-  screen yet.
+  item without the stamp is always sent, however long it waited in the queue. The latest error code
+  is stored with the item as `rejectedError`.
 
 Flush is triggered from several places: right after every `enqueue`, on the browser's `online`/
 `focus` events, on Capacitor's native `resume` event (a WebView's `window` doesn't reliably fire

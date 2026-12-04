@@ -21,12 +21,14 @@ function put(store: string, value: unknown, key?: string) {
 }
 const get = (store: string, key: string) => Promise.resolve(clone(fakeIdb.stores[store]!.get(key)));
 const getAll = (store: string) => Promise.resolve(clone(Array.from(fakeIdb.stores[store]!.values())));
+const getAllKeys = (store: string) => Promise.resolve(Array.from(fakeIdb.stores[store]!.keys()));
 const del = (store: string, key: string) => Promise.resolve(void fakeIdb.stores[store]!.delete(key));
 
 export const openDB = async () => ({
   put,
   get,
   getAll,
+  getAllKeys,
   delete: del,
   transaction: () => ({
     objectStore: (store: string) => ({
