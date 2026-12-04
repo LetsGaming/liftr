@@ -4,7 +4,15 @@
  * nothing: on next load, restore() picks the workout back up exactly where it left off.
  */
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { MAX_PLAUSIBLE_REPS, MAX_PLAUSIBLE_WEIGHT_KG, warmupRamp, type SetKind } from "@liftr/shared";
+import {
+  clampReps,
+  clampWeightKg,
+  MAX_PLAUSIBLE_REPS,
+  MAX_PLAUSIBLE_WEIGHT_KG,
+  SYNC_MAX_PAUSED_SECONDS,
+  warmupRamp,
+  type SetKind,
+} from "@liftr/shared";
 import { defineStore } from "pinia";
 import { t } from "../i18n";
 import { clearActiveWorkout, loadActiveWorkout, saveActiveWorkout } from "../lib/idb";
@@ -44,7 +52,7 @@ export interface ActiveSet {
 }
 
 export interface ActiveExercise {
-  workoutExerciseId: string; // client-generated (offline-capable start, see server sync.ts)
+  workoutExerciseId: string; // client-generated (offline-capable start, see shared sync/contract.ts)
   exerciseId: string;
   name: string;
   isBodyweight: boolean;
@@ -123,6 +131,36 @@ function isActiveWorkoutState(value: unknown): value is ActiveWorkoutState {
     Array.isArray(v.exercises) &&
     v.exercises.every((ex) => ex && typeof ex === "object" && Array.isArray((ex as Record<string, unknown>).sets))
   );
+}
+
+/** Routines stored before the server bounded their targets can hold values that every log_set
+ *  would be rejected for, so each seeded value is clamped. */
+function seedSet(input: StartExerciseInput, i: number): ActiveSet {
+  const target = input.targetSets[i]!;
+  // isBodyweight no longer forces weightKg to null unconditionally: a routine can set a per-set
+  // "extra kg" target (weighted dips/pull-ups) even on a bodyweight exercise. It's only null
+  // when the target itself is null (plain bodyweight) and there's no historical weight to fall
+  // back to either.
+  const fallbackWeight = input.isBodyweight ? target.weightKg : (target.weightKg ?? 0);
+  const weightKg = input.lastTime?.[i]?.weightKg ?? fallbackWeight;
+  return {
+    index: i,
+    weightKg: weightKg == null ? null : clampWeightKg(weightKg),
+    // Reps always start at the routine's target, not last time's actual: unlike weight
+    // (progressive overload), reps are the thing the routine prescribes, and defaulting to
+    // whatever was actually done last time (which may have been a failed/short set) silently
+    // drifted the target down.
+    reps: clampReps(target.reps),
+    isWarmup: (target.kind ?? "normal") === "warmup",
+    kind: target.kind ?? "normal",
+    logged: false,
+    loggedAt: null,
+    clientId: null,
+    prevWeightKg: input.lastTime?.[i]?.weightKg ?? null,
+    prevReps: input.lastTime?.[i]?.reps ?? null,
+    rpe: null,
+    notes: null,
+  };
 }
 
 export const useActiveWorkoutStore = defineStore("activeWorkout", {
@@ -248,32 +286,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
             supersetGroup: input.supersetGroup ?? null,
             restBetweenSetsSeconds: input.restBetweenSetsSeconds ?? DEFAULT_REST_SECONDS,
             restAfterExerciseSeconds: input.restAfterExerciseSeconds ?? DEFAULT_REST_SECONDS,
-            sets: Array.from({ length: input.targetSets.length }, (_, i) => {
-              const target = input.targetSets[i]!;
-              // isBodyweight no longer forces weightKg to null unconditionally: a routine can
-              // set a per-set "extra kg" target (weighted dips/pull-ups) even on a bodyweight
-              // exercise. It's only null when the target itself is null (plain bodyweight) and
-              // there's no historical weight to fall back to either.
-              const fallbackWeight = input.isBodyweight ? target.weightKg : (target.weightKg ?? 0);
-              return {
-                index: i,
-                weightKg: input.lastTime?.[i]?.weightKg ?? fallbackWeight,
-                // Reps always start at the routine's target, not last time's actual: unlike
-                // weight (progressive overload), reps are the thing the routine prescribes, and
-                // defaulting to whatever was actually done last time (which may have been a
-                // failed/short set) silently drifted the target down.
-                reps: target.reps,
-                isWarmup: (target.kind ?? "normal") === "warmup",
-                kind: target.kind ?? "normal",
-                logged: false,
-                loggedAt: null,
-                clientId: null,
-                prevWeightKg: input.lastTime?.[i]?.weightKg ?? null,
-                prevReps: input.lastTime?.[i]?.reps ?? null,
-                rpe: null,
-                notes: null,
-              };
-            }),
+            sets: input.targetSets.map((_, i) => seedSet(input, i)),
           };
         }),
       });
@@ -301,9 +314,8 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       if (!set) return;
       // Clamped to the same MAX_PLAUSIBLE_* the server enforces, closing off inflating weight/reps
       // for XP/ranks: capping here means the normal stepper flow can never construct a value the
-      // server would reject, which matters beyond just UX: a rejected log_set stays queued and
-      // gets retried forever (see syncStore.ts's flush()), so letting the UI produce one at all
-      // would wedge the sync queue on a value that can never succeed.
+      // server would reject, which matters beyond just UX: a rejected log_set never reaches the
+      // server and stays stuck in the queue (see syncStore.ts's flush()).
       if (field === "weightKg") {
         if (set.weightKg == null) return;
         set.weightKg = Math.min(MAX_PLAUSIBLE_WEIGHT_KG, Math.max(0, Math.round((set.weightKg + direction * WEIGHT_STEP_KG) * 100) / 100));
@@ -475,7 +487,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
      * otherwise dead-end the workout or force cancelling it entirely. Builds one exercise the
      * same way start() does, appends it, and queues the matching "add_exercise" sync item so
      * log_set for its sets has a real workout_exercise row to reference server-side (see
-     * sync.ts).
+     * the server's syncService.ts).
      */
     async addExercise(input: StartExerciseInput) {
       const workoutExerciseId = crypto.randomUUID();
@@ -488,25 +500,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         supersetGroup: null, // added mid-session: never auto-joins an existing superset
         restBetweenSetsSeconds: input.restBetweenSetsSeconds ?? DEFAULT_REST_SECONDS,
         restAfterExerciseSeconds: input.restAfterExerciseSeconds ?? DEFAULT_REST_SECONDS,
-        sets: Array.from({ length: input.targetSets.length }, (_, i) => {
-          const target = input.targetSets[i]!;
-          const fallbackWeight = input.isBodyweight ? target.weightKg : (target.weightKg ?? 0);
-          return {
-            index: i,
-            weightKg: input.lastTime?.[i]?.weightKg ?? fallbackWeight,
-            // Same reps-defaulting as start() above: always the routine's target, not last time's actual.
-            reps: target.reps,
-            isWarmup: (target.kind ?? "normal") === "warmup",
-            kind: target.kind ?? "normal",
-            logged: false,
-            loggedAt: null,
-            clientId: null,
-            prevWeightKg: input.lastTime?.[i]?.weightKg ?? null,
-            prevReps: input.lastTime?.[i]?.reps ?? null,
-            rpe: null,
-            notes: null,
-          };
-        }),
+        sets: input.targetSets.map((_, i) => seedSet(input, i)),
       };
       this.exercises.push(exercise);
       persist(this.$state);
@@ -578,7 +572,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
     }> {
       const empty = { ranks: [], consistencyBonusXp: 0, varietyBonusXp: 0, newMuscleSlugs: [] };
       if (!this.workoutId) return empty;
-      const pausedSeconds = Math.floor(this.totalPausedMs / 1000);
+      const pausedSeconds = Math.min(SYNC_MAX_PAUSED_SECONDS, Math.floor(this.totalPausedMs / 1000));
       const workoutId = this.workoutId;
 
       const sync = useSyncStore();

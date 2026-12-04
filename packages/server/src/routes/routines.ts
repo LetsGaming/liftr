@@ -1,3 +1,4 @@
+import { MAX_PLAUSIBLE_REPS, MAX_PLAUSIBLE_WEIGHT_KG } from "@liftr/shared";
 import { z } from "zod";
 import type { AppDb } from "../db.js";
 import { NotFoundError } from "../lib/errors.js";
@@ -14,11 +15,11 @@ import {
 import type { ZodFastifyInstance } from "../types.js";
 
 const setTargetInput = z.object({
-  reps: z.number().int().min(1),
+  reps: z.number().int().min(1).max(MAX_PLAUSIBLE_REPS),
   // null = no weight target for this set (plain bodyweight); 0/positive = tracked, including
   // "extra kg" added on top of bodyweight (weighted dips/pull-ups): see schema.ts's comment
   // on routineExercises.targetSets for the null-vs-0 distinction.
-  weightKg: z.number().nullable(),
+  weightKg: z.number().min(0).max(MAX_PLAUSIBLE_WEIGHT_KG).nullable(),
   // Feature: pre-plan a set's kind (warmup/normal/failure/dropset) when building the routine,
   // not just live during logging (SetKindPicker.vue). Optional/absent = "normal", purely
   // additive to the JSON-stored targetSets column: no migration, no change for old routines.

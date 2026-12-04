@@ -9,7 +9,9 @@
 import type { SyncItem } from "@liftr/shared";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 
-export type OutboxItem = SyncItem & { queuedAt: number };
+/** `firstRejectedAt` is set on the first per-item error from the server. Items stored by older
+ *  versions do not have it. */
+export type OutboxItem = SyncItem & { queuedAt: number; firstRejectedAt?: number };
 
 interface LiftrIDB extends DBSchema {
   outbox: {

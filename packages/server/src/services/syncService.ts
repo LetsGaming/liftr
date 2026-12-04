@@ -138,12 +138,11 @@ async function applyStartWorkout(db: LiftrDb, userId: string, item: StartWorkout
  * live in @liftr/shared so the client can clamp its steppers to the same ceiling (a normal UI
  * flow should never actually hit this branch); this check is defense-in-depth against a request
  * that didn't go through the client: direct API use or tampered local data. Checked here rather
- * than in the request schema: the batch's schema validates the *whole* array atomically, so a
- * schema-level `.max()` would fail every item in the batch (including an unrelated
- * finish_workout) over one bad set.
+ * than in the item schema, whose bounds are only a DoS guard: this gives the caller the specific
+ * `implausible_set` error instead of `invalid_item`.
  */
-// A set's loggedAt has no upper/lower bound at the schema level (routes/sync.ts's
-// logSetPayload): it's a client-supplied date used verbatim, so it needs a server-trustworthy
+// A set's loggedAt has no upper/lower bound at the schema level (logSetPayload in
+// @liftr/shared's sync/contract.ts): it's a client-supplied date used verbatim, so it needs a server-trustworthy
 // anchor here instead. rankService.ts's peak-corroboration logic buckets sets by loggedAt's UTC
 // calendar day to decide whether a peak was reached on a genuinely separate real training day
 // (see its `dailyBest` map); without this bound, a single sync batch could carry two log_set

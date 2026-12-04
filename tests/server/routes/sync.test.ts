@@ -96,31 +96,59 @@ describe("POST /api/sync", () => {
     expect(res.json()).toMatchObject({ error: "invalid_request" });
   });
 
-  it("rejects an item with an unrecognized type (discriminated union mismatch)", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/sync",
-      payload: { items: [{ clientId: "client-1", type: "delete_everything", payload: {} }] },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ error: "invalid_request" });
-  });
-
-  it("rejects a log_set item whose payload is missing required fields", async () => {
+  it("applies the valid items of a batch that holds one invalid item", async () => {
+    const exercise = await insertTestExercise(db);
     const res = await app.inject({
       method: "POST",
       url: "/api/sync",
       payload: {
         items: [
           {
-            clientId: "client-1",
-            type: "log_set",
-            payload: { workoutExerciseId: "we-1", setIndex: 0, weightKg: 60 },
+            clientId: "client-bad",
+            type: "finish_workout",
+            payload: { workoutId: "workout-x", endedAt: "2026-01-01T11:00:00Z", pausedSeconds: 999_999 },
+          },
+          {
+            clientId: "client-good",
+            type: "start_workout",
+            payload: {
+              id: "workout-3",
+              startedAt: "2026-01-01T10:00:00Z",
+              exercises: [{ id: "we-3", exerciseId: exercise.id, orderIndex: 0 }],
+            },
           },
         ],
       },
     });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().results).toEqual([
+      { clientId: "client-bad", status: "error", error: "invalid_item" },
+      { clientId: "client-good", status: "created", serverId: "workout-3" },
+    ]);
+  });
+
+  async function expectInvalidItem(item: Record<string, unknown>) {
+    const res = await app.inject({ method: "POST", url: "/api/sync", payload: { items: [item] } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().results).toEqual([{ clientId: "client-1", status: "error", error: "invalid_item" }]);
+  }
+
+  it("reports an item with an unrecognized type as invalid_item", async () => {
+    await expectInvalidItem({ clientId: "client-1", type: "delete_everything", payload: {} });
+  });
+
+  it("reports a log_set item with missing payload fields as invalid_item", async () => {
+    await expectInvalidItem({ clientId: "client-1", type: "log_set", payload: { workoutExerciseId: "we-1", setIndex: 0, weightKg: 60 } });
+  });
+
+  it.each([
+    ["no clientId", { type: "log_set", payload: {} }],
+    ["an empty clientId", { clientId: "", type: "log_set", payload: {} }],
+    ["a non-string clientId", { clientId: 7, type: "log_set", payload: {} }],
+    ["no object shape", "log_set"],
+  ])("rejects the whole batch when an item has %s", async (_label, item) => {
+    const res = await app.inject({ method: "POST", url: "/api/sync", payload: { items: [item] } });
 
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: "invalid_request" });
@@ -145,41 +173,22 @@ describe("POST /api/sync", () => {
   });
 
   describe("numeric bounds (DoS guard)", () => {
-    function logSetItem(payload: Record<string, unknown>) {
-      return {
-        items: [
-          {
-            clientId: "client-1",
-            type: "log_set",
-            payload: {
-              workoutExerciseId: "we-1",
-              setIndex: 0,
-              weightKg: 60,
-              reps: 8,
-              loggedAt: "2026-01-01T10:05:00Z",
-              ...payload,
-            },
-          },
-        ],
-      };
-    }
+    const logSet = (payload: Record<string, unknown>) => ({
+      clientId: "client-1",
+      type: "log_set",
+      payload: { workoutExerciseId: "we-1", setIndex: 0, weightKg: 60, reps: 8, loggedAt: "2026-01-01T10:05:00Z", ...payload },
+    });
 
     it("rejects an rpe below 1", async () => {
-      const res = await app.inject({ method: "POST", url: "/api/sync", payload: logSetItem({ rpe: 0 }) });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toMatchObject({ error: "invalid_request" });
+      await expectInvalidItem(logSet({ rpe: 0 }));
     });
 
     it("rejects an rpe above 10", async () => {
-      const res = await app.inject({ method: "POST", url: "/api/sync", payload: logSetItem({ rpe: 11 }) });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toMatchObject({ error: "invalid_request" });
+      await expectInvalidItem(logSet({ rpe: 11 }));
     });
 
     it("rejects an absurdly large weightKg", async () => {
-      const res = await app.inject({ method: "POST", url: "/api/sync", payload: logSetItem({ weightKg: 1_000_000 }) });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toMatchObject({ error: "invalid_request" });
+      await expectInvalidItem(logSet({ weightKg: 1_000_000 }));
     });
 
     it("rejects a weightKg that overflows to Infinity", async () => {
@@ -190,32 +199,20 @@ describe("POST /api/sync", () => {
           '{"items":[{"clientId":"client-1","type":"log_set","payload":{"workoutExerciseId":"we-1","setIndex":0,"weightKg":1e309,"reps":8,"loggedAt":"2026-01-01T10:05:00Z"}}]}',
         headers: { "content-type": "application/json" },
       });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toMatchObject({ error: "invalid_request" });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().results).toEqual([{ clientId: "client-1", status: "error", error: "invalid_item" }]);
     });
 
     it("rejects an absurdly large reps count", async () => {
-      const res = await app.inject({ method: "POST", url: "/api/sync", payload: logSetItem({ reps: 1_000_001 }) });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toMatchObject({ error: "invalid_request" });
+      await expectInvalidItem(logSet({ reps: 1_000_001 }));
     });
 
     it("rejects an absurdly large pausedSeconds on finish_workout", async () => {
-      const res = await app.inject({
-        method: "POST",
-        url: "/api/sync",
-        payload: {
-          items: [
-            {
-              clientId: "client-1",
-              type: "finish_workout",
-              payload: { workoutId: "workout-1", endedAt: "2026-01-01T11:00:00Z", pausedSeconds: 999_999 },
-            },
-          ],
-        },
+      await expectInvalidItem({
+        clientId: "client-1",
+        type: "finish_workout",
+        payload: { workoutId: "workout-1", endedAt: "2026-01-01T11:00:00Z", pausedSeconds: 999_999 },
       });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toMatchObject({ error: "invalid_request" });
     });
   });
 });

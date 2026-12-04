@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mesocycles, routines } from "@liftr/db";
+import { mesocycles, routineExercises, routines } from "@liftr/db";
 import { registerRoutineRoutes } from "~server/routes/routines.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise, insertTestUser } from "../helpers/testDb.js";
@@ -339,5 +339,56 @@ describe("DELETE /api/routines/:id", () => {
     expect(res.statusCode).toBe(404);
     const row = await db.query.routines.findFirst({ where: (r, { eq }) => eq(r.id, routine!.id) });
     expect(row?.archivedAt).toBeNull();
+  });
+});
+
+describe("routine target limits", () => {
+  it.each([
+    ["reps above the maximum", { reps: 201, weightKg: 100 }],
+    ["weightKg above the maximum", { reps: 5, weightKg: 500.5 }],
+    ["a negative weightKg", { reps: 5, weightKg: -1 }],
+  ])("rejects %s on create and update", async (_label, target) => {
+    const { app, db } = await createTestApp();
+    registerRoutineRoutes(app, db);
+    const exercise = await insertTestExercise(db);
+    const [routine] = await db.insert(routines).values({ name: "Push Day", orderIndex: 0 }).returning();
+    const exercises = [{ exerciseId: exercise.id, orderIndex: 0, targetSets: [target] }];
+
+    const created = await app.inject({ method: "POST", url: "/api/routines", payload: { name: "New", exercises } });
+    const updated = await app.inject({ method: "PATCH", url: `/api/routines/${routine!.id}`, payload: { exercises } });
+
+    expect(created.statusCode).toBe(400);
+    expect(updated.statusCode).toBe(400);
+  });
+
+  it("accepts targets exactly at the limits", async () => {
+    const { app, db } = await createTestApp();
+    registerRoutineRoutes(app, db);
+    const exercise = await insertTestExercise(db);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/routines",
+      payload: { name: "Max", exercises: [{ exerciseId: exercise.id, orderIndex: 0, targetSets: [{ reps: 200, weightKg: 500 }] }] },
+    });
+
+    expect(res.statusCode).toBe(201);
+  });
+
+  it("still returns a stored routine with out-of-range targets, and still renames it", async () => {
+    const { app, db } = await createTestApp();
+    registerRoutineRoutes(app, db);
+    const exercise = await insertTestExercise(db);
+    const [routine] = await db.insert(routines).values({ name: "Old", orderIndex: 0 }).returning();
+    await db
+      .insert(routineExercises)
+      .values({ routineId: routine!.id, exerciseId: exercise.id, orderIndex: 0, targetSets: JSON.stringify([{ reps: 5000, weightKg: 9000 }]) });
+
+    const renamed = await app.inject({ method: "PATCH", url: `/api/routines/${routine!.id}`, payload: { name: "Renamed" } });
+    const res = await app.inject({ method: "GET", url: "/api/routines" });
+
+    expect(renamed.statusCode).toBe(200);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()[0].routineExercises[0].targetSets).toEqual([{ reps: 5000, weightKg: 9000 }]);
   });
 });

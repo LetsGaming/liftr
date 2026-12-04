@@ -647,8 +647,8 @@ Request body:
     exerciseId: string;
     orderIndex?: number;          // int, default 0
     targetSets?: Array<{
-      reps: number;               // int, >= 1
-      weightKg: number | null;    // null = no weight target (plain bodyweight)
+      reps: number;               // int, 1 to MAX_PLAUSIBLE_REPS
+      weightKg: number | null;    // 0 to MAX_PLAUSIBLE_WEIGHT_KG; null = no weight target (plain bodyweight)
       kind?: "normal" | "warmup" | "failure" | "dropset"; // default "normal"
     }>;                           // min 1 entry, defaults to three {reps: 8, weightKg: null} sets
     supersetGroup?: number | null;
@@ -1017,10 +1017,11 @@ Response `200`: `{ streak: number; tokensRemaining: number }`
 
 Source: [`packages/server/src/routes/sync.ts`](../../packages/server/src/routes/sync.ts) ·
 Tests: [`tests/server/routes/sync.test.ts`](../../tests/server/routes/sync.test.ts) ·
+Item schemas: [`packages/shared/src/sync/contract.ts`](../../packages/shared/src/sync/contract.ts) ·
 Service (per-item behavior in full): [`packages/server/src/services/syncService.ts`](../../packages/server/src/services/syncService.ts)
 
-The offline outbox flush endpoint: the heart of Liftr's offline-first design. This route is only
-the schema wrapper; per-item idempotency/plausibility/XP decisions live in `syncService.ts`.
+The offline outbox flush endpoint: the heart of Liftr's offline-first design. This route only
+validates; per-item idempotency/plausibility/XP decisions live in `syncService.ts`.
 
 `POST /api/sync` is rate-limited to 60 requests per minute per user.
 
@@ -1050,7 +1051,7 @@ Request body:
     | { clientId: string; type: "finish_workout"; payload: {
         workoutId: string;
         endedAt: Date;                    // coerced
-        pausedSeconds?: number;            // int, >= 0, default 0
+        pausedSeconds?: number;            // int, 0 to SYNC_MAX_PAUSED_SECONDS, default 0
         notes?: string | null;
       } }
     | { clientId: string; type: "add_exercise"; payload: {
@@ -1084,11 +1085,11 @@ Response `200` (no explicit response schema; shape from `SyncResult` in `syncSer
 }
 ```
 
-Notable statuses: `400 invalid_request` for an empty `items` array, a missing `items` field, an
-unrecognized `type` (discriminated union mismatch), a `payload` missing required fields for its
-`type`, or a batch over the 200-item cap. A per-item failure (e.g. an unknown
-`workoutExerciseId`) is **not** an HTTP error: it's `status: "error"` inside an otherwise-`200`
-response, so one bad item in a batch doesn't fail the rest.
+Notable statuses: `400 invalid_request` for an empty `items` array, a missing `items` field, a
+batch over the 200-item cap, or an item without a non-empty string `clientId`. Every other
+per-item failure is **not** an HTTP error: it's `status: "error"` inside an otherwise-`200`
+response, so one bad item in a batch doesn't fail the rest. An item that fails its schema (an
+unrecognized `type`, a missing or out-of-range field) gets `error: "invalid_item"`.
 
 ---
 

@@ -30,7 +30,7 @@ const {
   networkAddListenerMock,
   isNativePlatformMock,
 } = vi.hoisted(() => {
-  const outbox = new Map<string, { clientId: string; type: string; payload: unknown; queuedAt: number }>();
+  const outbox = new Map<string, { clientId: string; type: string; payload: unknown; queuedAt: number; firstRejectedAt?: number }>();
   return {
     outbox,
     enqueueOutboxItemMock: vi.fn(async (item: { clientId: string; type: string; payload: unknown; queuedAt: number }) => {
@@ -88,15 +88,19 @@ import { useSyncStore } from "~client/stores/syncStore";
 import type { SyncResult } from "~client/services/syncService";
 
 const SYNC_CHUNK_SIZE = 150;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+function sentClientIds(call: number): string[] {
+  const body = apiPostMock.mock.calls[call]![1] as { items: { clientId: string }[] };
+  return body.items.map((i) => i.clientId);
+}
 
 function setOnline(online: boolean) {
   Object.defineProperty(navigator, "onLine", { value: online, configurable: true });
 }
 
 function seedOutbox(n: number, prefix = "c"): void {
-  // Real (recent) timestamps, not raw indices: flush() now filters items older than
-  // STUCK_AFTER_MS by wall-clock age, and `queuedAt: i` would put every seeded item decades in
-  // the past relative to Date.now().
   const base = Date.now();
   for (let i = 0; i < n; i++) {
     const clientId = `${prefix}-${String(i).padStart(4, "0")}`;
@@ -327,37 +331,79 @@ describe("syncStore: flush()", () => {
     expect(store.lastError).toBe("implausible_set");
   });
 
-  it("stops sending an item that has been erroring for more than 72h, keeps it queued, and counts it as stuck", async () => {
+  it("sends a never-rejected item that is 30 days old", async () => {
+    outbox.set("c-old", { clientId: "c-old", type: "log_set", payload: {}, queuedAt: Date.now() - 30 * DAY_MS });
+    apiPostMock.mockResolvedValue({ results: [{ clientId: "c-old", status: "created" }] });
     const store = useSyncStore();
-    const stuckClientId = "c-old";
-    outbox.set(stuckClientId, {
-      clientId: stuckClientId,
-      type: "log_set",
-      payload: {},
-      queuedAt: Date.now() - 73 * 60 * 60 * 1000, // 73h ago, past the 72h cutoff
-    });
 
+    await store.flush();
+
+    expect(sentClientIds(0)).toEqual(["c-old"]);
+    expect(outbox.size).toBe(0);
+    expect(store.stuckCount).toBe(0);
+  });
+
+  it("sends an item stored by the old client format", async () => {
+    // The old format is exactly these four keys: no firstRejectedAt.
+    outbox.set("c-legacy", { clientId: "c-legacy", type: "log_set", payload: { reps: 5 }, queuedAt: 1 });
+    apiPostMock.mockResolvedValue({ results: [{ clientId: "c-legacy", status: "created" }] });
+    const store = useSyncStore();
+
+    await store.flush();
+
+    const body = apiPostMock.mock.calls[0]![1] as { items: unknown[] };
+    expect(body.items).toEqual([{ clientId: "c-legacy", type: "log_set", payload: { reps: 5 } }]);
+    expect(outbox.size).toBe(0);
+  });
+
+  it("stops auto-retry 72 h after the first server rejection, and keeps the item", async () => {
+    const start = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    outbox.set("c-bad", { clientId: "c-bad", type: "log_set", payload: {}, queuedAt: start - 30 * DAY_MS });
+    apiPostMock.mockResolvedValue({ results: [{ clientId: "c-bad", status: "error", error: "invalid_item" }] });
+    const store = useSyncStore();
+
+    await store.flush();
+    expect(outbox.get("c-bad")!.firstRejectedAt).toBe(start);
+
+    // A later rejection does not move the start of the window.
+    now.mockReturnValue(start + 72 * HOUR_MS);
+    await store.flush();
+    expect(apiPostMock).toHaveBeenCalledTimes(2);
+    expect(outbox.get("c-bad")!.firstRejectedAt).toBe(start);
+
+    now.mockReturnValue(start + 72 * HOUR_MS + 1);
     const results = await store.flush();
 
-    expect(apiPostMock).not.toHaveBeenCalled();
+    expect(apiPostMock).toHaveBeenCalledTimes(2);
     expect(results).toEqual([]);
-    expect(outbox.has(stuckClientId)).toBe(true);
+    expect(outbox.has("c-bad")).toBe(true);
     expect(store.pendingCount).toBe(1);
     expect(store.stuckCount).toBe(1);
     expect(store.lastError).toContain("1 Eintrag");
   });
 
+  it("does not start the 72 h window on a failed request", async () => {
+    outbox.set("c-net", { clientId: "c-net", type: "log_set", payload: {}, queuedAt: Date.now() });
+    apiPostMock.mockRejectedValue(new Error("invalid_request"));
+    const store = useSyncStore();
+
+    await store.flush();
+
+    expect(outbox.get("c-net")).not.toHaveProperty("firstRejectedAt");
+    expect(enqueueOutboxItemMock).not.toHaveBeenCalled();
+  });
+
   it("sends fresh items but excludes stuck ones from the same flush, and drains the fresh one normally", async () => {
     const store = useSyncStore();
-    outbox.set("c-fresh", { clientId: "c-fresh", type: "log_set", payload: {} as never, queuedAt: Date.now() });
-    outbox.set("c-old", { clientId: "c-old", type: "log_set", payload: {} as never, queuedAt: Date.now() - 73 * 60 * 60 * 1000 });
+    outbox.set("c-fresh", { clientId: "c-fresh", type: "log_set", payload: {}, queuedAt: Date.now() });
+    outbox.set("c-old", { clientId: "c-old", type: "log_set", payload: {}, queuedAt: 1, firstRejectedAt: Date.now() - 73 * HOUR_MS });
     apiPostMock.mockResolvedValue({ results: [{ clientId: "c-fresh", status: "created" }] });
 
     const results = await store.flush();
 
     expect(apiPostMock).toHaveBeenCalledTimes(1);
-    const body = apiPostMock.mock.calls[0]![1] as { items: { clientId: string }[] };
-    expect(body.items.map((i) => i.clientId)).toEqual(["c-fresh"]);
+    expect(sentClientIds(0)).toEqual(["c-fresh"]);
     expect(results).toEqual([{ clientId: "c-fresh", status: "created" }]);
     expect(outbox.has("c-fresh")).toBe(false);
     expect(outbox.has("c-old")).toBe(true);

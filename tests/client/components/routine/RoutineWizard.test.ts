@@ -103,6 +103,8 @@ const ArrangeStepStub = {
   ],
   template: `<div class="arrangestep-stub" :data-count="entries.length">
     <button class="add-set-btn" @click="$emit('addSet', entries[0][0])">addSet</button>
+    <button class="reps-up-btn" @click="$emit('adjustSetReps', entries[0][0], 0, 1)">reps+</button>
+    <button class="weight-up-btn" @click="$emit('adjustSetWeight', entries[0][0], 0, 1)">weight+</button>
     <button class="remove-btn" @click="$emit('removeExercise', entries[0][0])">remove</button>
     <button class="duplicate-btn" @click="$emit('duplicateExercise', entries[0][0])">duplicate</button>
     <button class="add-ex-btn" @click="$emit('addExercise')">add</button>
@@ -469,6 +471,37 @@ describe("RoutineWizard: saving", () => {
     expect(sheetDismissSpy).not.toHaveBeenCalled();
     expect(wrapper.emitted("created")).toBeUndefined();
     expect(toasts.at(-1)?.text).toBe("Speichern fehlgeschlagen. Bitte erneut versuchen.");
+  });
+});
+
+describe("RoutineWizard: server limits", () => {
+  function routineWithTargets(targetSets: { reps: number; weightKg: number | null }[]) {
+    const routine = makeRoutine();
+    routine.routineExercises[0]!.targetSets = targetSets;
+    return routine;
+  }
+
+  async function savedTargets(wrapper: ReturnType<typeof mountWizard>) {
+    await wrapper.find(".arrangestep-stub .continue-btn").trigger("click");
+    await wrapper.find(".save-btn").trigger("click");
+    await flush();
+    return updateMock.mock.calls[0]![1].exercises[0].targetSets;
+  }
+
+  it("the steppers stop at the maximum reps and weight", async () => {
+    const wrapper = mountWizard({ routine: routineWithTargets([{ reps: 200, weightKg: 500 }]) });
+
+    await wrapper.find(".reps-up-btn").trigger("click");
+    await wrapper.find(".weight-up-btn").trigger("click");
+
+    const entries = wrapper.findComponent(ArrangeStepStub).props("entries") as [string, { sets: unknown[] }][];
+    expect(entries[0]![1].sets).toEqual([{ reps: 200, weightKg: 500 }]);
+  });
+
+  it("saves a stored out-of-range routine with clamped targets", async () => {
+    const wrapper = mountWizard({ routine: routineWithTargets([{ reps: 5000, weightKg: 9000 }, { reps: 8, weightKg: null }]) });
+
+    expect(await savedTargets(wrapper)).toEqual([{ reps: 200, weightKg: 500 }, { reps: 8, weightKg: null }]);
   });
 });
 

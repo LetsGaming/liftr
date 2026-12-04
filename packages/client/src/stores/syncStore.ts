@@ -33,10 +33,12 @@ export type RankVerdict = NonNullable<SyncResult["ranks"]>[number];
  *  chunking is what keeps the queue draining instead of wedging permanently. */
 const SYNC_CHUNK_SIZE = 150;
 
-/** An item that's still erroring after this long stops being sent on every flush. Deliberately
- *  generous: it has to comfortably outlive the self-resolving `unknown_workout`/
- *  `unknown_workout_exercise` case from 04895e8, where the item is *expected* to error until its
- *  sibling start_workout/add_exercise lands, which normally happens within the same or next
+/** An item that the server still rejects this long after its first rejection stops being sent.
+ *  The age in the queue does not count: an item that was never rejected is always sent, however
+ *  old it is. Deliberately generous: it has to comfortably outlive the self-resolving
+ *  `unknown_workout`/`unknown_workout_exercise` case from 04895e8, where the item is *expected*
+ *  to error until its sibling start_workout/add_exercise lands, which normally happens within the
+ *  same or next
  *  flush (seconds to minutes), not days. A genuinely permanent error (`implausible_set`, a
  *  workout that will never exist) is rare, but when it happens this is what stops it from
  *  retrying: and cluttering every future flush: forever. The item is never deleted (no data
@@ -53,7 +55,7 @@ function chunk<T>(items: T[], size: number): T[][] {
 export const useSyncStore = defineStore("sync", {
   state: () => ({
     pendingCount: 0,
-    /** Items that have been erroring for longer than STUCK_AFTER_MS and are no longer being
+    /** Items that the server first rejected more than STUCK_AFTER_MS ago and are no longer being
      *  retried automatically. Not surfaced in the UI yet (SyncIndicator.vue could be extended to
      *  show it), but the data is available. */
     stuckCount: 0,
@@ -105,7 +107,7 @@ export const useSyncStore = defineStore("sync", {
 
         this.pendingCount = items.length;
         const now = Date.now();
-        const sendable = items.filter((item) => now - item.queuedAt <= STUCK_AFTER_MS);
+        const sendable = items.filter((item) => item.firstRejectedAt === undefined || now - item.firstRejectedAt <= STUCK_AFTER_MS);
         this.stuckCount = items.length - sendable.length;
         if (this.stuckCount > 0) {
           this.lastError = t("syncStore.stuckWarning", { n: this.stuckCount });
@@ -126,6 +128,10 @@ export const useSyncStore = defineStore("sync", {
               // than staying silent) so SyncIndicator.vue's "error" state can actually trigger:
               // previously only a thrown/network-level failure set lastError.
               this.lastError = r.error ?? "unknown_error";
+              const rejected = batch.find((item) => item.clientId === r.clientId);
+              if (rejected && rejected.firstRejectedAt === undefined) {
+                await enqueueOutboxItem({ ...rejected, firstRejectedAt: Date.now() });
+              }
             }
           }
           allResults.push(...results);

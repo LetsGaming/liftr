@@ -11,7 +11,7 @@
  * itself is never reassigned), same pattern the old RoutineBuilder.vue already used for its
  * `selected` Map.
  */
-import type { SetKind } from "@liftr/shared";
+import { clampReps, clampWeightKg, type SetKind } from "@liftr/shared";
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import WizardHeader from "../patterns/WizardHeader.vue";
@@ -231,7 +231,7 @@ function adjustSetReps(entryId: string, index: number, delta: number) {
   const cfg = selected.get(entryId);
   const set = cfg?.sets[index];
   if (!set) return;
-  set.reps = Math.max(1, set.reps + delta);
+  set.reps = clampReps(set.reps + delta, 1);
 }
 
 const WEIGHT_STEP_KG = 1.25;
@@ -240,7 +240,7 @@ function adjustSetWeight(entryId: string, index: number, delta: number) {
   const cfg = selected.get(entryId);
   const set = cfg?.sets[index];
   if (!set || set.weightKg === null) return;
-  set.weightKg = Math.max(0, Math.round((set.weightKg + delta * WEIGHT_STEP_KG) * 100) / 100);
+  set.weightKg = clampWeightKg(Math.round((set.weightKg + delta * WEIGHT_STEP_KG) * 100) / 100);
 }
 
 /** Cycles a target set's kind, same four values SetKindPicker.vue offers live. Untouched sets
@@ -401,10 +401,14 @@ async function save() {
     const exercises: RoutineExerciseInput[] = selectedOrder.value.map(([, cfg], i) => ({
       exerciseId: cfg.exerciseId,
       orderIndex: i,
-      // reps rounded defensively here too (belt-and-suspenders alongside the fix in
-      // recommend.ts): the server's schema requires an integer, and this is the single choke
-      // point every save path: manual, suggested, or edited: funnels through before POST/PATCH.
-      targetSets: cfg.sets.map((s) => ({ ...s, reps: Math.max(1, Math.round(s.reps)) })),
+      // The server's schema requires integer reps and bounded values, and this is the single
+      // choke point every save path (manual, suggested, or edited) funnels through, including
+      // routines stored with out-of-range targets.
+      targetSets: cfg.sets.map((s) => ({
+        ...s,
+        reps: clampReps(Math.round(s.reps), 1),
+        weightKg: s.weightKg === null ? null : clampWeightKg(s.weightKg),
+      })),
       supersetGroup: supersetGroups.value[i] ?? null,
       restBetweenSetsSeconds: cfg.restBetweenSetsSeconds,
       restAfterExerciseSeconds: cfg.restAfterExerciseSeconds,

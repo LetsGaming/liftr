@@ -22,8 +22,8 @@ directly) true even with a dead connection.
 else goes through the Pinia stores that wrap it. Two object stores, one database (`liftr`):
 
 - **`outbox`**: queued mutations, keyed by client-generated `clientId`. Each `OutboxItem` is
-  `{ clientId, type, payload, queuedAt }`, where `type` is one of `"start_workout" | "log_set" |
-  "finish_workout" | "add_exercise"`.
+  `{ clientId, type, payload, queuedAt, firstRejectedAt? }`, where `type` is one of
+  `"start_workout" | "log_set" | "finish_workout" | "add_exercise"`.
 - **`activeWorkout`**: a single-row snapshot of the in-progress workout, overwritten on every
   mutation. This is crash recovery: a reload mid-workout (dead battery, app killed, browser
   crash) resumes at the exact same exercise/set/elapsed time rather than losing the session.
@@ -34,7 +34,7 @@ Every `start_workout` and `add_exercise` item carries an `id` minted **on-device
 (`crypto.randomUUID()`), not assigned by the server. This is deliberate: it's what makes even
 *starting* a workout offline-capable. The client never needs a round trip just to get an ID back
 before it can start logging sets against `workout_exercise` rows that reference it; see
-`packages/server/src/routes/sync.ts`'s comment on `startWorkoutPayload.id`.
+`packages/shared/src/sync/contract.ts`'s comment on `startWorkoutPayload.id`.
 
 The server upserts on this client-generated ID (and on `clientId` for individual items), which is
 what makes replaying the same batch twice (e.g. after a flaky connection retries a request that
@@ -57,11 +57,12 @@ plainly: "never a duplicate set, workout, or run."
 - **`flush()`**: POSTs the whole outbox to `/api/sync`, and removes only the items the server
   confirms (`"created"` or `"already_synced"`). Anything the server returns as `"error"` for stays
   queued and is retried on the next flush, so a transient 500 doesn't lose data.
-- **Permanent-retry backoff for stuck items**: an item that's been erroring for longer than
-  `STUCK_AFTER_MS` (72 hours) is excluded from the next retry batch. It's never deleted, just
-  stops being retried automatically, and is counted in `stuckCount` so the rest of the store has
-  somewhere to surface it. This isn't shown in the UI yet: a code comment in `syncStore.ts` notes
-  `SyncIndicator.vue` could be extended to display it, but doesn't today.
+- **Stuck items**: the first per-item `"error"` result stamps the item with `firstRejectedAt`.
+  `STUCK_AFTER_MS` (see `syncStore.ts`) after that stamp, the item is no longer sent. It's never
+  deleted, and is counted in `stuckCount` so the rest of the store has somewhere to surface it.
+  Only a per-item error sets the stamp: a network failure or a whole-request error does not. An
+  item without the stamp is always sent, however long it waited in the queue. `stuckCount` has no
+  screen yet.
 
 Flush is triggered from several places: right after every `enqueue`, on the browser's `online`/
 `focus` events, on Capacitor's native `resume` event (a WebView's `window` doesn't reliably fire
@@ -70,8 +71,8 @@ Flush is triggered from several places: right after every `enqueue`, on the brow
 
 ## The 200-item wedge, and why the queue chunks
 
-`routes/sync.ts`'s request schema caps a single `/api/sync` request at 200 items
-(`syncBody = z.object({ items: z.array(syncItem).min(1).max(200) })`). This existed to bound a
+`routes/sync.ts`'s request schema caps a single `/api/sync` request at `SYNC_MAX_BATCH` items
+(from `packages/shared/src/sync/contract.ts`). This existed to bound a
 single request's size, reasonable in isolation, but it created a real, previously-shipped bug:
 if the outbox ever grew past 200 items (an extended offline stretch, the "gym basement, no
 signal" scenario this whole system exists for), the client tried to send the *entire* queue in
@@ -94,16 +95,25 @@ wedging. See `syncStore.ts`'s comment directly above `SYNC_CHUNK_SIZE` for this 
 source itself.
 
 **If you touch either side of this boundary** (the outbox/chunking logic in `syncStore.ts`/
-`idb.ts`, or the batch size / schema in `routes/sync.ts`), be aware this exact area has already
+`idb.ts`, the item schemas in `shared/src/sync/contract.ts`, or the validation in
+`routes/sync.ts`), be aware this exact area has already
 produced one real production-affecting bug. It's worth a second look before merging a change
 here.
 
 ## Server-side: `routes/sync.ts` and `syncService.ts`
 
-The route itself is thin by design: "validate the batch shape, call the service, return its
-results" (the route's own comment). `syncItem` is a Zod discriminated union on `type`, so each of
-the four item types gets its own strictly-typed payload schema
+The route itself is thin: it validates the envelope and then each item, calls the service, and
+returns one result per item. `syncItemSchema` (`packages/shared/src/sync/contract.ts`, shared
+with the client) is a Zod discriminated union on `type`, so each of the four item types gets its
+own strictly-typed payload schema
 (`startWorkoutPayload`/`logSetPayload`/`finishWorkoutPayload`/`addExercisePayload`).
+
+Validation is per item. An item that fails the schema gets `status: "error"` with
+`error: "invalid_item"`, and the valid items of the same batch are still applied. The whole
+request gets a 400 only when the envelope is wrong (no `items` array, an empty one, or one over
+the cap) or when an item has no usable `clientId`, because no result can be addressed to it.
+A schema that rejects the whole batch for one item would block the queue: the client would send
+the same batch again on every flush.
 
 `applySyncBatch` (`packages/server/src/services/syncService.ts`) applies each item in order,
 catching any unexpected exception **per item** so one bad entry in a batch doesn't fail its
@@ -133,12 +143,11 @@ it's the heaviest handler:
 ### Defense-in-depth: the plausibility ceiling on individual sets
 
 `applyLogSet` checks `weightKg`/`reps` against `MAX_PLAUSIBLE_WEIGHT_KG`/`MAX_PLAUSIBLE_REPS`
-(exported from `@liftr/shared` so the client can clamp its steppers to the same ceiling; a normal
-UI flow should never actually hit this server-side branch). This check runs inside the service,
-not as a Zod schema constraint, deliberately: the batch schema validates the whole array
-atomically, so a schema-level `.max()` on one field would fail every item in the batch, including
-an unrelated `finish_workout`, over a single bad set. Checking it per-item inside the handler
-means one implausible set becomes one `"error"` result, not a whole-batch rejection.
+(exported from `@liftr/shared`). The client clamps its workout steppers, routine wizard steppers
+and seeded workout sets to the same ceiling, and the routine routes reject targets above it, so a
+normal UI flow should never hit this branch. The check runs inside the service, not in the item
+schema, so that the caller gets the specific `implausible_set` error. The schema bounds are wider
+and only guard against absurd input.
 
 ## Service-worker caching
 
@@ -155,6 +164,7 @@ outbox: writes queue and replay, reads fall back to whatever was last cached.
 
 - `packages/client/src/lib/idb.ts`, `packages/client/src/stores/syncStore.ts`: client-side
   queue and flush logic.
+- `packages/shared/src/sync/contract.ts`: the item schemas and limits both sides use.
 - `packages/server/src/routes/sync.ts`, `packages/server/src/services/syncService.ts`: server-side
   validation and reconciliation.
 - [rank-engine.md](./rank-engine.md), [xp-and-streaks.md](./xp-and-streaks.md): what actually

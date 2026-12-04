@@ -12,3 +12,6 @@
  */
 export const MAX_PLAUSIBLE_WEIGHT_KG = 500;
 export const MAX_PLAUSIBLE_REPS = 200;
+
+export const clampReps = (reps: number, min = 0) => Math.min(MAX_PLAUSIBLE_REPS, Math.max(min, reps));
+export const clampWeightKg = (weightKg: number) => Math.min(MAX_PLAUSIBLE_WEIGHT_KG, Math.max(0, weightKg));

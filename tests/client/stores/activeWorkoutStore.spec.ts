@@ -221,3 +221,65 @@ describe("activeWorkoutStore: reps defaulting on start (bug fix)", () => {
     expect(store.exercises[1]!.sets[0]!.reps).toBe(5);
   });
 });
+
+describe("activeWorkoutStore: server limits", () => {
+  const outOfRange = {
+    exerciseId: "ex-1",
+    name: "Bench Press",
+    isBodyweight: false,
+    targetSets: [
+      { reps: 5000, weightKg: 9000 },
+      { reps: 8, weightKg: -5 },
+    ],
+  };
+  const clamped = [
+    { reps: 200, weightKg: 500 },
+    { reps: 8, weightKg: 0 },
+  ];
+  const targets = (ex: ActiveExercise) => ex.sets.map(({ reps, weightKg }) => ({ reps, weightKg }));
+
+  it("clamps pausedSeconds to 86400", async () => {
+    const store = useActiveWorkoutStore();
+    seedOneSetExercise(store);
+    store.$patch({ totalPausedMs: 2 * 86_400_000 });
+
+    await store.finish();
+
+    expect(enqueueAndAwaitFlushMock.mock.calls[0]![0].payload.pausedSeconds).toBe(86_400);
+  });
+
+  it("start() clamps out-of-range routine targets", async () => {
+    const store = useActiveWorkoutStore();
+
+    await store.start("routine-1", "Test", [outOfRange]);
+
+    expect(targets(store.exercises[0]!)).toEqual(clamped);
+  });
+
+  it("start() clamps a seeded weight that comes from last time", async () => {
+    const store = useActiveWorkoutStore();
+
+    await store.start(null, "Test", [
+      { ...outOfRange, targetSets: [{ reps: 5, weightKg: 100 }], lastTime: [{ weightKg: 600, reps: 5 }] },
+    ]);
+
+    expect(store.exercises[0]!.sets[0]!.weightKg).toBe(500);
+  });
+
+  it("start() keeps a null weight for a plain bodyweight set", async () => {
+    const store = useActiveWorkoutStore();
+
+    await store.start(null, "Test", [{ ...outOfRange, isBodyweight: true, targetSets: [{ reps: 8, weightKg: null }] }]);
+
+    expect(store.exercises[0]!.sets[0]!.weightKg).toBeNull();
+  });
+
+  it("addExercise() clamps out-of-range targets", async () => {
+    const store = useActiveWorkoutStore();
+    seedOneSetExercise(store);
+
+    await store.addExercise(outOfRange);
+
+    expect(targets(store.exercises[1]!)).toEqual(clamped);
+  });
+});

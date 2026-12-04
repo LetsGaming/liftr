@@ -9,6 +9,16 @@ cut.
 
 ## [Unreleased]
 
+### Changed
+
+- A routine target now allows at most 200 reps and 500 kg per set, and a higher stored target is reduced to that limit when you start or save the routine.
+
+### Fixed
+
+- One entry that the server rejects no longer stops all other workout data from syncing.
+- Workout data that waited more than three days without a connection now syncs, and only an entry that the server rejects for three days stops being retried.
+- A workout paused for more than 24 hours can now be finished and synced.
+
 ## [1.9.3] - 2026-12-04
 
 ### Added

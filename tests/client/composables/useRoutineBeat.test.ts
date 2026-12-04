@@ -376,3 +376,18 @@ describe("buildRoutineUpdate", () => {
     });
   });
 });
+
+describe("buildRoutineUpdate: server limits", () => {
+  it("clamps stored out-of-range targets, so the update is not rejected", () => {
+    const routine = makeRoutine();
+    routine.routineExercises[0]!.targetSets = [
+      { reps: 5000, weightKg: 9000, kind: "failure" },
+      { reps: 8, weightKg: null },
+    ];
+
+    expect(buildRoutineUpdate(routine, [])[0]!.targetSets).toEqual([
+      { reps: 200, weightKg: 500, kind: "failure" },
+      { reps: 8, weightKg: null },
+    ]);
+  });
+});
