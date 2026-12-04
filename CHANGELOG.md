@@ -9,6 +9,8 @@ cut.
 
 ## [Unreleased]
 
+## [1.9.3] - 2026-12-04
+
 ### Added
 
 - A backup command for the server database, with tested restore steps in the deployment guide.
