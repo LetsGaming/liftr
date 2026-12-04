@@ -18,6 +18,7 @@ cut.
 - One entry that the server rejects no longer stops all other workout data from syncing.
 - Workout data that waited more than three days without a connection now syncs, and only an entry that the server rejects for three days stops being retried.
 - A workout with more than 24 hours of pause time can now be finished and synced, also if it already waits to sync, but sets logged more than 24 hours after its start are still rejected.
+- A workout now syncs even if the device clock moved back during a pause.
 
 ## [1.9.3] - 2026-12-04
 

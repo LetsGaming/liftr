@@ -1051,7 +1051,7 @@ Request body:
     | { clientId: string; type: "finish_workout"; payload: {
         workoutId: string;
         endedAt: Date;                    // coerced
-        pausedSeconds?: number;            // int, >= 0, default 0; reduced to SYNC_MAX_PAUSED_SECONDS
+        pausedSeconds?: number;            // int, default 0; clamped to 0..SYNC_MAX_PAUSED_SECONDS
         notes?: string | null;
       } }
     | { clientId: string; type: "add_exercise"; payload: {

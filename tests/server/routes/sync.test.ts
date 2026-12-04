@@ -207,7 +207,10 @@ describe("POST /api/sync", () => {
       await expectInvalidItem(logSet({ reps: 1_000_001 }));
     });
 
-    it("finishes a queued workout paused for two days, storing at most 24h of pause", async () => {
+    it.each([
+      ["paused for two days", 172_800, 86_400],
+      ["with a negative pause", -60, 0],
+    ])("finishes a queued workout %s", async (_label, queued, expected) => {
       const exercise = await insertTestExercise(db);
       const res = await app.inject({
         method: "POST",
@@ -226,7 +229,7 @@ describe("POST /api/sync", () => {
             {
               clientId: "client-finish",
               type: "finish_workout",
-              payload: { workoutId: "workout-paused", endedAt: "2026-01-03T11:00:00Z", pausedSeconds: 172_800 },
+              payload: { workoutId: "workout-paused", endedAt: "2026-01-03T11:00:00Z", pausedSeconds: queued },
             },
           ],
         },
@@ -235,7 +238,7 @@ describe("POST /api/sync", () => {
       expect(res.statusCode).toBe(200);
       expect(res.json().results[1]).toMatchObject({ clientId: "client-finish", status: "created" });
       const [stored] = await db.select().from(workouts);
-      expect(stored!.pausedSeconds).toBe(86_400);
+      expect(stored!.pausedSeconds).toBe(expected);
     });
   });
 });

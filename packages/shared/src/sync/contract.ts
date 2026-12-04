@@ -54,14 +54,13 @@ const logSetPayload = z.object({
 const finishWorkoutPayload = z.object({
   workoutId: z.string(),
   endedAt: wireDate(),
-  // Reduced, not rejected: older clients queued longer pauses, and a rejected finish_workout
-  // leaves the workout unfinished for good.
+  // Clamped, not rejected: older clients queued longer pauses, and negative ones after the device
+  // clock moved back. A rejected finish_workout leaves the workout unfinished for good.
   pausedSeconds: z
     .number()
     .int()
-    .min(0)
     .default(0)
-    .transform((v) => Math.min(v, SYNC_MAX_PAUSED_SECONDS)),
+    .transform((v) => Math.min(SYNC_MAX_PAUSED_SECONDS, Math.max(0, v))),
   // Workout-level notes: see activeWorkoutStore.ts's finish(). Rides the same offline-safe
   // outbox path rather than a second online-only PATCH call bolted onto the finish flow.
   notes: z.string().max(500).nullable().optional(),

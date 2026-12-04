@@ -23,6 +23,10 @@ describe("syncItemSchema", () => {
     expect(syncItemSchema.parse(finish({ pausedSeconds: 172_800 })).payload).toMatchObject({ pausedSeconds: 86_400 });
   });
 
+  it("raises a negative pausedSeconds to 0", () => {
+    expect(syncItemSchema.parse(finish({ pausedSeconds: -60 })).payload).toMatchObject({ pausedSeconds: 0 });
+  });
+
   it("defaults a missing pausedSeconds to 0", () => {
     expect(syncItemSchema.parse(finish()).payload).toMatchObject({ pausedSeconds: 0 });
   });
@@ -34,7 +38,7 @@ describe("syncItemSchema", () => {
     ["rpe below 1", logSet({ rpe: 0 })],
     ["rpe above 10", logSet({ rpe: 11 })],
     ["set notes above 500 characters", logSet({ notes: "x".repeat(501) })],
-    ["a negative pausedSeconds", finish({ pausedSeconds: -1 })],
+    ["a fractional pausedSeconds", finish({ pausedSeconds: 1.5 })],
     ["an unknown type", { clientId: "c3", type: "delete_set", payload: {} }],
     ["an empty clientId", { ...logSet(), clientId: "" }],
   ])("rejects %s", (_label, item) => {
