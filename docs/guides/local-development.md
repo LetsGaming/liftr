@@ -4,8 +4,9 @@ How to get Liftr running on your own machine for development.
 
 ## Prerequisites
 
-- **Node.js >= 20**: the exact constraint lives in the root [`package.json`](../../package.json)'s
-  `engines` field; anything older isn't supported.
+- **Node.js >= 22.22.2**: the exact constraint lives in the root [`package.json`](../../package.json)'s
+  `engines` field; anything older isn't supported. CI and the Docker image use Node 26, the
+  current LTS line. The test tools also reject 23, 25 and 24 releases before 24.15.
 - **pnpm**: this is a pnpm monorepo (workspaces under `packages/*`). If you don't have it,
   install it however you normally manage Node tooling (`corepack enable`, a global install, etc).
 
@@ -137,7 +138,7 @@ node scripts/android-dev-down.mjs --id my-session   # stop + clean up when done
 Use them for what a browser cannot show: the WebView, safe areas and the display cutout, the back
 button, the lock screen, permissions, GPS, notifications and network changes.
 
-You need Node.js 22 or newer, a JDK for the Android build (`JAVA_HOME`), and an Android SDK named by
+You need Node.js as above, a JDK for the Android build (`JAVA_HOME`), and an Android SDK named by
 `ANDROID_HOME` or `ANDROID_SDK_ROOT` with `platform-tools`, `emulator`, `cmdline-tools/latest`, the
 platform the app targets, and one system image (`system-images;android-<api>;google_apis;<abi>`).
 Hardware acceleration must work (`emulator -accel-check`). Android Studio is not needed.

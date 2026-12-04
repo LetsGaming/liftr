@@ -104,6 +104,8 @@ flushes them once connectivity returns: see
 the full convention doc (import aliases, shared test helpers, environment rules). CI
 (`.github/workflows/ci.yml`) runs typecheck + lint + the full test suite on every push/PR; it's
 also reused as the test gate inside the release workflow (below) via `workflow_call`.
+`.github/workflows/docker.yml` builds the Docker image when the Dockerfile, the lockfile, the
+patches or a manifest change.
 
 ## Release
 

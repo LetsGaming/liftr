@@ -16,10 +16,8 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          # pnpm's own CLI (action below pins a floating v11.x) now requires Node >=22.13 just to
-          # run `pnpm install` — this is about the tool, not the app itself (package.json's
-          # "engines" still says >=20, which remains accurate for what Liftr needs at runtime).
-          node-version: 22
+          # The Node line of the Dockerfile. package.json's "engines" gives the lowest supported release.
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies

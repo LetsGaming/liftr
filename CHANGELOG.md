@@ -11,6 +11,7 @@ cut.
 
 ### Changed
 
+- The server image now runs on Node 26, the current long-term support release, and running Liftr from source needs Node 22.22.2 or newer. Docker users only need to update as usual.
 - Before you update, keep free disk space of at least twice the size of the database plus room for the new automatic copy, because the first start rewrites most of your data tables. From now on, Liftr saves a copy of the database in a `backups` folder next to it before an update changes the database, and keeps the last 3 copies. These copies contain password hashes. If a copy cannot be saved, or the update fails while the copy takes up space, Liftr logs a warning and updates without a copy, so keep your own backup too.
 - Breaking: Docker Compose now publishes Liftr to the server machine only, so phones, other computers and a proxy on another machine cannot connect until you set `LIFTR_HOST_BIND`. Set it to `0.0.0.0` in `.env` to allow them again.
 - First-time setup now asks for a setup code from `docker compose logs liftr`, so update the app on your phone before you set up a new server with it. The log shows the code until the owner password is set.

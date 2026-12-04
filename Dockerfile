@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 
-FROM node:25-slim AS deps
-# corepack is no longer bundled in node:25-slim, and installing it via npm collides with the
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS deps
+# corepack is not bundled in this image, and installing it via npm collides with the
 # yarn shim the image already ships at /usr/local/bin/yarn, so install the pinned pnpm directly.
 RUN npm install -g pnpm@12.6.0
 # better-sqlite3's `install` script compiles a native addon via node-gyp, which needs Python + a
-# C++ toolchain — node:22-slim has neither by default, so `pnpm install` below would otherwise
+# C++ toolchain; the slim image has neither by default, so `pnpm install` below would otherwise
 # fail with "Could not find any Python installation to use".
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
@@ -30,7 +30,7 @@ RUN pnpm --filter @liftr/shared build \
  && pnpm --filter @liftr/ingest build \
  && pnpm --filter @liftr/client build
 
-FROM node:25-slim AS runtime
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
 RUN npm install -g pnpm@12.6.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./

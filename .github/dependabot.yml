@@ -34,6 +34,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # A new Node major also changes the workflows' node-version, so it is a manual change.
+      # Digest updates of the pinned tag still arrive.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
