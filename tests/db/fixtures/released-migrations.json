@@ -1,0 +1,17 @@
+[
+  {
+    "tag": "0000_initial_schema",
+    "when": 1789728867011,
+    "sha256": "bf72c3faf434783b2441d4c95b2b27b11e493229e3813fc9e4f03cd400d9a9cb"
+  },
+  {
+    "tag": "0001_add_activity_type_columns",
+    "when": 1790070545980,
+    "sha256": "f0ef59882a58407787ba11e73e5a21246a9b2a582b4b566c597b76dff9103995"
+  },
+  {
+    "tag": "0002_widen_run_rank_indexes_for_activity_type",
+    "when": 1790070616520,
+    "sha256": "d362c8dc393e83de6b47761347894da2c0bf7d3e4ce2b9d3ee86df8af3a9d43f"
+  }
+]

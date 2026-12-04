@@ -1,7 +1,9 @@
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LiftrDb } from "./client.js";
+import { upgradePre13Database } from "./upgradePre13.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Resolves correctly whether this runs from src/ (tsx) or dist/ (built): both sit one level
@@ -25,6 +27,8 @@ const MIGRATIONS_FOLDER = path.join(__dirname, "../drizzle");
 export function runMigrations(db: LiftrDb) {
   db.$client.pragma("foreign_keys = OFF");
   try {
+    const [baseline] = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+    upgradePre13Database(db, baseline!);
     migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
   } finally {
     db.$client.pragma("foreign_keys = ON");

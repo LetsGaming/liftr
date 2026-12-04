@@ -1,5 +1,11 @@
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createDb,
   exercises,
@@ -187,5 +193,207 @@ describe("runMigrations", () => {
 
     const stillCataloged = await db.query.exercises.findFirst({ where: (e, { eq: eqOp }) => eqOp(e.id, exercise!.id) });
     expect(stillCataloged).toBeDefined();
+  });
+});
+
+const FIXTURES = fileURLToPath(new URL("./fixtures", import.meta.url));
+const MIGRATIONS = fileURLToPath(new URL("../../packages/db/drizzle", import.meta.url));
+
+type Release = { line: "pre-1.3" | "current"; migrations: number };
+type Journal = { entries: { tag: string; when: number }[] };
+
+const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, "utf8")) as T;
+const releases = readJson<Record<string, Release>>(path.join(FIXTURES, "releases.json"));
+
+describe("upgrading a released database", () => {
+  let dir: string;
+  let opened: LiftrDb[];
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "liftr-upgrade-"));
+    opened = [];
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    for (const database of opened) database.$client.close();
+    rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  function open(name: string): LiftrDb {
+    const database = createDb(path.join(dir, name));
+    opened.push(database);
+    return database;
+  }
+
+  function releasedDb(release: Release, name = "liftr.db"): LiftrDb {
+    const folder = path.join(dir, `migrations-${name}`);
+    cpSync(release.line === "pre-1.3" ? path.join(FIXTURES, "pre-1.3") : MIGRATIONS, folder, { recursive: true });
+    const journalPath = path.join(folder, "meta/_journal.json");
+    const journal = readJson<Journal>(journalPath);
+    writeFileSync(journalPath, JSON.stringify({ ...journal, entries: journal.entries.slice(0, release.migrations) }));
+    const database = open(name);
+    migrate(database, { migrationsFolder: folder });
+    return database;
+  }
+
+  function columns(database: LiftrDb, table: string): string[] {
+    return (database.$client.pragma(`table_info(${table})`) as { name: string }[]).map((c) => c.name);
+  }
+
+  function insertRows(database: LiftrDb) {
+    const sqlite = database.$client;
+    sqlite.exec(`
+      INSERT INTO users (id, username, name, role, created_at) VALUES ('u2', 'member', 'Member', 'member', 1000);
+      INSERT INTO exercises (id, slug, movement_pattern) VALUES ('e1', 'bench-press', 'push');
+      INSERT INTO workouts (id, user_id, started_at, client_id) VALUES ('w1', 'u2', 2000, 'c1');
+      INSERT INTO workout_exercises (id, workout_id, exercise_id) VALUES ('we1', 'w1', 'e1');
+      INSERT INTO sets (id, user_id, workout_exercise_id, set_index, weight_kg, reps, logged_at, client_id)
+        VALUES ('s1', 'u2', 'we1', 0, 80, 5, 3000, 'c2');
+      INSERT INTO bodyweight_logs (id, user_id, date, weight_kg) VALUES ('b1', 'u2', '2026-09-01', 81.5);
+      INSERT INTO settings (user_id, key, value) VALUES ('u2', 'units', 'metric');
+      INSERT INTO runs (id, user_id, source, started_at, distance_m, duration_s, client_id)
+        VALUES ('r1', 'u2', 'manual', 4000, 5000, 1500, 'c3');
+      INSERT INTO run_points (run_id, idx, t, lat, lon) VALUES ('r1', 0, 0, 52.5, 13.4);
+    `);
+    const expires = columns(database, "sessions").includes("expires_at");
+    sqlite.exec(`
+      INSERT INTO sessions (id, user_id, token_hash, created_at, last_used_at${expires ? ", expires_at" : ""})
+        VALUES ('se1', 'u2', 'hash', 5000, 6000${expires ? ", 7000" : ""});
+    `);
+  }
+
+  function tableNames(database: LiftrDb): string[] {
+    return database.$client
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .pluck()
+      .all() as string[];
+  }
+
+  function rows(database: LiftrDb): Record<string, unknown[]> {
+    return Object.fromEntries(
+      tableNames(database)
+        .filter((t) => t !== "__drizzle_migrations")
+        .map((t) => [t, database.$client.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()]),
+    );
+  }
+
+  function schemaOf(database: LiftrDb) {
+    const objects = database.$client
+      .prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name")
+      .all() as { sql: string | null }[];
+    return {
+      objects: objects.map((o) => ({ ...o, sql: o.sql?.replaceAll("\r\n", "\n") })),
+      applied: database.$client.prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at").all(),
+    };
+  }
+
+  function expectRowsKept(database: LiftrDb, before: Record<string, unknown[]>) {
+    const after = rows(database);
+    for (const [table, oldRows] of Object.entries(before)) {
+      expect(after[table], table).toHaveLength(oldRows.length);
+      oldRows.forEach((row, i) => expect(after[table]![i], table).toMatchObject(row as object));
+    }
+  }
+
+  const backups = () => (existsSync(path.join(dir, "backups")) ? readdirSync(path.join(dir, "backups")) : []);
+
+  it.each(Object.entries(releases))("upgrades a database from each released tag: %s", (_tag, release) => {
+    const database = releasedDb(release);
+    insertRows(database);
+    const before = rows(database);
+
+    runMigrations(database);
+
+    const fresh = open("fresh.db");
+    runMigrations(fresh);
+    expect(schemaOf(database)).toEqual(schemaOf(fresh));
+    expectRowsKept(database, before);
+    expect(database.$client.pragma("foreign_key_check")).toEqual([]);
+    expect(database.$client.pragma("integrity_check", { simple: true })).toBe("ok");
+    expect(backups()).toHaveLength(release.line === "pre-1.3" ? 1 : 0);
+  });
+
+  it("gives sessions from before expiry existed the idle window after their last use", () => {
+    const database = releasedDb({ line: "pre-1.3", migrations: 1 });
+    insertRows(database);
+
+    runMigrations(database);
+
+    expect(database.$client.prepare("SELECT expires_at, absolute_expires_at, user_agent FROM sessions").get()).toEqual({
+      expires_at: 6000 + 30 * 24 * 60 * 60 * 1000,
+      absolute_expires_at: 1797500898825,
+      user_agent: null,
+    });
+  });
+
+  it("backs up the old database before it changes it, only once", () => {
+    const database = releasedDb({ line: "pre-1.3", migrations: 2 });
+    insertRows(database);
+    const before = rows(database);
+
+    runMigrations(database);
+    runMigrations(database);
+
+    expect(backups()).toHaveLength(1);
+    const backup = open(path.join("backups", backups()[0]!));
+    expect(rows(backup)).toEqual(before);
+    expect(columns(backup, "sessions")).not.toContain("absolute_expires_at");
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(backups()[0]!));
+  });
+
+  it("writes no backup for a fresh database", () => {
+    const database = open("liftr.db");
+
+    runMigrations(database);
+    runMigrations(database);
+
+    expect(backups()).toEqual([]);
+  });
+
+  it("does not change an old database whose tables do not match the release", () => {
+    const database = releasedDb({ line: "pre-1.3", migrations: 2 });
+    database.$client.exec("ALTER TABLE users ADD nickname text");
+    const before = database.$client.prepare("SELECT sql FROM sqlite_master ORDER BY name").all();
+
+    expect(() => runMigrations(database)).toThrow(/does not match/);
+
+    expect(database.$client.prepare("SELECT sql FROM sqlite_master ORDER BY name").all()).toEqual(before);
+    expect(backups()).toEqual([]);
+  });
+
+  it("rolls the old database back and removes the backup when the upgrade fails", () => {
+    const database = releasedDb({ line: "pre-1.3", migrations: 2 });
+    insertRows(database);
+    database.$client.exec("CREATE TABLE sessions_pre_1_3 (id text)");
+    const before = rows(database);
+
+    expect(() => runMigrations(database)).toThrow();
+
+    expect(rows(database)).toEqual(before);
+    expect(columns(database, "sessions")).not.toContain("absolute_expires_at");
+    expect(database.$client.prepare("SELECT COUNT(*) FROM __drizzle_migrations").pluck().get()).toBe(2);
+    expect(database.$client.pragma("foreign_keys", { simple: true })).toBe(1);
+    expect(backups()).toEqual([]);
+  });
+});
+
+describe("released migrations", () => {
+  it("fails when a released migration file changes", () => {
+    const released = readJson<{ tag: string; when: number; sha256: string }[]>(
+      path.join(FIXTURES, "released-migrations.json"),
+    );
+    const { entries } = readJson<Journal>(path.join(MIGRATIONS, "meta/_journal.json"));
+
+    const current = entries.map(({ tag, when }) => {
+      const file = path.join(MIGRATIONS, `${tag}.sql`);
+      const sql = existsSync(file) ? readFileSync(file, "utf8").replaceAll("\r\n", "\n") : "";
+      return { tag, when, sha256: createHash("sha256").update(sql).digest("hex") };
+    });
+
+    // Add a new migration to released-migrations.json. Never edit or remove an existing entry:
+    // installed databases already ran that file.
+    expect(current).toEqual(released);
   });
 });
