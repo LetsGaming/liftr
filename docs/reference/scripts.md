@@ -65,4 +65,5 @@ from the repo root; package-level scripts can be run either via `pnpm --filter <
 
 | Command | What it does |
 |---|---|
+| `pnpm --filter @liftr/server backup [target.db]` | `tsx src/backup.ts`. Writes a consistent copy of the database at `LIFTR_DB_PATH` with SQLite `VACUUM INTO`, also while the server runs. Without a target it writes `backups/liftr-<timestamp>.db` next to the database. It refuses to overwrite a file. A relative target resolves against `packages/server`. In a deployed container use `node packages/server/dist/backup.js`: see [docker-deployment.md](../operations/docker-deployment.md#3-back-up-your-data). |
 | `pnpm recompute` | `pnpm --filter @liftr/server recompute` → `tsx src/recompute.ts`. Recomputes ranks/XP from scratch against existing logged data: reach for this after a change to the rank engine or XP formula that should retroactively apply to history, not just new activity. |

@@ -8,6 +8,7 @@
     "dev": "tsx watch --conditions=development src/index.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
+    "backup": "tsx --conditions=development src/backup.ts",
     "recompute": "tsx --conditions=development src/recompute.ts",
     "reset-password": "tsx --conditions=development src/resetPassword.ts",
     "typecheck": "tsc --noEmit"

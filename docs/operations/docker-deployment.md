@@ -23,39 +23,67 @@ app; there's no `LIFTR_TOKEN` or other secret to configure beforehand.
 docker compose up --build -d
 ```
 
-First run: watch `docker compose logs -f liftr` for a `bootstrap: no exercises found, running
-full ingest...` line. This seeds the exercise catalog into the persistent volume and only ever
-runs once (guarded on the catalog table being empty; every later start logs `bootstrap: catalog
-already ingested, skipping.` instead and starts in under a second).
+First run: watch `docker compose logs -f liftr` for a `bootstrap: seeding ...` line. This seeds the
+exercise catalog, the standards and the images into the persistent volume. A later start with
+nothing missing logs `bootstrap: nothing to seed, skipping.` and does not use the network.
 
-Once it's up, `curl http://localhost:3001/api/health` should return `{"ok":true}` (this endpoint
-is public, no token needed), and the web UI is reachable at `http://localhost:3001/` (or through
-your reverse proxy, wherever you've pointed it); first visit prompts the owner to set a password.
+Once it is up, `curl http://localhost:3001/api/health` returns a JSON object with `ok`, `service`
+and `version` (this endpoint is public, no token needed). The web UI is at `http://localhost:3001/`
+(or through your reverse proxy, wherever you pointed it). The first visit prompts the owner to set
+a password.
 
 ## 3. Back up your data
 
-Everything that matters (the SQLite database and the mirrored exercise-catalog images) lives in
-the `liftr-data` named volume. Back it up with:
+Your data is in the SQLite database `/data/liftr.db`, in the volume mounted at `/data`. Compose
+names that volume `<project>_liftr-data`, so use the commands below instead of a volume name. The
+exercise images in `/data/images` can be downloaded again and need no backup.
+
+Do not copy `liftr.db` by hand while the server runs: recent writes are in `liftr.db-wal`. The
+backup command makes a consistent copy of a running database. It never overwrites a file.
+
+Run the commands in this section in a host shell, in the directory with `docker-compose.yml`.
+
+### Back up
 
 ```bash
-docker run --rm -v liftr-data:/data -v "$PWD":/backup alpine tar czf /backup/liftr-data.tgz /data
+mkdir -p "$HOME/liftr-backups"
+name="liftr-$(date +%Y%m%d-%H%M%S).db"
+docker compose exec -T liftr node packages/server/dist/backup.js "/data/backups/$name"
+docker compose cp "liftr:/data/backups/$name" "$HOME/liftr-backups/$name" &&
+  docker compose exec -T liftr rm "/data/backups/$name"
 ```
 
-Restore onto a fresh volume the same way, in reverse (`tar xzf` into a mounted `/data`).
+The last command removes the copy in the volume, so backups do not accumulate there. A backup
+contains password hashes and sessions: keep it private, and keep a copy on another machine.
 
-To run this automatically instead of remembering to do it by hand, add it to the host's own
-crontab (`crontab -e`); no extra container needed, this runs the same one-liner above on a
-schedule:
+### Restore
+
+The restore replaces the current database. All changes made after the backup are lost.
+
+```bash
+# The newest backup. To restore an older one, set backup to its path instead.
+backup="$(ls -1t "$HOME"/liftr-backups/liftr-*.db | head -n 1)"
+docker compose stop liftr
+docker compose run --rm --no-deps -T --entrypoint sh liftr -c 'cat > /data/liftr.db.restore && rm -f /data/liftr.db-wal /data/liftr.db-shm && mv /data/liftr.db.restore /data/liftr.db' < "$backup"
+docker compose up -d --wait liftr
+docker compose exec -T -w /app/packages/db liftr node -e "const D = require('better-sqlite3'); console.log(new D('/data/liftr.db', { readonly: true }).pragma('integrity_check', { simple: true }))"
+```
+
+The last command must print `ok`. The restore writes the file from inside a container, so it
+belongs to the container user `node` (uid 1000). A file that you copy in with `docker compose cp`
+belongs to root, and the server cannot write to it.
+
+### Back up on a schedule
+
+Add this line to the host's crontab (`crontab -e`). Replace `/path/to` and `/home/you`, and create
+`/home/you/liftr-backups` first. It runs daily at 03:00 and keeps 14 days. It must stay on one
+line, and each `%` must stay escaped as `\%`.
 
 ```cron
-# Daily at 03:00, keeping the last 14 days
-0 3 * * * docker run --rm -v liftr-data:/data -v /home/you/liftr-backups:/backup alpine \
-  sh -c 'tar czf /backup/liftr-data-$(date +\%Y-\%m-\%d).tgz /data && \
-  find /backup -name "liftr-data-*.tgz" -mtime +14 -delete'
+0 3 * * * f=liftr-$(date +\%Y\%m\%d-\%H\%M\%S).db && docker compose -f /path/to/docker-compose.yml exec -T liftr node packages/server/dist/backup.js /data/backups/$f && docker compose -f /path/to/docker-compose.yml cp liftr:/data/backups/$f /home/you/liftr-backups/$f && docker compose -f /path/to/docker-compose.yml exec -T liftr rm /data/backups/$f && find /home/you/liftr-backups -name 'liftr-*.db' -mtime +14 -delete
 ```
 
-Periodically verify a backup actually restores (an untested backup is not a real backup) by
-extracting one onto a scratch volume and checking the app boots against it.
+Test a restore from time to time. A backup that you never restored is not proven.
 
 ## 4. Update
 
@@ -64,17 +92,36 @@ git pull
 docker compose up -d --build
 ```
 
-The bootstrap step (`packages/ingest/src/bootstrap.ts`) is safe to run on every update, but its
-idempotency check is coarse, not granular: it gates the *entire* catalog/standards/images/
-muscle-assets sequence on a single check ("does the `exercises` table have any row yet?"), not on
-each step having actually completed. On a normal update this is exactly "won't re-seed or re-fetch
-anything that's already there." But if a *first* run is interrupted after `ingestCatalog` has
-populated `exercises` and before a later step (e.g. `ingestImages`) finishes (a crash, an OOM
-kill, a network failure fetching images), the next start sees `exercises` non-empty and skips the
-whole sequence again, permanently, even though images/standards/muscle-assets never finished
-seeding. There's no per-step re-check or resume. Recovery in that case is the same as any other
-"start from scratch": wipe the `liftr-data` volume (or just `data/images` / the affected tables)
-and let bootstrap re-run from empty.
+The container runs the bootstrap step (`packages/ingest/src/bootstrap.ts`) before the server on
+every start. Each seed step has its own completion check
+([`seedState.ts`](../../packages/ingest/src/seedState.ts)), so a start runs only the missing steps.
+After an interrupted or offline start, a later start retries them. Do not delete the volume to
+repair an install: that destroys all your data.
+
+The first start after you upgrade from a version without these checks downloads the exercise images
+and muscle figures once more. The server starts after the downloads, so a slow network can delay
+startup.
+
+If a later start repaired the seed data of an install that already has logged sets, give those sets
+their ranks:
+
+```bash
+docker compose exec -T liftr node packages/server/dist/recompute.js
+```
+
+To download the exercise images again, delete their marker file and restart:
+
+```bash
+docker compose exec -T liftr rm -f /data/images/.seeded-images
+docker compose restart liftr
+```
+
+For the muscle figures, do the same with their marker file:
+
+```bash
+docker compose exec -T liftr rm -f /data/images/.seeded-muscles
+docker compose restart liftr
+```
 
 ## Diagnosing problems
 
@@ -83,9 +130,9 @@ requiring a cloud account or a second service to run:
 
 - **In the app itself**: the owner account's Profil page has a "Diagnose" panel showing the last
   100 unexpected server errors (`GET /api/diagnostics/errors`, owner-only).
-- **On disk**: the same errors, one JSON line each, at `liftr-data/logs/errors.log` inside the
-  volume, survives restarts, gets swept up for free by the `tar`-the-whole-volume backup above,
-  and is `grep`-able (`docker run --rm -v liftr-data:/data alpine tail -50 /data/logs/errors.log`).
+- **On disk**: the same errors, one JSON line each, at `/data/logs/errors.log` inside the volume.
+  The file survives restarts. The database backup does not include it. Read it with
+  `docker compose exec -T liftr tail -n 50 /data/logs/errors.log`.
 - For routine request logging (not just unexpected errors), `docker compose logs -f liftr` remains
   the way to watch what the server is doing live.
 
