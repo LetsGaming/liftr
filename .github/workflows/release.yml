@@ -82,39 +82,26 @@ jobs:
       needs.check-ci.result == 'success' &&
       (needs.test.result == 'success' || needs.test.result == 'skipped')
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build Docker image
-        run: docker build -t liftr:ci .
+      - name: Create .env as the deployment guide says
+        run: cp .env.example .env
 
-      - name: Boot a container from the built image
-        run: docker run -d --name liftr-ci -p 3001:3001 liftr:ci
+      - name: Build and start the compose stack
+        run: docker compose up -d --build
 
-      - name: Wait for the container to report healthy
-        run: |
-          deadline=$((SECONDS + 60))
-          while true; do
-            status=$(docker inspect --format='{{.State.Health.Status}}' liftr-ci)
-            if [[ "$status" == "healthy" ]]; then
-              echo "Container is healthy."
-              break
-            fi
-            if [[ "$status" == "unhealthy" || "$SECONDS" -ge "$deadline" ]]; then
-              echo "::error::Container did not become healthy (status: $status)"
-              docker logs liftr-ci
-              exit 1
-            fi
-            sleep 3
-          done
+      - name: Check the first seed, then rehearse backup and restore
+        run: bash scripts/ci-docker-rehearsal.sh
 
       - name: Show container logs
         if: always()
-        run: docker logs liftr-ci
+        run: docker compose logs
 
-      - name: Stop and remove container
+      - name: Stop the stack and remove its volume
         if: always()
-        run: docker rm -f liftr-ci
+        run: docker compose down -v
 
   build-apk:
     needs: [check-ci, test]
