@@ -397,7 +397,8 @@ End/detach the cycle: the routine reverts to plain (non-periodized) behavior.
 Params: `{ id: string }` · Response `200`: `{ ok: true }`
 
 ### `POST /api/routines/:id/mesocycle/advance`
-Called once a workout on this routine finishes. Advances `currentWeek`, capped at `totalWeeks`
+The server advances the cycle itself when it applies a `finish_workout` sync item, so the
+current client does not call this route. Advances `currentWeek`, capped at `totalWeeks`
 (a finished cycle needs a deliberate restart, it doesn't loop).
 
 Params: `{ id: string }` · Response `200`: same mesocycle shape as the POST above.

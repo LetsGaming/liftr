@@ -271,11 +271,32 @@ const supersetLabel = computed(() => {
  *  nudges once per app open/reload instead of re-appearing on every navigation back to this tab
  *  while the user is deliberately still mid-session. */
 const showStalePrompt = ref(false);
+/** Older than the server accepts sets for: the banner then offers only finish or discard. Checked
+ *  on mount and on each save tap, because a page can stay mounted past the limit. */
+const expired = ref(false);
+const staleBannerRef = ref<HTMLElement | null>(null);
+
+watch(
+  () => store.workoutId,
+  () => {
+    showStalePrompt.value = false;
+    expired.value = false;
+  },
+);
+
+async function checkExpired(): Promise<boolean> {
+  expired.value = store.isExpired();
+  if (expired.value) {
+    await nextTick();
+    staleBannerRef.value?.scrollIntoView?.({ block: "nearest" });
+  }
+  return expired.value;
+}
 
 onMounted(async () => {
   await Promise.all([catalog.load(), store.restore(), routineStore.load(), ranksStore.load(), historyStore.load(), overallRank.load()]);
   showStalePrompt.value = store.isStale;
-  await ensureLogButtonVisible();
+  if (!(await checkExpired())) await ensureLogButtonVisible();
 });
 
 /** On a short exercise, "Satz speichern" can render entirely within the fixed mobile tab bar's
@@ -330,6 +351,7 @@ const currentRank = computed(() => {
 });
 
 async function logSet() {
+  if (await checkExpired()) return;
   // Snapshot everything logCurrentSet() will mutate/advance past, before calling it.
   const set = store.currentSet;
   const weightKg = set?.weightKg ?? null;
@@ -478,13 +500,14 @@ const WORKOUT_RUNS_TABS = computed(() => [
     <RoutineList v-else-if="!store.isActive" />
 
     <div v-else class="active-workout">
-      <div v-if="showStalePrompt" class="stale-banner panel">
+      <div v-if="showStalePrompt || expired" ref="staleBannerRef" class="stale-banner panel">
         <p>
-          {{ t("workout.stale.banner", { hours: Math.floor(store.elapsedSeconds / 3600) }) }}
+          {{ expired ? t("workout.stale.expired") : t("workout.stale.banner", { hours: Math.floor(store.elapsedSeconds / 3600) }) }}
         </p>
         <div class="stale-actions">
-          <Button variant="secondary" @click="showStalePrompt = false">{{ t("workout.stale.stillRunning") }}</Button>
-          <Button @click="showStalePrompt = false; finishWorkout()">{{ t("workout.stale.finishNow") }}</Button>
+          <Button v-if="expired" variant="secondary" @click="showCancelConfirm = true">{{ t("workout.stale.discard") }}</Button>
+          <Button v-else variant="secondary" @click="showStalePrompt = false">{{ t("workout.stale.stillRunning") }}</Button>
+          <Button :disabled="store.finishing" @click="showStalePrompt = false; finishWorkout()">{{ t("workout.stale.finishNow") }}</Button>
         </div>
       </div>
 
@@ -606,7 +629,7 @@ const WORKOUT_RUNS_TABS = computed(() => [
 
         <div ref="logSetWrapRef" class="log-set-wrap">
           <template v-if="store.currentSet">
-            <Button size="lg" block class="log-set-btn" :disabled="store.currentSet.reps <= 0" @click="logSet">
+            <Button size="lg" block class="log-set-btn" :disabled="store.currentSet.reps <= 0 || expired || store.finishing" @click="logSet">
               {{ t("workout.save") }}
             </Button>
             <p class="reps-hint" :class="{ 'reps-hint-hidden': store.currentSet.reps > 0 }">
@@ -694,7 +717,7 @@ const WORKOUT_RUNS_TABS = computed(() => [
 
       <div v-if="!(store.currentExercise && !store.allSetsLogged)" class="workout-complete">
         <p>{{ t("workout.allDone") }}</p>
-        <Button size="lg" @click="finishWorkout">{{ t("workout.finishWorkout") }}</Button>
+        <Button size="lg" :disabled="store.finishing" @click="finishWorkout">{{ t("workout.finishWorkout") }}</Button>
       </div>
     </div>
 

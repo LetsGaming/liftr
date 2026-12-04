@@ -8,17 +8,26 @@ import { describe, expect, it, vi } from "vitest";
 // vi.mock factories are hoisted above the rest of the file, so any mock fn/state they reference
 // must come from vi.hoisted(): plain top-level `const`s would still be in their temporal dead
 // zone when the (hoisted) factory actually runs.
-const { openDBMock, putMock, getAllMock, deleteMock, getMock, getCapturedUpgrade } = vi.hoisted(() => {
+const { transactionMock, txPutMock, txDeleteMock, openDBMock, putMock, getAllMock, deleteMock, getMock, getCapturedUpgrade } = vi.hoisted(() => {
   let capturedUpgrade: ((db: { createObjectStore: (...args: unknown[]) => unknown }) => void) | undefined;
   const putMock = vi.fn();
   const getAllMock = vi.fn();
   const deleteMock = vi.fn();
   const getMock = vi.fn();
+  const txPutMock = vi.fn();
+  const txDeleteMock = vi.fn();
+  const transactionMock = vi.fn(() => ({
+    objectStore: (store: string) => ({
+      put: (...args: unknown[]) => txPutMock(store, ...args),
+      delete: (...args: unknown[]) => txDeleteMock(store, ...args),
+    }),
+    done: Promise.resolve(),
+  }));
   const openDBMock = vi.fn((_name: string, _version: number, options?: { upgrade?: typeof capturedUpgrade }) => {
     capturedUpgrade = options?.upgrade;
-    return Promise.resolve({ put: putMock, getAll: getAllMock, delete: deleteMock, get: getMock });
+    return Promise.resolve({ put: putMock, getAll: getAllMock, delete: deleteMock, get: getMock, transaction: transactionMock });
   });
-  return { openDBMock, putMock, getAllMock, deleteMock, getMock, getCapturedUpgrade: () => capturedUpgrade };
+  return { transactionMock, txPutMock, txDeleteMock, openDBMock, putMock, getAllMock, deleteMock, getMock, getCapturedUpgrade: () => capturedUpgrade };
 });
 
 vi.mock("idb", () => ({
@@ -28,6 +37,7 @@ vi.mock("idb", () => ({
 import {
   clearActiveWorkout,
   enqueueOutboxItem,
+  enqueueWithActiveWorkout,
   listOutboxItems,
   loadActiveWorkout,
   removeOutboxItem,
@@ -112,6 +122,22 @@ describe("idb", () => {
   it("clearActiveWorkout deletes the fixed 'current' key", async () => {
     await clearActiveWorkout();
     expect(deleteMock).toHaveBeenCalledWith("activeWorkout", "current");
+  });
+
+  it("enqueueWithActiveWorkout writes both stores in one transaction", async () => {
+    const item = { clientId: "c4", type: "log_set" as const, payload: {} as never, queuedAt: 1 };
+
+    await enqueueWithActiveWorkout(item, { workoutId: "w1" });
+
+    expect(transactionMock).toHaveBeenCalledExactlyOnceWith(["outbox", "activeWorkout"], "readwrite");
+    expect(txPutMock).toHaveBeenCalledWith("outbox", item);
+    expect(txPutMock).toHaveBeenCalledWith("activeWorkout", { workoutId: "w1" }, "current");
+  });
+
+  it("enqueueWithActiveWorkout clears the active workout for null", async () => {
+    await enqueueWithActiveWorkout({ clientId: "c5", type: "finish_workout", payload: {} as never, queuedAt: 1 }, null);
+
+    expect(txDeleteMock).toHaveBeenCalledWith("activeWorkout", "current");
   });
 
   it("memoizes the db connection: every operation above shares a single openDB() call", () => {

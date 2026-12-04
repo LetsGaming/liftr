@@ -28,6 +28,13 @@ else goes through the Pinia stores that wrap it. Two object stores, one database
   mutation. This is crash recovery: a reload mid-workout (dead battery, app killed, browser
   crash) resumes at the exact same exercise/set/elapsed time rather than losing the session.
 
+A mutation that both queues an item and changes the snapshot (start, log set, add exercise,
+finish) writes the two in one IndexedDB transaction, so a set is never stored as logged without
+its queued item.
+
+A workout that started more than `SYNC_MAX_WORKOUT_SPAN_MS` ago accepts no new set on the client,
+because the server would reject it. The workout screen then offers only finish or discard.
+
 ## Client-generated IDs: why sync doesn't need a round trip to start
 
 Every `start_workout` and `add_exercise` item carries an `id` minted **on-device**
@@ -45,18 +52,20 @@ plainly: "never a duplicate set, workout, or run."
 
 `packages/client/src/stores/syncStore.ts` owns the flush lifecycle:
 
-- **`enqueue(item)`**: writes to IndexedDB, updates the pending count, then fires `flush()`
+- **`enqueue(item, activeWorkout?)`**: writes to IndexedDB, updates the pending count, then fires `flush()`
   without awaiting it. A set-log tap never waits on the network.
-- **`enqueueAndAwaitFlush(item)`**: used only by `finish_workout`, whose sync response now
+- **`enqueueAndAwaitFlush(item, activeWorkout?)`**: used only by `finish_workout`, whose sync response now
   carries the workout's rank verdicts (see [rank-engine.md](./rank-engine.md)). The finish screen
   needs those verdicts *before* deciding what reward beat to show, so this variant awaits the
-  flush and hands back that specific item's result. It returns `null` if offline, or if a
-  concurrent flush already in progress didn't happen to include this item; the caller falls back
+  flush and hands back that specific item's result, also when a flush that was already running
+  sent it. It returns `null` if offline or if no result arrived; the caller falls back
   to showing no rank-ups for that session rather than blocking, and a later background flush still
   lands the workout regardless.
 - **`flush()`**: POSTs the whole outbox to `/api/sync`, and removes only the items the server
   confirms (`"created"` or `"already_synced"`). Anything the server returns as `"error"` for stays
-  queued and is retried on the next flush, so a transient 500 doesn't lose data.
+  queued and is retried on the next flush, so a transient 500 doesn't lose data. After each round
+  it reads the queue again, so an item queued during the flush is sent by the same flush; each item
+  is sent at most once per flush.
 - **Stuck items**: the first per-item `"error"` result stamps the item with `firstRejectedAt`.
   `STUCK_AFTER_MS` (see `syncStore.ts`) after that stamp, the item is no longer sent. It's never
   deleted, and is counted in `stuckCount` so the rest of the store has somewhere to surface it.
@@ -122,8 +131,8 @@ batch. Each `applyXItem` function follows the same idempotency pattern: look up 
 `clientId`/client-generated `id` first, and if it already exists, return `"already_synced"`
 instead of re-inserting.
 
-`start_workout` and `finish_workout` write several rows, so each runs in one synchronous
-database transaction. A failure halfway writes nothing, and the retry does the whole item again.
+`start_workout`, `log_set` and `finish_workout` can write several rows, so each runs in one
+synchronous database transaction. A failure halfway writes nothing, and the retry does the whole item again.
 A start counts as already synced only when the workout and all its exercises are stored; missing
 exercise rows are inserted. A start that names an exercise the server does not know gets
 `error: "unknown_exercise"` and writes nothing.
@@ -135,7 +144,11 @@ it's the heaviest handler:
   *every* logged set, so a session with many sets on one exercise paid the recompute repeatedly
   and rank-ups fired mid-set instead of reading as one end-of-workout moment. Now it runs exactly
   once per exercise that had at least one non-warmup set logged this session, when the workout
-  finishes; see [rank-engine.md](./rank-engine.md) for what the recompute itself does.
+  finishes; see [rank-engine.md](./rank-engine.md) for what the recompute itself does. A set that
+  arrives after the finish recomputes its exercise in `applyLogSet`, under the plausibility
+  multiplier frozen on the workout. The frozen session bonuses do not change.
+- **The mesocycle advances here**, so it also advances for an offline finish, and a replayed
+  finish does not advance it again.
 - **The plausibility gate is computed once, up front**, from the whole session's sets, before the
   per-exercise recompute loop; see [rank-engine.md](./rank-engine.md#the-plausibility-gate).
 - **Streak credit and the two XP session bonuses are computed here too**; see

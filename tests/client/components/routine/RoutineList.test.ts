@@ -7,7 +7,6 @@ const {
   updateRoutineMock,
   startMesocycleMock,
   endMesocycleMock,
-  advanceMesocycleMock,
   suggestExercisesMock,
   recommendExercisesMock,
 } = vi.hoisted(() => ({
@@ -17,7 +16,6 @@ const {
   updateRoutineMock: vi.fn(),
   startMesocycleMock: vi.fn(),
   endMesocycleMock: vi.fn(),
-  advanceMesocycleMock: vi.fn(),
   suggestExercisesMock: vi.fn(),
   recommendExercisesMock: vi.fn(),
 }));
@@ -29,7 +27,6 @@ vi.mock("~client/services/routineService", () => ({
   updateRoutine: updateRoutineMock,
   startMesocycle: startMesocycleMock,
   endMesocycle: endMesocycleMock,
-  advanceMesocycle: advanceMesocycleMock,
   suggestExercises: suggestExercisesMock,
   recommendExercises: recommendExercisesMock,
 }));
@@ -136,7 +133,6 @@ beforeEach(() => {
   updateRoutineMock.mockReset().mockResolvedValue(undefined);
   startMesocycleMock.mockReset();
   endMesocycleMock.mockReset();
-  advanceMesocycleMock.mockReset();
   suggestExercisesMock.mockReset();
   recommendExercisesMock.mockReset();
 });

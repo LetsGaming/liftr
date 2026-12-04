@@ -1,5 +1,6 @@
 import { mesocycles, type LiftrDb } from "@liftr/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import type { DbClient } from "./dbClient.js";
 
 export interface Mesocycle {
   id: string;
@@ -36,4 +37,12 @@ export async function updateMesocycleCurrentWeek(db: LiftrDb, routineId: string,
   const [row] = await db.update(mesocycles).set({ currentWeek }).where(eq(mesocycles.routineId, routineId)).returning();
   if (!row) throw new Error("mesocycle update failed");
   return toDomain(row);
+}
+
+/** One week forward, capped at `totalWeeks`. A routine without a cycle matches no row. */
+export function incrementMesocycleWeek(db: DbClient, routineId: string) {
+  return db
+    .update(mesocycles)
+    .set({ currentWeek: sql`min(${mesocycles.currentWeek} + 1, ${mesocycles.totalWeeks})` })
+    .where(eq(mesocycles.routineId, routineId));
 }

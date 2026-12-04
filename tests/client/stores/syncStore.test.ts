@@ -52,6 +52,7 @@ vi.mock("~client/lib/idb", () => ({
   enqueueOutboxItem: enqueueOutboxItemMock,
   listOutboxItems: listOutboxItemsMock,
   removeOutboxItem: removeOutboxItemMock,
+  enqueueWithActiveWorkout: vi.fn(),
 }));
 
 vi.mock("~client/lib/api", () => ({
@@ -226,6 +227,61 @@ describe("syncStore: enqueueAndAwaitFlush()", () => {
     const result = await resultPromise;
 
     expect(result).toEqual({ clientId: "c-second", status: "created" });
+    expect(apiPostMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("syncStore: items queued during a flush", () => {
+  function deferFirstRequest() {
+    let resolveFirst!: (v: { results: SyncResult[] }) => void;
+    apiPostMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFirst = resolve;
+      }),
+    );
+    return (results: SyncResult[]) => resolveFirst({ results });
+  }
+
+  it("an item queued during a flush is sent by that flush cycle", async () => {
+    seedOutbox(1);
+    const resolveFirst = deferFirstRequest();
+    apiPostMock.mockResolvedValueOnce({ results: [{ clientId: "c-during", status: "created" }] });
+    const store = useSyncStore();
+
+    const running = store.flush();
+    await tick();
+    await store.enqueue({ clientId: "c-during", type: "log_set", payload: {} as never });
+    resolveFirst([{ clientId: "c-0000", status: "created" }]);
+    await running;
+
+    expect(sentClientIds(1)).toEqual(["c-during"]);
+    expect(outbox.size).toBe(0);
+    expect(store.pendingCount).toBe(0);
+  });
+
+  it("does not resend a rejected item within the same cycle", async () => {
+    seedOutbox(1);
+    apiPostMock.mockResolvedValue({ results: [{ clientId: "c-0000", status: "error", error: "unknown_workout" }] });
+
+    await useSyncStore().flush();
+
+    expect(apiPostMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("enqueueAndAwaitFlush returns the result when the running flush sends the item", async () => {
+    seedOutbox(1);
+    const resolveFirst = deferFirstRequest();
+    apiPostMock.mockResolvedValueOnce({ results: [{ clientId: "c-finish", status: "created", consistencyBonusXp: 5 }] });
+    const store = useSyncStore();
+
+    const running = store.flush();
+    await tick();
+    const awaited = store.enqueueAndAwaitFlush({ clientId: "c-finish", type: "finish_workout", payload: {} as never });
+    await tick();
+    resolveFirst([{ clientId: "c-0000", status: "created" }]);
+    await running;
+
+    expect(await awaited).toEqual({ clientId: "c-finish", status: "created", consistencyBonusXp: 5 });
     expect(apiPostMock).toHaveBeenCalledTimes(2);
   });
 });

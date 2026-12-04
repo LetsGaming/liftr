@@ -105,7 +105,7 @@ function makeStores(activeWorkoutOverrides: Partial<ActiveWorkoutFixture> = {}) 
   const routineStore = {
     routines: [] as Routine[],
     update: vi.fn().mockResolvedValue(undefined),
-    advanceMesocycle: vi.fn().mockResolvedValue(undefined),
+    load: vi.fn().mockResolvedValue(undefined),
   };
   const streakStore = { load: vi.fn().mockResolvedValue(undefined) };
   const ranksStore = { applyVerdict: vi.fn() };
@@ -376,7 +376,7 @@ describe("useWorkoutFinish: finishWorkout", () => {
     expect(result.routineBeats.value).toEqual([]);
   });
 
-  it("advances the mesocycle only when the finished routine has one attached", async () => {
+  it("reloads the routines after finishing one with a mesocycle, so the new week shows", async () => {
     const routineWithMeso = makeRoutine({
       id: "routine-1",
       mesocycle: { id: "meso-1", routineId: "routine-1", totalWeeks: 3, currentWeek: 1, weekPercents: [100, 105, 60] },
@@ -387,18 +387,28 @@ describe("useWorkoutFinish: finishWorkout", () => {
     const result = useWorkoutFinish(stores, noMuscles, nameFn);
     await result.finishWorkout();
 
-    expect(routineStore.advanceMesocycle).toHaveBeenCalledWith("routine-1");
+    expect(routineStore.load).toHaveBeenCalledOnce();
   });
 
-  it("does not advance the mesocycle for a routine with none attached", async () => {
-    const routineNoMeso = makeRoutine({ id: "routine-1", mesocycle: null });
+  it("does not reload the routines for a routine with no mesocycle", async () => {
     const { stores, routineStore } = makeStores();
-    routineStore.routines = [routineNoMeso];
+    routineStore.routines = [makeRoutine({ id: "routine-1", mesocycle: null })];
 
     const result = useWorkoutFinish(stores, noMuscles, nameFn);
     await result.finishWorkout();
 
-    expect(routineStore.advanceMesocycle).not.toHaveBeenCalled();
+    expect(routineStore.load).not.toHaveBeenCalled();
+  });
+
+  it("ignores a second finish while the first is still in flight", async () => {
+    const { stores, activeWorkoutStore } = makeStores();
+    Object.assign(activeWorkoutStore, { finishing: true });
+
+    const result = useWorkoutFinish(stores, noMuscles, nameFn);
+    await result.finishWorkout();
+
+    expect(activeWorkoutStore.finish).not.toHaveBeenCalled();
+    expect(result.finishedSummary.value).toBeNull();
   });
 });
 

@@ -6,6 +6,7 @@ import {
   computeWorkoutPlausibility,
   MAX_PLAUSIBLE_REPS,
   MAX_PLAUSIBLE_WEIGHT_KG,
+  SYNC_MAX_WORKOUT_SPAN_MS,
   type PlausibilityInput,
 } from "@liftr/shared";
 import type { LiftrDb } from "@liftr/db";
@@ -15,6 +16,7 @@ import type { DbClient } from "../repositories/dbClient.js";
 import { findExerciseById, findRankByExerciseId, findStandardsForExercise } from "../repositories/rankRepository.js";
 import { creditStreak, findAllStreakDates } from "../repositories/streakRepository.js";
 import { readJsonSetting } from "../repositories/settingsRepository.js";
+import { advanceMesocycleInTransaction } from "./mesocycleService.js";
 import type { Profile } from "../routes/settings.js";
 import {
   findPreviousFinishedWorkout,
@@ -38,9 +40,9 @@ import { getCurrentBodyweightKg, getUserSex, recomputeRankInTransaction } from "
  * the same batch twice (e.g. a retry after a flaky connection) is always a no-op the second time
  *: never a duplicate set, workout, or run.
  *
- * start_workout and finish_workout write several rows, and their replay check reads what they
- * wrote. Each runs in one transaction, so a failed attempt leaves nothing that the retry would
- * take for done.
+ * start_workout, log_set and finish_workout can write several rows, and their replay check reads
+ * what they wrote. Each runs in one transaction, so a failed attempt leaves nothing that the retry
+ * would take for done.
  */
 
 export interface StartWorkoutItem {
@@ -169,28 +171,28 @@ function applyStartWorkout(tx: DbClient, userId: string, item: StartWorkoutItem)
 // workout can never straddle more than a bounded window, so they can't fabricate a second
 // corroborating day out of one sync transaction. A *legitimate* multi-day offline sync (several
 // real past workouts flushed together) is unaffected: each workout has its own startedAt anchor.
-// MAX_WORKOUT_DURATION_MS mirrors finishWorkoutPayload's 86_400s (24h) pausedSeconds ceiling
-// ("well beyond any real pause"); LOG_SET_TIME_GRACE_MS absorbs client clock skew.
-const MAX_WORKOUT_DURATION_MS = 86_400_000;
+// SYNC_MAX_WORKOUT_SPAN_MS is shared with the client, which stops accepting sets at that age;
+// LOG_SET_TIME_GRACE_MS absorbs client clock skew.
 const LOG_SET_TIME_GRACE_MS = 5 * 60_000;
 
-async function applyLogSet(db: LiftrDb, userId: string, item: LogSetItem): Promise<SyncResult> {
-  const existing = await findSetByClientId(db, userId, item.clientId);
+/** Runs inside a transaction: an error result commits, so return one only before the first write. */
+function applyLogSet(tx: DbClient, userId: string, item: LogSetItem): SyncResult {
+  const existing = findSetByClientId(tx, userId, item.clientId).sync();
   if (existing) return { clientId: item.clientId, status: "already_synced", serverId: existing.id };
 
   // guard: the referenced workout_exercise must exist AND belong to this user, or this is a
   // stale/bad queue entry (or another user's id, once accounts exist)
-  const parent = await findWorkoutExerciseById(db, userId, item.payload.workoutExerciseId);
+  const parent = findWorkoutExerciseById(tx, userId, item.payload.workoutExerciseId);
   if (!parent) return { clientId: item.clientId, status: "error", error: "unknown_workout_exercise" };
 
-  const workout = await findWorkoutById(db, userId, parent.workoutId);
+  const workout = findWorkoutById(tx, userId, parent.workoutId).sync();
   if (!workout) return { clientId: item.clientId, status: "error", error: "unknown_workout_exercise" };
 
   const loggedAtMs = item.payload.loggedAt.getTime();
   const startedAtMs = workout.startedAt.getTime();
   if (
     loggedAtMs < startedAtMs - LOG_SET_TIME_GRACE_MS ||
-    loggedAtMs > startedAtMs + MAX_WORKOUT_DURATION_MS + LOG_SET_TIME_GRACE_MS
+    loggedAtMs > startedAtMs + SYNC_MAX_WORKOUT_SPAN_MS + LOG_SET_TIME_GRACE_MS
   ) {
     return { clientId: item.clientId, status: "error", error: "implausible_logged_at" };
   }
@@ -199,13 +201,17 @@ async function applyLogSet(db: LiftrDb, userId: string, item: LogSetItem): Promi
     return { clientId: item.clientId, status: "error", error: "implausible_set" };
   }
 
-  const row = await insertSet(db, userId, {
+  const row = insertSet(tx, userId, {
     ...item.payload,
     isWarmup: item.payload.kind === "warmup",
     clientId: item.clientId,
   });
-  // No rank recompute here: it runs once per touched exercise when the workout finishes
-  // (applyFinishWorkout below), not after every set.
+  // A running workout gets its rank recompute once, at finish (applyFinishWorkout below). A set
+  // that arrives after the finish has no later finish to count it, so it recomputes here, under the
+  // plausibility verdict frozen on the workout.
+  if (workout.endedAt && item.payload.kind !== "warmup") {
+    recomputeRankInTransaction(tx, userId, parent.exerciseId, workout.plausibilityMultiplier ?? 1);
+  }
   return { clientId: item.clientId, status: "created", serverId: row.id };
 }
 
@@ -240,14 +246,16 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
   const streakDays = computeStreak(streakDates, item.payload.endedAt, profile?.workoutsPerWeek).streak;
   const consistencyBonusXp = computeConsistencyBonus(streakDays);
 
+  if (existing.routineId) advanceMesocycleInTransaction(tx, userId, existing.routineId);
+
   // Variety bonus: a plain factual diff between this session's own primary-muscle set
-  // and the single immediately-preceding *finished* session's, never a recovery/readiness model.
+  // and that of the session that ended before this one, never a recovery/readiness model.
   // `findPrimaryMuscleSlugsForWorkout` naturally returns [] for a workout with zero logged sets
   // (no sets to join against), so the zero-sets edge case falls out of this without a special case:
   // newMuscleSlugs ends up [] and varietyBonusXp ends up 0.
   const thisSessionMuscles = findPrimaryMuscleSlugsForWorkout(tx, item.payload.workoutId).all();
   const thisSessionSlugs = thisSessionMuscles.map((m) => m.muscleSlug);
-  const previousWorkout = findPreviousFinishedWorkout(tx, userId, item.payload.workoutId);
+  const previousWorkout = findPreviousFinishedWorkout(tx, userId, item.payload.endedAt);
   let newMuscleSlugs: string[];
   if (!previousWorkout) {
     // First-ever finished session: nothing to compare against, so every muscle trained today
@@ -381,7 +389,7 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
 }
 
 async function applyAddExercise(db: LiftrDb, userId: string, item: AddExerciseItem): Promise<SyncResult> {
-  const existing = await findWorkoutExerciseById(db, userId, item.payload.id);
+  const existing = findWorkoutExerciseById(db, userId, item.payload.id);
   if (existing) return { clientId: item.clientId, status: "already_synced", serverId: existing.id };
 
   // Ownership guard: the workout this exercise would attach to must belong to this user, or a
@@ -408,7 +416,7 @@ export async function applySyncItem(db: LiftrDb, userId: string, item: SyncItem)
     case "start_workout":
       return db.transaction((tx) => applyStartWorkout(tx, userId, item), { behavior: "immediate" });
     case "log_set":
-      return applyLogSet(db, userId, item);
+      return db.transaction((tx) => applyLogSet(tx, userId, item), { behavior: "immediate" });
     case "finish_workout":
       return db.transaction((tx) => applyFinishWorkout(tx, userId, item), { behavior: "immediate" });
     case "add_exercise":

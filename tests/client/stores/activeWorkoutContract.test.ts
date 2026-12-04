@@ -4,7 +4,10 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxItem } from "~client/lib/idb";
 
-const outbox = vi.hoisted(() => new Map<string, unknown>());
+const { outbox, writes } = vi.hoisted(() => ({
+  outbox: new Map<string, unknown>(),
+  writes: [] as { clientId: string; activeWorkout: unknown }[],
+}));
 
 // IndexedDB is the only fake: both stores run for real. put() clones through JSON, so the test
 // sees what the server would receive.
@@ -14,6 +17,10 @@ vi.mock("~client/lib/idb", () => ({
   }),
   listOutboxItems: vi.fn(async () => Array.from(outbox.values())),
   removeOutboxItem: vi.fn(),
+  enqueueWithActiveWorkout: vi.fn(async (item: { clientId: string }, activeWorkout: unknown) => {
+    outbox.set(item.clientId, JSON.parse(JSON.stringify(item)));
+    writes.push({ clientId: item.clientId, activeWorkout });
+  }),
   saveActiveWorkout: vi.fn(),
   loadActiveWorkout: vi.fn(),
   clearActiveWorkout: vi.fn(),
@@ -23,6 +30,7 @@ import { useActiveWorkoutStore } from "~client/stores/activeWorkoutStore";
 
 beforeEach(() => {
   outbox.clear();
+  writes.length = 0;
   setActivePinia(createPinia());
   // Offline keeps every item in the outbox: no flush runs.
   Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
@@ -66,5 +74,80 @@ describe("activeWorkoutStore: sync contract", () => {
     for (const item of sent) {
       expect(JSON.parse(JSON.stringify(syncItemSchema.parse(item)))).toEqual(item);
     }
+  });
+});
+
+const bench = {
+  exerciseId: "bench",
+  name: "Bench Press",
+  isBodyweight: false,
+  targetSets: [
+    { reps: 5, weightKg: 60 },
+    { reps: 5, weightKg: 60 },
+  ],
+};
+const queued = () => Array.from(outbox.values()) as OutboxItem[];
+
+describe("activeWorkoutStore: durability", () => {
+  it("writes each queued item together with the active workout it belongs to", async () => {
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Push", [bench]);
+    await store.logCurrentSet();
+    await store.addExercise({ ...bench, exerciseId: "dip" });
+    await store.finish();
+
+    expect(writes.map((w) => w.clientId)).toEqual(queued().map((item) => item.clientId));
+    const [started, logged, added, finished] = writes.map((w) => w.activeWorkout) as [
+      { exercises: { sets: { logged: boolean }[] }[] },
+      { exercises: { sets: { logged: boolean }[] }[] },
+      { exercises: unknown[] },
+      null,
+    ];
+    expect(started.exercises[0]!.sets[0]!.logged).toBe(false);
+    expect(logged.exercises[0]!.sets[0]!.logged).toBe(true);
+    expect(added.exercises).toHaveLength(2);
+    expect(finished).toBeNull();
+  });
+
+  it("a second tap on finish enqueues one item", async () => {
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Push", [bench]);
+
+    await Promise.all([store.finish(), store.finish()]);
+
+    expect(queued().filter((item) => item.type === "finish_workout")).toHaveLength(1);
+    expect(store.isActive).toBe(false);
+  });
+
+  it("accepts no set once finish has started", async () => {
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Push", [bench]);
+
+    const finishing = store.finish();
+    await store.logCurrentSet();
+    await finishing;
+
+    expect(queued().map((item) => item.type)).toEqual(["start_workout", "finish_workout"]);
+  });
+
+  it("accepts no new set more than 24 h after the start", async () => {
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Push", [bench]);
+    store.$patch({ startedAt: Date.now() - 86_400_000 - 1000 });
+
+    expect(store.isExpired()).toBe(true);
+    expect(await store.logCurrentSet()).toBeNull();
+    expect(store.currentSet!.index).toBe(0);
+    expect(queued().map((item) => item.type)).toEqual(["start_workout"]);
+  });
+
+  it("accepts a set shortly before the 24 h limit", async () => {
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Push", [bench]);
+    store.$patch({ startedAt: Date.now() - 86_400_000 + 60_000 });
+
+    await store.logCurrentSet();
+
+    expect(queued().map((item) => item.type)).toEqual(["start_workout", "log_set"]);
   });
 });

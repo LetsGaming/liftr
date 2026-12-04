@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, ne } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import { exerciseMuscles, exercises, muscles, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import type { DbClient } from "./dbClient.js";
 
@@ -63,13 +63,14 @@ export function insertWorkoutExercises(db: DbClient, rows: NewWorkoutExercise[])
 /** `workout_exercises` has no `user_id` of its own (child-via-parent): ownership is enforced by
  *  joining through its parent workout, so a workout_exercise id belonging to another user's
  *  workout is invisible here, not just filtered from a list. */
-export async function findWorkoutExerciseById(db: LiftrDb, userId: string, id: string) {
-  const [row] = await db
+export function findWorkoutExerciseById(db: DbClient, userId: string, id: string) {
+  const row = db
     .select({ workoutExercise: workoutExercises })
     .from(workoutExercises)
     .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
     .where(and(eq(workoutExercises.id, id), eq(workouts.userId, userId)))
-    .limit(1);
+    .limit(1)
+    .get();
   return row?.workoutExercise ?? null;
 }
 
@@ -109,21 +110,14 @@ export function findTouchedExerciseIds(db: DbClient, userId: string, workoutId: 
     .where(and(eq(workoutExercises.workoutId, workoutId), eq(sets.isWarmup, false), eq(sets.userId, userId)));
 }
 
-/** The single immediately-preceding *finished* workout (`endedAt` set), used by the variety bonus
- *  to compare "this session's muscles" against "the previous session's muscles"
- *  (docs/superpowers/specs/2026-09-04-streak-xp-mechanics-design.md). Ordered by `endedAt` desc,
- *  tie-broken by `startedAt` desc: deliberately NOT `startedAt` desc alone (that ordering is used
- *  elsewhere for a chronological feed that legitimately includes in-progress workouts; here we
- *  specifically want the last workout that was actually *completed*).
- *
- *  Excludes `workoutId` itself: mandatory, not defensive: by the time this runs during
- *  finish-workout processing, the current workout's own `endedAt` has typically already been set,
- *  so without this exclusion "previous" could resolve to the current workout. */
-export function findPreviousFinishedWorkout(db: DbClient, userId: string, workoutId: string) {
+/** The variety bonus's "previous session": the latest workout that ended before `endedBefore`.
+ *  A workout that ended later but synced earlier does not count, and an unfinished one has no
+ *  `endedAt` to match. Tie-broken by `startedAt` desc. */
+export function findPreviousFinishedWorkout(db: DbClient, userId: string, endedBefore: Date) {
   const row = db
     .select()
     .from(workouts)
-    .where(and(eq(workouts.userId, userId), isNotNull(workouts.endedAt), ne(workouts.id, workoutId)))
+    .where(and(eq(workouts.userId, userId), lt(workouts.endedAt, endedBefore)))
     .orderBy(desc(workouts.endedAt), desc(workouts.startedAt))
     .limit(1)
     .get();

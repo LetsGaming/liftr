@@ -5,10 +5,12 @@ import { findRoutineById } from "../repositories/routineRepository.js";
 import {
   deleteMesocycleForRoutine,
   findMesocycleByRoutineId,
+  incrementMesocycleWeek,
   insertMesocycle,
   updateMesocycleCurrentWeek,
   type Mesocycle,
 } from "../repositories/mesocycleRepository.js";
+import type { DbClient } from "../repositories/dbClient.js";
 
 /** `mesocycles` has no `user_id` of its own (child-via-parent, one-to-one with `routines`): every
  *  entry point here checks the parent routine belongs to `userId` first, so a guessed/cross-user
@@ -30,6 +32,13 @@ export async function startMesocycle(db: LiftrDb, userId: string, routineId: str
 export async function endMesocycle(db: LiftrDb, userId: string, routineId: string) {
   await assertOwnsRoutine(db, userId, routineId);
   return deleteMesocycleForRoutine(db, routineId);
+}
+
+/** The advance that a synced finish_workout applies. The routine id comes from the client
+ *  unchecked, so a routine that `userId` does not own is skipped. */
+export function advanceMesocycleInTransaction(tx: DbClient, userId: string, routineId: string): void {
+  if (!findRoutineById(tx, userId, routineId).sync()) return;
+  incrementMesocycleWeek(tx, routineId).run();
 }
 
 /** Called once a workout on this routine finishes; capped at totalWeeks rather than looping, so

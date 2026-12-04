@@ -13,7 +13,7 @@ import { refreshCardioDerivedStores } from "../composables/useCardioDerivedStore
 import { useToast } from "../composables/useToast";
 import { importNewHealthConnectWorkouts } from "../health/healthConnect";
 import { t } from "../i18n";
-import { enqueueOutboxItem, listOutboxItems, removeOutboxItem } from "../lib/idb";
+import { enqueueOutboxItem, enqueueWithActiveWorkout, listOutboxItems, removeOutboxItem, type OutboxItem } from "../lib/idb";
 import { isNative } from "../lib/platform";
 import { router } from "../router";
 import { postSyncBatch, type SyncResult } from "../services/syncService";
@@ -52,6 +52,15 @@ function chunk<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
+/** Results that an enqueueAndAwaitFlush() caller waits for. Whichever flush sends the item
+ *  records its result here: that can be one that was already running. */
+const awaitedResults = new Map<string, SyncResult | null>();
+
+function queueItem(item: SyncItem, activeWorkout: unknown): Promise<void> {
+  const queued: OutboxItem = { ...item, queuedAt: Date.now() };
+  return activeWorkout === undefined ? enqueueOutboxItem(queued) : enqueueWithActiveWorkout(queued, activeWorkout);
+}
+
 export const useSyncStore = defineStore("sync", {
   state: () => ({
     pendingCount: 0,
@@ -63,8 +72,9 @@ export const useSyncStore = defineStore("sync", {
     lastError: null as string | null,
   }),
   actions: {
-    async enqueue(item: SyncItem) {
-      await enqueueOutboxItem({ ...item, queuedAt: Date.now() });
+    /** `activeWorkout`, when given, is stored in the same transaction as the item. */
+    async enqueue(item: SyncItem, activeWorkout?: unknown) {
+      await queueItem(item, activeWorkout);
       this.pendingCount = (await listOutboxItems()).length;
       // fire-and-forget: don't make the caller (a set-log tap) wait on the network
       void this.flush();
@@ -75,19 +85,25 @@ export const useSyncStore = defineStore("sync", {
      * used for finish_workout, whose response now carries the workout's rank verdicts (moved
      * from per-set to per-workout). The finish screen needs those verdicts *before* it decides
      * what to show, unlike every other mutation which is fire-and-forget. Returns null if
-     * offline (flush() no-ops until connectivity returns) or if this item didn't make it into
-     * the round that ran: the caller falls back to showing no rank-ups for that session rather
-     * than blocking; a later background flush still lands the workout itself either way.
+     * offline (flush() no-ops until connectivity returns) or if no round returned a result for
+     * this item: the caller falls back to showing no rank-ups for that session rather than
+     * blocking; a later background flush still lands the workout itself either way.
      */
-    async enqueueAndAwaitFlush(item: SyncItem): Promise<SyncResult | null> {
-      await enqueueOutboxItem({ ...item, queuedAt: Date.now() });
-      this.pendingCount = (await listOutboxItems()).length;
-      if (!navigator.onLine) return null;
-      // Don't race an already-running flush (e.g. an auto-flush triggered by a "focus" event):
-      // wait for it to clear, then run our own, which will pick up the item we just queued.
-      while (this.flushing) await new Promise((r) => setTimeout(r, 50));
-      const results = await this.flush();
-      return results?.find((r) => r.clientId === item.clientId) ?? null;
+    async enqueueAndAwaitFlush(item: SyncItem, activeWorkout?: unknown): Promise<SyncResult | null> {
+      awaitedResults.set(item.clientId, null);
+      try {
+        await queueItem(item, activeWorkout);
+        this.pendingCount = (await listOutboxItems()).length;
+        if (!navigator.onLine) return null;
+        // An already-running flush (e.g. one triggered by a "focus" event) can send this item
+        // itself. Wait for it, and run another round only if the item still has no success.
+        while (this.flushing) await new Promise((r) => setTimeout(r, 50));
+        const early = awaitedResults.get(item.clientId);
+        if (!early || early.status === "error") await this.flush();
+        return awaitedResults.get(item.clientId) ?? null;
+      } finally {
+        awaitedResults.delete(item.clientId);
+      }
     },
 
     async refreshPendingCount() {
@@ -99,45 +115,47 @@ export const useSyncStore = defineStore("sync", {
       this.flushing = true;
       this.lastError = null;
       try {
-        const items = await listOutboxItems();
-        if (items.length === 0) {
-          this.stuckCount = 0;
-          return [];
-        }
-
-        this.pendingCount = items.length;
-        const now = Date.now();
-        const sendable = items.filter((item) => item.firstRejectedAt === undefined || now - item.firstRejectedAt <= STUCK_AFTER_MS);
-        this.stuckCount = items.length - sendable.length;
-        if (this.stuckCount > 0) {
-          this.lastError = t("syncStore.stuckWarning", { n: this.stuckCount });
-        }
-        if (sendable.length === 0) return [];
-
         const allResults: SyncResult[] = [];
-        for (const batch of chunk(sendable, SYNC_CHUNK_SIZE)) {
-          const results = await postSyncBatch(batch.map(({ clientId, type, payload }) => ({ clientId, type, payload }) as SyncItem));
+        const attempted = new Set<string>();
+        // Reads the queue again after each round, so an item queued during this flush is sent now.
+        // `attempted` limits a rejected item to one try per flush.
+        for (;;) {
+          const items = await listOutboxItems();
+          this.pendingCount = items.length;
+          const now = Date.now();
+          const retryable = items.filter((item) => item.firstRejectedAt === undefined || now - item.firstRejectedAt <= STUCK_AFTER_MS);
+          this.stuckCount = items.length - retryable.length;
+          if (this.stuckCount > 0) {
+            this.lastError ??= t("syncStore.stuckWarning", { n: this.stuckCount });
+          }
+          const sendable = retryable.filter((item) => !attempted.has(item.clientId));
+          if (sendable.length === 0) return allResults;
 
-          for (const r of results) {
-            if (r.status === "created" || r.status === "already_synced") {
-              await removeOutboxItem(r.clientId);
-            } else if (r.status === "error") {
-              // Left queued: retried on the next flush (e.g. a transient 500, or an
-              // unknown_workout/unknown_workout_exercise waiting on a sibling item to land, per
-              // 04895e8) unless/until it crosses STUCK_AFTER_MS above. Surfaced here (rather
-              // than staying silent) so SyncIndicator.vue's "error" state can actually trigger:
-              // previously only a thrown/network-level failure set lastError.
-              this.lastError = r.error ?? "unknown_error";
-              const rejected = batch.find((item) => item.clientId === r.clientId);
-              if (rejected && rejected.firstRejectedAt === undefined) {
-                await enqueueOutboxItem({ ...rejected, firstRejectedAt: Date.now() });
+          for (const batch of chunk(sendable, SYNC_CHUNK_SIZE)) {
+            for (const item of batch) attempted.add(item.clientId);
+            const results = await postSyncBatch(batch.map(({ clientId, type, payload }) => ({ clientId, type, payload }) as SyncItem));
+
+            for (const r of results) {
+              if (awaitedResults.has(r.clientId)) awaitedResults.set(r.clientId, r);
+              if (r.status === "created" || r.status === "already_synced") {
+                await removeOutboxItem(r.clientId);
+              } else if (r.status === "error") {
+                // Left queued: retried on the next flush (e.g. a transient 500, or an
+                // unknown_workout/unknown_workout_exercise waiting on a sibling item to land, per
+                // 04895e8) unless/until it crosses STUCK_AFTER_MS above. Surfaced here (rather
+                // than staying silent) so SyncIndicator.vue's "error" state can actually trigger:
+                // previously only a thrown/network-level failure set lastError.
+                this.lastError = r.error ?? "unknown_error";
+                const rejected = batch.find((item) => item.clientId === r.clientId);
+                if (rejected && rejected.firstRejectedAt === undefined) {
+                  await enqueueOutboxItem({ ...rejected, firstRejectedAt: Date.now() });
+                }
               }
             }
+            allResults.push(...results);
+            this.pendingCount = (await listOutboxItems()).length;
           }
-          allResults.push(...results);
-          this.pendingCount = (await listOutboxItems()).length;
         }
-        return allResults;
       } catch (err) {
         // network failure mid-flush: everything stays queued, retried next time we're online:
         // including any later batch this chunk loop hadn't reached yet.

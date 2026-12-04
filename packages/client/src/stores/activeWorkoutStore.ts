@@ -10,6 +10,7 @@ import {
   MAX_PLAUSIBLE_REPS,
   MAX_PLAUSIBLE_WEIGHT_KG,
   SYNC_MAX_PAUSED_SECONDS,
+  SYNC_MAX_WORKOUT_SPAN_MS,
   warmupRamp,
   type SetKind,
 } from "@liftr/shared";
@@ -79,6 +80,9 @@ interface ActiveWorkoutState {
    *  `enqueueAndAwaitFlush` payload, the same offline-safe path as everything else in this
    *  loop, rather than a second online-only PATCH call after finish. */
   workoutNotes: string | null;
+  /** True while finish() runs. The finish item is queued by then, so nothing may add to the
+   *  session or store it again. */
+  finishing: boolean;
 }
 
 export interface StartSetTarget {
@@ -113,8 +117,13 @@ export interface StartExerciseInput {
  * a JSON round-trip (the state is plain JSON-safe data: no Dates, no functions) so the write
  * actually lands. Discovered by testing crash recovery in a real browser, not by inspection.
  */
+function snapshot(state: ActiveWorkoutState): ActiveWorkoutState {
+  return JSON.parse(JSON.stringify(state)) as ActiveWorkoutState;
+}
+
 function persist(state: ActiveWorkoutState) {
-  void saveActiveWorkout(JSON.parse(JSON.stringify(state)));
+  if (state.finishing) return;
+  void saveActiveWorkout(snapshot(state));
 }
 
 /** Lightweight structural guard for loadActiveWorkout(): catches a persisted value from an
@@ -174,6 +183,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
     currentExerciseIndex: 0,
     exercises: [],
     workoutNotes: null,
+    finishing: false,
   }),
 
   getters: {
@@ -227,6 +237,12 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
   },
 
   actions: {
+    /** The server rejects a set logged this long after the start. A method, not a getter: a getter
+     *  would cache its result, because the clock is not reactive. */
+    isExpired(): boolean {
+      return this.startedAt !== null && Date.now() - this.startedAt > SYNC_MAX_WORKOUT_SPAN_MS;
+    },
+
     /** Crash/lock recovery: call once on app boot before rendering the workout page. */
     async restore() {
       const saved = await loadActiveWorkout<ActiveWorkoutState>(isActiveWorkoutState);
@@ -251,7 +267,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         }
         // Workout-level notes: same undefined-backfill reasoning as above.
         if (saved.workoutNotes === undefined) saved.workoutNotes = null;
-        this.$patch(saved);
+        this.$patch({ ...saved, finishing: false });
       }
     },
 
@@ -276,6 +292,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         pausedAt: null,
         totalPausedMs: 0,
         currentExerciseIndex: 0,
+        finishing: false,
         exercises: inputs.map((input) => {
           const workoutExerciseId = crypto.randomUUID();
           return {
@@ -290,23 +307,25 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
           };
         }),
       });
-      persist(this.$state);
 
       const sync = useSyncStore();
-      await sync.enqueue({
-        clientId: crypto.randomUUID(),
-        type: "start_workout",
-        payload: {
-          id: workoutId,
-          routineId,
-          startedAt: new Date(startedAt).toISOString(),
-          exercises: this.exercises.map((ex, orderIndex) => ({
-            id: ex.workoutExerciseId,
-            exerciseId: ex.exerciseId,
-            orderIndex,
-          })),
+      await sync.enqueue(
+        {
+          clientId: crypto.randomUUID(),
+          type: "start_workout",
+          payload: {
+            id: workoutId,
+            routineId,
+            startedAt: new Date(startedAt).toISOString(),
+            exercises: this.exercises.map((ex, orderIndex) => ({
+              id: ex.workoutExerciseId,
+              exerciseId: ex.exerciseId,
+              orderIndex,
+            })),
+          },
         },
-      });
+        snapshot(this.$state),
+      );
     },
 
     adjustCurrentSet(field: "weightKg" | "reps", direction: 1 | -1) {
@@ -409,7 +428,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
     async logCurrentSet(): Promise<number | null> {
       const ex = this.currentExercise;
       const set = this.currentSet;
-      if (!ex || !set) return null;
+      if (!ex || !set || this.finishing || this.isExpired()) return null;
       // A set with 0 reps isn't a completed set (and reps now defaults to last-time/target:
       // see the seeding logic in start()/addExercise() above: so this is no longer "was the
       // stepper ever touched", just a sanity floor). The UI already disables "Satz speichern"
@@ -421,23 +440,24 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       set.loggedAt = Date.now();
       set.clientId = crypto.randomUUID();
 
-      persist(this.$state);
-
       const sync = useSyncStore();
-      await sync.enqueue({
-        clientId: set.clientId,
-        type: "log_set",
-        payload: {
-          workoutExerciseId: ex.workoutExerciseId,
-          setIndex: set.index,
-          weightKg: set.weightKg,
-          reps: set.reps,
-          rpe: set.rpe,
-          kind: set.kind,
-          notes: set.notes,
-          loggedAt: new Date(set.loggedAt).toISOString(),
+      await sync.enqueue(
+        {
+          clientId: set.clientId,
+          type: "log_set",
+          payload: {
+            workoutExerciseId: ex.workoutExerciseId,
+            setIndex: set.index,
+            weightKg: set.weightKg,
+            reps: set.reps,
+            rpe: set.rpe,
+            kind: set.kind,
+            notes: set.notes,
+            loggedAt: new Date(set.loggedAt).toISOString(),
+          },
         },
-      });
+        snapshot(this.$state),
+      );
 
       const { nextIndex, restSeconds } = computeAdvanceAfterLog(this.exercises, this.currentExerciseIndex);
       if (nextIndex !== this.currentExerciseIndex) {
@@ -490,6 +510,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
      * the server's syncService.ts).
      */
     async addExercise(input: StartExerciseInput) {
+      if (this.finishing) return;
       const workoutExerciseId = crypto.randomUUID();
       const orderIndex = this.exercises.length;
       const exercise: ActiveExercise = {
@@ -503,14 +524,16 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         sets: input.targetSets.map((_, i) => seedSet(input, i)),
       };
       this.exercises.push(exercise);
-      persist(this.$state);
 
       const sync = useSyncStore();
-      await sync.enqueue({
-        clientId: crypto.randomUUID(),
-        type: "add_exercise",
-        payload: { id: workoutExerciseId, workoutId: this.workoutId!, exerciseId: input.exerciseId, orderIndex },
-      });
+      await sync.enqueue(
+        {
+          clientId: crypto.randomUUID(),
+          type: "add_exercise",
+          payload: { id: workoutExerciseId, workoutId: this.workoutId!, exerciseId: input.exerciseId, orderIndex },
+        },
+        snapshot(this.$state),
+      );
     },
 
     /**
@@ -571,20 +594,30 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       newMuscleSlugs: string[];
     }> {
       const empty = { ranks: [], consistencyBonusXp: 0, varietyBonusXp: 0, newMuscleSlugs: [] };
-      if (!this.workoutId) return empty;
+      if (!this.workoutId || this.finishing) return empty;
       // Below 0 when the device clock moved back during a pause.
       const pausedSeconds = Math.min(SYNC_MAX_PAUSED_SECONDS, Math.max(0, Math.floor(this.totalPausedMs / 1000)));
       const workoutId = this.workoutId;
 
       const sync = useSyncStore();
-      const result = await sync.enqueueAndAwaitFlush({
-        clientId: crypto.randomUUID(),
-        type: "finish_workout",
-        payload: { workoutId, endedAt: new Date().toISOString(), pausedSeconds, notes: this.workoutNotes },
-      });
+      this.finishing = true;
+      let result;
+      try {
+        result = await sync.enqueueAndAwaitFlush(
+          {
+            clientId: crypto.randomUUID(),
+            type: "finish_workout",
+            payload: { workoutId, endedAt: new Date().toISOString(), pausedSeconds, notes: this.workoutNotes },
+          },
+          null,
+        );
+      } catch (err) {
+        this.finishing = false;
+        throw err;
+      }
 
-      await clearActiveWorkout();
-      this.$reset();
+      // A cancel and a new start can happen during the wait: that session is not this one.
+      if (this.workoutId === workoutId) this.$reset();
 
       if (!result) return empty;
       return {

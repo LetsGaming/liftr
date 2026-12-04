@@ -129,7 +129,7 @@ separate "consistency counter" to fake independently of actually training.
 
 `computeVarietyBonus(newMuscleCount)` = `VARIETY_PER_MUSCLE × min(newMuscleCount,
 VARIETY_MAX_MUSCLES_PER_SESSION)`. `newMuscleCount` is a plain factual diff: primary-role muscles
-trained *this* session that weren't trained in the immediately-preceding *finished* session
+trained *this* session that weren't trained in the session that ended before this one
 (computed in `syncService.ts` via `findPrimaryMuscleSlugsForWorkout`, comparing against
 `findPreviousFinishedWorkout`). A user's first-ever finished session counts every trained muscle
 as "new" since there's nothing to compare against yet.

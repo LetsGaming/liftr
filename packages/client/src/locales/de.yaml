@@ -61,6 +61,8 @@ workout:
     banner: "Dieses Workout läuft seit über {hours} Stunden. Läuft es noch, oder hast du vergessen, es zu beenden?"
     stillRunning: Läuft noch
     finishNow: Jetzt beenden
+    expired: "Dieses Workout wurde vor über 24 Stunden gestartet. Es nimmt keine neuen Sätze mehr an. Beende es oder verwirf es."
+    discard: Verwerfen
   cancelAriaLabel: Workout abbrechen
   cancelConfirm:
     message: "Workout wirklich abbrechen? Der gesamte Fortschritt geht verloren."

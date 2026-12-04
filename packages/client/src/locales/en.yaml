@@ -58,6 +58,8 @@ workout:
     banner: "This workout has been running for over {hours} hours. Is it still going, or did you forget to end it?"
     stillRunning: Still going
     finishNow: End now
+    expired: "This workout started more than 24 hours ago. It accepts no new sets. End it or discard it."
+    discard: Discard
   cancelAriaLabel: Cancel workout
   cancelConfirm:
     message: "Really cancel the workout? All progress will be lost."

@@ -13,6 +13,9 @@ export const boundedNumber = (min: number, max: number) => z.number().finite().m
 /** Largest number of items the server accepts in one request. */
 export const SYNC_MAX_BATCH = 200;
 
+/** Longest time after a workout's start at which the server still accepts a set for it. */
+export const SYNC_MAX_WORKOUT_SPAN_MS = 86_400_000;
+
 /** Most pause time a finish_workout stores. 24h is well beyond any real pause. */
 export const SYNC_MAX_PAUSED_SECONDS = 86_400;
 

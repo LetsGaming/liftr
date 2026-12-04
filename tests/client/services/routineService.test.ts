@@ -12,7 +12,6 @@ vi.mock("~client/lib/api", () => ({
 
 import { api } from "~client/lib/api";
 import {
-  advanceMesocycle,
   createRoutine,
   deleteRoutine,
   endMesocycle,
@@ -112,19 +111,6 @@ describe("endMesocycle", () => {
 
     expect(mockDel).toHaveBeenCalledTimes(1);
     expect(mockDel).toHaveBeenCalledWith("/api/routines/r1/mesocycle");
-  });
-});
-
-describe("advanceMesocycle", () => {
-  it("POSTs an empty body to /api/routines/:id/mesocycle/advance", async () => {
-    const meso = { id: "m1", routineId: "r1", totalWeeks: 4, currentWeek: 2, weekPercents: [100, 100, 100, 60] };
-    mockPost.mockResolvedValue(meso);
-
-    const result = await advanceMesocycle("r1");
-
-    expect(mockPost).toHaveBeenCalledTimes(1);
-    expect(mockPost).toHaveBeenCalledWith("/api/routines/r1/mesocycle/advance", {});
-    expect(result).toBe(meso);
   });
 });
 

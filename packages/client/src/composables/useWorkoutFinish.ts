@@ -184,6 +184,8 @@ export function useWorkoutFinish(
   });
 
   async function finishWorkout() {
+    // A second tap would replace the summary with the empty result of an ignored finish.
+    if (store.finishing) return;
     // store.finish() resets the store's state, so snapshot everything the summary/share panel
     // needs first.
     const routineId = store.routineId;
@@ -273,8 +275,8 @@ export function useWorkoutFinish(
     void xpStore.load();
     void overallRankStore.load();
 
-    const routine = routineId ? routineStore.routines.find((r) => r.id === routineId) : null;
-    if (routine?.mesocycle) await routineStore.advanceMesocycle(routine.id);
+    // The server advances the mesocycle when it applies the finish.
+    if (sourceRoutine?.mesocycle) void routineStore.load();
   }
 
   return {

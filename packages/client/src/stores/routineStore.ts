@@ -8,7 +8,6 @@ import { clampSetTarget } from "@liftr/shared";
 import { defineStore } from "pinia";
 import { withLoadState } from "../lib/loadState";
 import {
-  advanceMesocycle,
   createRoutine,
   deleteRoutine,
   endMesocycle,
@@ -92,12 +91,6 @@ export const useRoutineStore = defineStore("routine", {
 
     async endMesocycle(routineId: string) {
       await endMesocycle(routineId);
-      await this.load();
-    },
-
-    /** Called once a finished workout's routine has an active cycle: fire-and-forget from finishWorkout(). */
-    async advanceMesocycle(routineId: string) {
-      await advanceMesocycle(routineId);
       await this.load();
     },
 

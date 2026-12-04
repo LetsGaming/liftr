@@ -41,6 +41,19 @@ export async function enqueueOutboxItem(item: OutboxItem) {
   await db.put("outbox", item);
 }
 
+/** Queues `item` and stores the active workout that already reflects it, in one transaction, so a
+ *  crash keeps both or neither. `null` removes the active workout. */
+export async function enqueueWithActiveWorkout(item: OutboxItem, activeWorkout: unknown) {
+  const db = await getDb();
+  const tx = db.transaction(["outbox", "activeWorkout"], "readwrite");
+  const workouts = tx.objectStore("activeWorkout");
+  await Promise.all([
+    tx.objectStore("outbox").put(item),
+    activeWorkout === null ? workouts.delete("current") : workouts.put(activeWorkout, "current"),
+    tx.done,
+  ]);
+}
+
 export async function listOutboxItems(): Promise<OutboxItem[]> {
   const db = await getDb();
   const items = await db.getAll("outbox");

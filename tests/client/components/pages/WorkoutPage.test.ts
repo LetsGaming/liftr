@@ -43,6 +43,8 @@ const store = reactive({
   allSetsLogged: false,
   progressLabel: "0/0 Sätze",
   isStale: false,
+  finishing: false,
+  isExpired: vi.fn(() => false),
   elapsedSeconds: 0,
   startedAt: null as number | null,
   pausedAt: null as number | null,
@@ -181,6 +183,8 @@ beforeEach(() => {
     allSetsLogged: false,
     progressLabel: "0/0 Sätze",
     isStale: false,
+    finishing: false,
+    isExpired: vi.fn(() => false),
     startedAt: null,
     pausedAt: null,
     totalPausedMs: 0,
@@ -312,6 +316,47 @@ describe("WorkoutPage", () => {
     await finishBtn.trigger("click");
     expect(wrapper.find(".stale-banner").exists()).toBe(false);
     expect(finish.finishWorkout).toHaveBeenCalledOnce();
+  });
+
+  it("offers only finish or discard for a workout older than 24 h", async () => {
+    store.isActive = true;
+    store.isStale = true;
+    store.isExpired = vi.fn(() => true);
+    store.currentExercise = makeExercise();
+    const wrapper = mountWithProviders(WorkoutPage, { global: { stubs: STUBS } });
+    await flushAsync();
+
+    const buttons = wrapper.find(".stale-banner").findAll("button");
+    expect(buttons.map((b) => b.text())).toEqual(["Verwerfen", "Jetzt beenden"]);
+
+    await buttons[0]!.trigger("click");
+    expect(wrapper.find(".cancel-confirm").exists()).toBe(true);
+    expect(store.cancelWorkout).not.toHaveBeenCalled();
+  });
+
+  it("accepts no set when the workout expires while the page is open", async () => {
+    store.isActive = true;
+    store.currentExercise = makeExercise();
+    store.currentSet = { weightKg: 80, reps: 5, prevWeightKg: null, prevReps: null, rpe: null, notes: null };
+    const wrapper = mountWithProviders(WorkoutPage, { global: { stubs: STUBS } });
+    await flushAsync();
+    expect(wrapper.find(".stale-banner").exists()).toBe(false);
+
+    store.isExpired = vi.fn(() => true);
+    await wrapper.find(".log-set-btn").trigger("click");
+
+    expect(store.logCurrentSet).not.toHaveBeenCalled();
+    expect(finish.logSetXp).not.toHaveBeenCalled();
+    expect(wrapper.find(".stale-banner").exists()).toBe(true);
+  });
+
+  it("disables the finish button while a finish is in flight", async () => {
+    store.isActive = true;
+    store.allSetsLogged = true;
+    store.finishing = true;
+    const wrapper = mountWithProviders(WorkoutPage, { global: { stubs: STUBS } });
+
+    expect(wrapper.find(".workout-complete button").attributes("disabled")).toBeDefined();
   });
 
   it("requires an explicit confirmation before actually cancelling the workout", async () => {

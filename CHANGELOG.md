@@ -12,6 +12,7 @@ cut.
 ### Changed
 
 - A routine target now allows at most 200 reps and 500 kg per set, and a higher stored target is reduced to that limit when you start or save the routine.
+- A workout that started more than 24 hours ago now accepts no new sets and offers to end or discard it.
 
 ### Fixed
 
@@ -19,6 +20,10 @@ cut.
 - Workout data that waited more than three days without a connection now syncs, and only an entry that the server rejects for three days stops being retried.
 - A workout with more than 24 hours of pause time can now be finished and synced, also if it already waits to sync, but sets logged more than 24 hours after its start are still rejected.
 - A workout now syncs even if the device clock moved back during a pause.
+- A set that syncs after its workout was finished now counts for ranks and records.
+- Finishing a workout offline now advances its mesocycle, and a double tap on finish no longer advances it twice.
+- The variety bonus now compares with the workout that ended before this one, also when workouts sync out of order.
+- A set can no longer show as logged while it is missing from the sync queue, and entries queued during a sync are now sent right away.
 - A server error while a workout start or finish syncs no longer loses its exercises, streak day, bonus XP, ranks or records, because the retry now saves all of it.
 
 ## [1.9.3] - 2026-12-04

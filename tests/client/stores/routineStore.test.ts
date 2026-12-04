@@ -8,7 +8,6 @@ const {
   updateRoutineMock,
   startMesocycleMock,
   endMesocycleMock,
-  advanceMesocycleMock,
   suggestExercisesMock,
 } = vi.hoisted(() => ({
   getRoutinesMock: vi.fn(),
@@ -17,7 +16,6 @@ const {
   updateRoutineMock: vi.fn(),
   startMesocycleMock: vi.fn(),
   endMesocycleMock: vi.fn(),
-  advanceMesocycleMock: vi.fn(),
   suggestExercisesMock: vi.fn(),
 }));
 
@@ -28,7 +26,6 @@ vi.mock("~client/services/routineService", () => ({
   updateRoutine: updateRoutineMock,
   startMesocycle: startMesocycleMock,
   endMesocycle: endMesocycleMock,
-  advanceMesocycle: advanceMesocycleMock,
   suggestExercises: suggestExercisesMock,
 }));
 
@@ -54,7 +51,6 @@ beforeEach(() => {
   updateRoutineMock.mockReset();
   startMesocycleMock.mockReset();
   endMesocycleMock.mockReset();
-  advanceMesocycleMock.mockReset();
   suggestExercisesMock.mockReset();
 });
 
@@ -274,16 +270,6 @@ describe("routineStore", () => {
       expect(getRoutinesMock).toHaveBeenCalledTimes(1);
     });
 
-    it("advanceMesocycle() advances the cycle on the server, then reloads", async () => {
-      advanceMesocycleMock.mockResolvedValue({ id: "m-1" });
-      getRoutinesMock.mockResolvedValue([]);
-      const store = useRoutineStore();
-
-      await store.advanceMesocycle("r-1");
-
-      expect(advanceMesocycleMock).toHaveBeenCalledWith("r-1");
-      expect(getRoutinesMock).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe("reorder()", () => {

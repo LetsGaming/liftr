@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { computeConsistencyBonus, computeTotalXp, computeVarietyBonus, type Tier } from "@liftr/shared";
-import { exerciseMuscles, muscles, OWNER_USER_ID, ranks, standards, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import { exerciseMuscles, mesocycles, muscles, OWNER_USER_ID, prs, ranks, routines, standards, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import { applySyncBatch, type SyncItem } from "~server/services/syncService.js";
 import { getXpSummary } from "~server/services/xpService.js";
-import { createTestDb, insertTestExercise } from "../helpers/testDb.js";
+import { createTestDb, insertTestExercise, insertTestUser } from "../helpers/testDb.js";
 
 /** Inserts a muscle row (or reuses one by slug) and links it as a primary-role muscle of the given
  *  exercise: the minimal fixture the variety-bonus tests need, since `insertTestExercise` alone
@@ -950,5 +950,111 @@ describe("applySyncBatch: start_workout and finish_workout apply all at once", (
 
     const [replayed] = await applySyncBatch(db, OWNER_USER_ID, [twoExerciseStart(second)]);
     expect(replayed).toMatchObject({ status: "already_synced", serverId: "workout-1" });
+  });
+});
+
+describe("applySyncBatch: late and out-of-order data", () => {
+  function startItem(id: string, startedAt: string, extra: { exerciseId?: string; routineId?: string } = {}): SyncItem {
+    return {
+      clientId: `start-${id}`,
+      type: "start_workout",
+      payload: {
+        id,
+        routineId: extra.routineId,
+        startedAt: new Date(startedAt),
+        exercises: [{ id: `${id}-we`, exerciseId: extra.exerciseId ?? exerciseId, orderIndex: 0 }],
+      },
+    };
+  }
+  function setItem(workoutId: string, clientId: string, loggedAt: string, weightKg: number): SyncItem {
+    return {
+      clientId,
+      type: "log_set",
+      payload: { workoutExerciseId: `${workoutId}-we`, setIndex: 0, weightKg, reps: 5, kind: "normal", loggedAt: new Date(loggedAt) },
+    };
+  }
+  function finishItem(workoutId: string, endedAt: string): SyncItem {
+    return { clientId: `finish-${workoutId}`, type: "finish_workout", payload: { workoutId, endedAt: new Date(endedAt), pausedSeconds: 0 } };
+  }
+
+  it("a set applied after finish updates rank and PR", async () => {
+    await seedStandards(db, exerciseId);
+    await applySyncBatch(db, OWNER_USER_ID, [
+      startItem("w1", "2026-01-01T10:00:00Z"),
+      setItem("w1", "set-early", "2026-01-01T10:05:00Z", 40),
+      finishItem("w1", "2026-01-01T11:00:00Z"),
+    ]);
+    const before = await db.query.workouts.findFirst({ where: eq(workouts.id, "w1") });
+
+    const [late] = await applySyncBatch(db, OWNER_USER_ID, [setItem("w1", "set-late", "2026-01-01T10:10:00Z", 80)]);
+
+    expect(late!.status).toBe("created");
+    const rank = await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, exerciseId) });
+    expect(rank!.e1rm).toBeGreaterThan(80);
+    const best = Math.max(...(await db.query.prs.findMany({ where: eq(prs.exerciseId, exerciseId) })).map((p) => p.value));
+    expect(best).toBe(rank!.e1rm);
+    expect(await db.query.workouts.findFirst({ where: eq(workouts.id, "w1") })).toEqual(before);
+  });
+
+  it("variety bonus compares with the workout that ended before this one", async () => {
+    const shoulderExercise = (await insertTestExercise(db)).id;
+    await linkPrimaryMuscle(db, exerciseId, "chest");
+    await linkPrimaryMuscle(db, shoulderExercise, "shoulders");
+    const session = (id: string, day: string, exId = exerciseId) => [
+      startItem(id, `${day}T10:00:00Z`, { exerciseId: exId }),
+      setItem(id, `set-${id}`, `${day}T10:05:00Z`, 60),
+      finishItem(id, `${day}T11:00:00Z`),
+    ];
+    await applySyncBatch(db, OWNER_USER_ID, session("first", "2026-01-01"));
+    await applySyncBatch(db, OWNER_USER_ID, session("third", "2026-01-03", shoulderExercise));
+
+    const results = await applySyncBatch(db, OWNER_USER_ID, session("second", "2026-01-02"));
+
+    expect(results[2]!.newMuscleSlugs).toEqual([]);
+  });
+
+  async function insertRoutineWithCycle(userId: string) {
+    const [routine] = await db.insert(routines).values({ userId, name: "Push", orderIndex: 0 }).returning();
+    await db.insert(mesocycles).values({ routineId: routine!.id, totalWeeks: 3, currentWeek: 1, weekPercents: "[100,105,60]" });
+    return routine!.id;
+  }
+  const currentWeek = async (routineId: string) =>
+    (await db.query.mesocycles.findFirst({ where: eq(mesocycles.routineId, routineId) }))!.currentWeek;
+
+  it("finish advances the mesocycle exactly once, also on replay", async () => {
+    const routineId = await insertRoutineWithCycle(OWNER_USER_ID);
+    await applySyncBatch(db, OWNER_USER_ID, [startItem("w1", "2026-01-01T10:00:00Z", { routineId })]);
+    expect(await currentWeek(routineId)).toBe(1);
+
+    await applySyncBatch(db, OWNER_USER_ID, [finishItem("w1", "2026-01-01T11:00:00Z")]);
+    expect(await currentWeek(routineId)).toBe(2);
+
+    const [replay] = await applySyncBatch(db, OWNER_USER_ID, [finishItem("w1", "2026-01-01T11:00:00Z")]);
+    expect(replay!.status).toBe("already_synced");
+    expect(await currentWeek(routineId)).toBe(2);
+  });
+
+  it("finish does not advance past the last week", async () => {
+    const routineId = await insertRoutineWithCycle(OWNER_USER_ID);
+    for (const [i, id] of ["w1", "w2", "w3"].entries()) {
+      await applySyncBatch(db, OWNER_USER_ID, [
+        startItem(id, `2026-01-0${i + 1}T10:00:00Z`, { routineId }),
+        finishItem(id, `2026-01-0${i + 1}T11:00:00Z`),
+      ]);
+    }
+    expect(await currentWeek(routineId)).toBe(3);
+  });
+
+  it("finish leaves another user's mesocycle alone", async () => {
+    const other = await insertTestUser(db);
+    const routineId = await insertRoutineWithCycle(other.id);
+
+    const results = await applySyncBatch(db, OWNER_USER_ID, [
+      startItem("w1", "2026-01-01T10:00:00Z", { routineId }),
+      finishItem("w1", "2026-01-01T11:00:00Z"),
+    ]);
+
+    expect(results[1]!.status).toBe("created");
+    expect(await currentWeek(routineId)).toBe(1);
   });
 });

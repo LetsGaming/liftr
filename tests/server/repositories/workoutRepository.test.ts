@@ -54,58 +54,31 @@ async function insertWorkout(overrides: { clientId: string; startedAt: Date; end
 }
 
 describe("findPreviousFinishedWorkout", () => {
-  it("excludes the workout passed as workoutId, even when it's the most recently finished one", async () => {
-    const earlier = await insertWorkout({
-      clientId: "w-earlier",
-      startedAt: new Date("2026-08-01T10:00:00Z"),
-      endedAt: new Date("2026-08-01T11:00:00Z"),
-    });
-    // The "current" workout: most recent by endedAt, and the one we pass as workoutId.
-    const current = await insertWorkout({
-      clientId: "w-current",
-      startedAt: new Date("2026-09-04T10:00:00Z"),
-      endedAt: new Date("2026-09-04T11:00:00Z"),
-    });
+  const day = (date: string) => new Date(`${date}T11:00:00Z`);
+  const finished = (clientId: string, date: string) => insertWorkout({ clientId, startedAt: new Date(`${date}T10:00:00Z`), endedAt: day(date) });
 
-    const result = await findPreviousFinishedWorkout(db, OWNER_USER_ID, current.id);
+  it("returns the latest workout that ended before the given time, not a later one", async () => {
+    await finished("w-oldest", "2026-08-01");
+    const previous = await finished("w-previous", "2026-08-02");
+    await finished("w-current", "2026-09-04");
+    await finished("w-later", "2026-09-05");
 
-    expect(result?.id).toBe(earlier.id);
+    const result = findPreviousFinishedWorkout(db, OWNER_USER_ID, day("2026-09-04"));
+
+    expect(result?.id).toBe(previous.id);
   });
 
   it("returns null when there is no earlier finished workout (first-ever session)", async () => {
-    const current = await insertWorkout({
-      clientId: "w-only",
-      startedAt: new Date("2026-09-04T10:00:00Z"),
-      endedAt: new Date("2026-09-04T11:00:00Z"),
-    });
+    await finished("w-only", "2026-09-04");
 
-    const result = await findPreviousFinishedWorkout(db, OWNER_USER_ID, current.id);
-
-    expect(result).toBeNull();
+    expect(findPreviousFinishedWorkout(db, OWNER_USER_ID, day("2026-09-04"))).toBeNull();
   });
 
   it("does not return an unfinished workout even if it's the most recent by startedAt", async () => {
-    const finished = await insertWorkout({
-      clientId: "w-finished",
-      startedAt: new Date("2026-08-01T10:00:00Z"),
-      endedAt: new Date("2026-08-01T11:00:00Z"),
-    });
-    // Started later than `finished`, but never ended: must not be returned.
-    const unfinished = await insertWorkout({
-      clientId: "w-unfinished",
-      startedAt: new Date("2026-09-03T10:00:00Z"),
-      endedAt: null,
-    });
-    const current = await insertWorkout({
-      clientId: "w-current",
-      startedAt: new Date("2026-09-04T10:00:00Z"),
-      endedAt: new Date("2026-09-04T11:00:00Z"),
-    });
+    const earlier = await finished("w-finished", "2026-08-01");
+    await insertWorkout({ clientId: "w-unfinished", startedAt: new Date("2026-09-03T10:00:00Z"), endedAt: null });
 
-    const result = await findPreviousFinishedWorkout(db, OWNER_USER_ID, current.id);
-
-    expect(result?.id).toBe(finished.id);
-    expect(result?.id).not.toBe(unfinished.id);
+    expect(findPreviousFinishedWorkout(db, OWNER_USER_ID, day("2026-09-04"))?.id).toBe(earlier.id);
   });
 });
 

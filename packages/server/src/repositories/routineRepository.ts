@@ -1,6 +1,7 @@
 import type { SetKind } from "@liftr/shared";
 import { mesocycles, routineExercises, routines, type LiftrDb } from "@liftr/db";
 import { and, eq, inArray } from "drizzle-orm";
+import type { DbClient } from "./dbClient.js";
 
 export interface SetTarget {
   reps: number;
@@ -71,6 +72,6 @@ export function archiveRoutine(db: LiftrDb, userId: string, id: string) {
   return db.update(routines).set({ archivedAt: new Date() }).where(and(eq(routines.userId, userId), eq(routines.id, id)));
 }
 
-export function findRoutineById(db: LiftrDb, userId: string, id: string) {
+export function findRoutineById(db: DbClient, userId: string, id: string) {
   return db.query.routines.findFirst({ where: and(eq(routines.userId, userId), eq(routines.id, id)) });
 }
