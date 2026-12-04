@@ -21,7 +21,7 @@ cut.
 
 ### Fixed
 
-- A server database from the first releases no longer makes the server stop at every start. This applies to databases created before version 1.3.0: the server first saves a copy in a `backups` folder next to the database and then upgrades it without removing any entries. A login that had no expiry date now ends 30 days after its last use, and every login from those versions ends on 17 December 2026 at the latest.
+- A server database from the first releases no longer makes the server stop at every start. This applies to databases created before version 1.3.0: the server first saves a copy in a `backups` folder next to the database and then upgrades it without removing any entries. A login from those versions now ends 90 days after you signed in, and one that had no expiry date also ends 30 days after its last use.
 - Long GPS activities of more than about an hour of recording now save completely, instead of failing and leaving a run without its track. This also applies to long planned routes.
 - A long watch workout is no longer rejected as too large.
 - Security: many logins at the same time could run the server out of memory. It now checks only two passwords at once and asks further requests to retry.

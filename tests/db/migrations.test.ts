@@ -202,6 +202,8 @@ const MIGRATIONS = fileURLToPath(new URL("../../packages/db/drizzle", import.met
 type Release = { line: "pre-1.3" | "current"; migrations: number };
 type Journal = { entries: { tag: string; when: number }[] };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, "utf8")) as T;
 const releases = readJson<Record<string, Release>>(path.join(FIXTURES, "releases.json"));
 
@@ -315,15 +317,18 @@ describe("upgrading a released database", () => {
     expect(backups()).toHaveLength(release.line === "pre-1.3" ? 1 : 0);
   });
 
-  it("gives sessions from before expiry existed the idle window after their last use", () => {
-    const database = releasedDb({ line: "pre-1.3", migrations: 1 });
+  it.each([
+    { migrations: 1, expiresAt: 6000 + 30 * DAY_MS },
+    { migrations: 2, expiresAt: 7000 },
+  ])("sets the expiry of carried-over sessions after $migrations old migration(s)", ({ migrations, expiresAt }) => {
+    const database = releasedDb({ line: "pre-1.3", migrations });
     insertRows(database);
 
     runMigrations(database);
 
     expect(database.$client.prepare("SELECT expires_at, absolute_expires_at, user_agent FROM sessions").get()).toEqual({
-      expires_at: 6000 + 30 * 24 * 60 * 60 * 1000,
-      absolute_expires_at: 1797500898825,
+      expires_at: expiresAt,
+      absolute_expires_at: 5000 + 90 * DAY_MS,
       user_agent: null,
     });
   });
@@ -366,13 +371,21 @@ describe("upgrading a released database", () => {
   it("rolls the old database back and removes the backup when the upgrade fails", () => {
     const database = releasedDb({ line: "pre-1.3", migrations: 2 });
     insertRows(database);
-    database.$client.exec("CREATE TABLE sessions_pre_1_3 (id text)");
-    const before = rows(database);
+    // Fails on the journal rewrite, after the sessions table has already been rebuilt.
+    database.$client.exec(`
+      CREATE TRIGGER fail_late BEFORE DELETE ON __drizzle_migrations
+      BEGIN SELECT RAISE(ABORT, 'late failure'); END
+    `);
+    const schema = () => database.$client.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all();
+    const sessionRows = () => database.$client.prepare("SELECT * FROM sessions").all();
+    const before = { schema: schema(), rows: rows(database), sessions: sessionRows() };
 
-    expect(() => runMigrations(database)).toThrow();
+    expect(() => runMigrations(database)).toThrow(/late failure/);
 
-    expect(rows(database)).toEqual(before);
-    expect(columns(database, "sessions")).not.toContain("absolute_expires_at");
+    expect(sessionRows()).toEqual(before.sessions);
+    expect(tableNames(database)).not.toContain("sessions_pre_1_3");
+    expect(rows(database)).toEqual(before.rows);
+    expect(schema()).toEqual(before.schema);
     expect(database.$client.prepare("SELECT COUNT(*) FROM __drizzle_migrations").pluck().get()).toBe(2);
     expect(database.$client.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(backups()).toEqual([]);

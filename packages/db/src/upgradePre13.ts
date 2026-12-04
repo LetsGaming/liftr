@@ -1,3 +1,4 @@
+import { SESSION_ABSOLUTE_TTL_MS, SESSION_IDLE_TTL_MS } from "@liftr/shared";
 import Database from "better-sqlite3";
 import type { MigrationMeta } from "drizzle-orm/migrator";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
@@ -13,9 +14,6 @@ const PRE_1_3_JOURNALS = [
   { applied: [1789561902680], hasExpiresAt: false },
   { applied: [1789561902680, 1789679433542], hasExpiresAt: true },
 ];
-
-/** Sessions without an expiry get the idle window of the server's `SESSION_IDLE_TTL_MS`. */
-const SESSION_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 
 function names(sqlite: Sqlite, query: string): string[] {
   return sqlite.prepare(query).pluck().all() as string[];
@@ -75,8 +73,12 @@ function rebuildSessions(sqlite: Sqlite, baseline: MigrationMeta, hasExpiresAt: 
   sqlite.exec("ALTER TABLE sessions RENAME TO sessions_pre_1_3");
   sqlite.exec(createTable);
   const kept = "id, user_id, token_hash, created_at, last_used_at";
-  const expiresAt = hasExpiresAt ? "expires_at" : `last_used_at + ${SESSION_IDLE_MS}`;
-  sqlite.exec(`INSERT INTO sessions (${kept}, expires_at) SELECT ${kept}, ${expiresAt} FROM sessions_pre_1_3`);
+  const expiresAt = hasExpiresAt ? "expires_at" : `last_used_at + ${SESSION_IDLE_TTL_MS}`;
+  // The column default is a fixed date, which would not follow the age of each session.
+  sqlite.exec(`
+    INSERT INTO sessions (${kept}, expires_at, absolute_expires_at)
+    SELECT ${kept}, ${expiresAt}, created_at + ${SESSION_ABSOLUTE_TTL_MS} FROM sessions_pre_1_3
+  `);
   sqlite.exec("DROP TABLE sessions_pre_1_3");
   // The old table owned the index names until the drop.
   for (const statement of baseline.sql.filter((s) => s.includes(" ON `sessions` ("))) sqlite.exec(statement);

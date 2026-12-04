@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull, ne } from "drizzle-orm";
 import { inviteCodes, sessions, users, type LiftrDb } from "@liftr/db";
+import { SESSION_ABSOLUTE_TTL_MS, SESSION_IDLE_TTL_MS } from "@liftr/shared";
 
 export type UserRow = typeof users.$inferSelect;
 
@@ -54,17 +55,6 @@ export function listUsers(db: LiftrDb) {
 export async function deleteUser(db: LiftrDb, userId: string): Promise<void> {
   await db.delete(users).where(eq(users.id, userId));
 }
-
-/** Idle (sliding) session lifetime: see schema.ts's `sessions.expiresAt` doc comment. 30 days:
- *  long enough that a household member isn't repeatedly logged out, short enough to bound how
- *  long a leaked-but-idle token stays valid. */
-export const SESSION_IDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-/** Absolute session lifetime: see schema.ts's `sessions.absoluteExpiresAt` doc comment. Never
- *  renewed by `touchSession`, so this is the hard cap on how long a token stays valid even under
- *  continuous active use. 90 days: generous for a household app, but bounds a stolen-and-actively-
- *  used token instead of letting it ride the idle window forever. */
-export const SESSION_ABSOLUTE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 export async function createSession(
   db: LiftrDb,
