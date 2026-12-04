@@ -20,7 +20,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "generate": "drizzle-kit generate",
-    "migrate": "tsx src/migrate.ts",
+    "migrate": "tsx --conditions=development src/migrate.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
