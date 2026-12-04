@@ -19,7 +19,7 @@ These run from the repo root with `node`, not as `pnpm` scripts:
 | Command | What it does |
 |---|---|
 | `node scripts/dev-up.mjs --id <name>` / `dev-down.mjs` | Starts and removes an isolated, seeded backend and dashboard: see [local-development.md](../guides/local-development.md#isolated-dev-sessions--mock-data). |
-| `node scripts/android-dev-up.mjs --id <name>` / `android-dev-down.mjs` | The same session plus its own Android emulator with the debug app. Flags: `--bundled`, `--headless`, `--loggedout`, `--fresh`, `--verbose`, `--api <level>`, `--device <id>`. See [local-development.md](../guides/local-development.md#android-emulator-sessions). |
+| `node scripts/android-dev-up.mjs --id <name>` / `android-dev-down.mjs` | The same session plus its own Android emulator with the debug app. Flags: `--bundled`, `--headless`, `--loggedout`, `--grant-permissions`, `--fresh`, `--verbose`, `--api <level>`, `--device <id>`. See [local-development.md](../guides/local-development.md#android-emulator-sessions). |
 | `node scripts/android-dev.mjs --id <name> <command>` | Helpers for a running Android session: `screenshot [file.png]`, `logcat [-d]`, `offline`, `online`. |
 | `node scripts/build-apk.mjs [--release]` | Builds an installable APK (debug by default). |
 

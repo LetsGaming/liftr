@@ -11,6 +11,8 @@ import { computeSeedHash, readSeedCache } from "./seedCache.mjs";
 import { DEV_OWNER_USERNAME, DEV_OWNER_PASSWORD } from "./devOwner.mjs";
 import { readSessionFile, sessionPaths, writeSessionFile } from "./sessionFile.mjs";
 import { stopEmulator } from "./androidDevice.mjs";
+import { startedAsRecorded } from "./processIdentity.mjs";
+import { isAlive, processInfo } from "./processInfo.mjs";
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -103,9 +105,10 @@ export async function loginAsDevOwner(backendPort) {
 /**
  * Wipes this id's state, then starts its seeded backend and dashboard and writes its session file.
  * `onSpawn` receives each process id as soon as it exists, for callers that must clean up a
- * half-started session. `viteArgs` are extra arguments for the dashboard's Vite server.
+ * half-started session. `viteArgs` are extra arguments for the dashboard's Vite server. Once
+ * `signal` aborts, nothing more is started or written.
  */
-export async function startDevSession({ id, verbose, fresh, loggedout }, log, { onSpawn, viteArgs = [] } = {}) {
+export async function startDevSession({ id, verbose, fresh, loggedout }, log, { onSpawn, viteArgs = [], signal } = {}) {
   const { dataDir, logDir, sessionFile } = sessionPaths(repoRoot, id);
   // Deliberately NOT namespaced: shared across every session, same dir plain `pnpm dev` uses.
   const sharedImagesDir = path.join(repoRoot, "data", "images");
@@ -113,7 +116,9 @@ export async function startDevSession({ id, verbose, fresh, loggedout }, log, { 
   // Defensive: a previous run under this id may have crashed before dev-down.mjs ran. Start from
   // an actually-clean slate either way. Never touches sharedImagesDir.
   const previous = readSessionFile(sessionFile);
-  if (previous?.android) await stopEmulator(previous.android, log);
+  if (previous?.android && !(await stopEmulator(previous.android, { id, dataDir }, log))) {
+    throw new Error(`the emulator of the previous "${id}" session still runs: stop it first`);
+  }
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.rmSync(logDir, { recursive: true, force: true });
   fs.mkdirSync(dataDir, { recursive: true });
@@ -121,6 +126,7 @@ export async function startDevSession({ id, verbose, fresh, loggedout }, log, { 
 
   const backendPort = await getFreePort();
   const vitePort = await getFreePort();
+  signal?.throwIfAborted();
   const dbPath = path.join(dataDir, "liftr.db");
 
   const env = {
@@ -156,7 +162,8 @@ export async function startDevSession({ id, verbose, fresh, loggedout }, log, { 
     env,
     logFile: backendLog,
   });
-  onSpawn?.({ backendPid: backend.pid });
+  const backendSpawnedAt = new Date().toISOString();
+  onSpawn?.({ backendPid: backend.pid, backendSpawnedAt });
 
   const backendReady = await waitForHttp(`http://localhost:${backendPort}/api/health`, 20000);
   if (!backendReady) {
@@ -164,6 +171,7 @@ export async function startDevSession({ id, verbose, fresh, loggedout }, log, { 
     throw new DevSessionError("backend did not start");
   }
   log("backend ready");
+  signal?.throwIfAborted();
 
   if (cacheHit) {
     // The cached database already has everything except exercise/muscle images, which live in the
@@ -194,26 +202,34 @@ export async function startDevSession({ id, verbose, fresh, loggedout }, log, { 
     }
   }
 
+  signal?.throwIfAborted();
   log(`starting dashboard on :${vitePort}`);
   const viteLog = path.join(logDir, "vite.out.log");
-  const vite = spawnBackground("pnpm", ["exec", "vite", "--port", String(vitePort), "--strictPort", ...viteArgs], {
+  // --bypass-lock: Vite otherwise refuses a second dev server for this project, and with it a second
+  // session.
+  const viteCommand = ["exec", "vite", "--port", String(vitePort), "--strictPort", "--bypass-lock", ...viteArgs];
+  const vite = spawnBackground("pnpm", viteCommand, {
     cwd: path.join(repoRoot, "packages", "client"),
     env: { ...env, BACKEND_PORT: String(backendPort) },
     logFile: viteLog,
   });
-  onSpawn?.({ vitePid: vite.pid });
+  const viteSpawnedAt = new Date().toISOString();
+  onSpawn?.({ vitePid: vite.pid, viteSpawnedAt });
 
   const viteReady = await waitForHttp(`http://localhost:${vitePort}/`, 20000);
   if (!viteReady) {
     log(`dashboard did not respond within 20s: check ${viteLog}`);
   }
 
+  signal?.throwIfAborted();
   writeSessionFile(sessionFile, {
     id,
     backendPort,
     vitePort,
     backendPid: backend.pid,
+    backendSpawnedAt,
     vitePid: vite.pid,
+    viteSpawnedAt,
     dataDir,
     logDir,
     startedAt: new Date().toISOString(),
@@ -224,9 +240,20 @@ export async function startDevSession({ id, verbose, fresh, loggedout }, log, { 
   return { backendPort, vitePort, dataDir, logDir, sessionFile, devToken, dashboardUrl, viteReady };
 }
 
-/** Kills exactly this one PID (and, on Windows, its child processes): never a pattern/name-based kill, so it can't touch an unrelated process that happens to share a port or process name. */
-function killPid(pid, label, log) {
+/** Kills exactly this one PID (and, on Windows, its child processes): never a pattern/name-based
+ *  kill. `recorded` must match the process's start time, because the PID can belong to another
+ *  process by now. */
+function killPid(pid, label, log, recorded) {
   if (!pid) return;
+  if (!isAlive(pid)) {
+    log(`${label} (pid ${pid}) was already stopped`);
+    return;
+  }
+  const info = processInfo(pid);
+  if (!info || !startedAsRecorded(info.startedMs, recorded)) {
+    log(`pid ${pid} is not this session's ${label}: left it running`);
+    return;
+  }
   try {
     if (process.platform === "win32") {
       execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
@@ -244,13 +271,18 @@ export async function stopDevSession(id, log) {
   const { dataDir, logDir, sessionFile } = sessionPaths(repoRoot, id);
 
   const session = readSessionFile(sessionFile);
+  let emulatorStopped = true;
   if (session) {
-    if (session.android) await stopEmulator(session.android, log);
-    killPid(session.backendPid, "backend", log);
-    killPid(session.vitePid, "dashboard", log);
+    if (session.android) emulatorStopped = await stopEmulator(session.android, { id, dataDir }, log);
+    const { startedAt: sessionStartedAt } = session;
+    killPid(session.backendPid, "backend", log, { spawnedAt: session.backendSpawnedAt, sessionStartedAt });
+    killPid(session.vitePid, "dashboard", log, { spawnedAt: session.viteSpawnedAt, sessionStartedAt });
   } else {
     log("no dev-session.json found: nothing to stop (already clean, or dev-up.mjs was never run with this id).");
   }
+
+  // The data dir holds the AVD and the record needed to try again.
+  if (!emulatorStopped) throw new Error(`kept ${dataDir}: stop the emulator, then run this again`);
 
   // Windows releases a stopped process's file handles late.
   const removal = { recursive: true, force: true, maxRetries: 20, retryDelay: 500 };

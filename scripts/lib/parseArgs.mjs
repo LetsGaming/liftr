@@ -9,7 +9,11 @@
 export function parseArgs(argv) {
   const args = { id: "default", verbose: false, fresh: false, loggedout: false };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--id" && argv[i + 1] !== undefined) args.id = argv[++i];
+    if (argv[i] === "--id") {
+      // Falling back to "default" here would stop and delete another session.
+      if (argv[i + 1] === undefined || argv[i + 1].startsWith("-")) throw new Error("--id needs a name");
+      args.id = argv[++i];
+    } else if (argv[i].startsWith("--id=")) throw new Error(`write --id <name>, not ${argv[i]}`);
     else if (argv[i] === "--verbose") args.verbose = true;
     else if (argv[i] === "--fresh") args.fresh = true;
     else if (argv[i] === "--loggedout") args.loggedout = true;

@@ -11,9 +11,13 @@ import {
   androidSdkRoot,
   candidateConsolePorts,
   deviceOverlayState,
+  installArgs,
   parseDeviceSerials,
+  recordedEmulator,
   sdkTools,
 } from "./androidPlan.mjs";
+import { isSessionEmulatorCommand } from "./processIdentity.mjs";
+import { isAlive, processInfo } from "./processInfo.mjs";
 
 const execFileAsync = promisify(execFile);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -99,15 +103,6 @@ export function createAvd({ name, home, image, device }) {
   fs.writeFileSync(config, `${text.trimEnd()}\nhw.keyboard=yes\n`);
 }
 
-export function isAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Starts the emulator detached. Its output goes to `logFile`. */
 export function startEmulator({ name, home, consolePort, headless, logFile }) {
   const args = ["-avd", name, "-port", String(consolePort), "-no-snapshot", "-no-boot-anim", "-no-metrics"];
@@ -130,7 +125,7 @@ async function runningAvdPath(serial) {
 }
 
 /** True when `serial` is the emulator that runs an AVD from this session's own AVD home. */
-async function isSessionEmulator(serial, home) {
+export async function isSessionEmulator(serial, home) {
   const running = await runningAvdPath(serial);
   if (!running) return false;
   const relative = path.relative(path.resolve(home), path.resolve(running));
@@ -213,8 +208,8 @@ async function setRadios(serial, state) {
   await adb(serial, ["shell", "svc", "data", state]);
 }
 
-export async function installAndStart(serial, apk, appId) {
-  await adb(serial, ["install", "-r", "-g", apk], { timeout: INSTALL_TIMEOUT_MS });
+export async function installAndStart(serial, apk, appId, { grantPermissions }) {
+  await adb(serial, installArgs(apk, grantPermissions), { timeout: INSTALL_TIMEOUT_MS });
   await adb(serial, ["shell", "am", "start", "-W", "-n", `${appId}/.MainActivity`]);
 }
 
@@ -230,28 +225,35 @@ export async function appPid(serial, appId) {
   }
 }
 
-/** The recorded PID can belong to an unrelated process once the emulator has exited. */
-function isEmulatorProcess(pid) {
+function killTree(pid) {
   try {
-    const name =
-      process.platform === "win32"
-        ? execFileSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { encoding: "utf8" })
-        : execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
-    return /emulator|qemu-system/i.test(name);
+    if (process.platform === "win32") {
+      execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+    } else {
+      process.kill(pid, "SIGKILL");
+    }
   } catch {
-    return false;
+    // It exited in the meantime. The caller checks again.
   }
 }
 
-/** Stops the recorded emulator: through its console first, then by its recorded PID. */
-export async function stopEmulator({ serial, avdHome: home, emulatorPid: pid }, log) {
-  if (!serial || !home) return;
-  if (pid && !isAlive(pid)) {
-    log(`emulator ${serial} (pid ${pid}) was already stopped`);
-    return;
+/**
+ * Stops the session's emulator: through its console first, then by its recorded PID, each only
+ * after it proved to be this session's. Resolves false when that emulator still runs.
+ */
+export async function stopEmulator(recorded, { id, dataDir }, log) {
+  const emulator = recordedEmulator(recorded, { id, dataDir });
+  if (!emulator) {
+    if (recorded) log("the recorded emulator entry is not usable: no emulator was touched");
+    return true;
   }
+  const { serial, pid, avdHome: home } = emulator;
+  const label = `emulator ${serial} (pid ${pid ?? "unknown"})`;
+  const ownsPid = () => !!pid && isAlive(pid) && isSessionEmulatorCommand(processInfo(pid)?.commandLine, emulator);
+  const answers = () => isSessionEmulator(serial, home);
+
   let asked = false;
-  if (await isSessionEmulator(serial, home)) {
+  if (await answers()) {
     try {
       await adb(serial, ["emu", "kill"], { timeout: 20_000 });
       asked = true;
@@ -259,17 +261,22 @@ export async function stopEmulator({ serial, avdHome: home, emulatorPid: pid }, 
       // The PID fallback below covers a console that no longer answers.
     }
   }
-  if (!pid) return;
 
   const deadline = Date.now() + (asked ? STOP_TIMEOUT_MS : UNANSWERED_STOP_TIMEOUT_MS);
-  while (isAlive(pid) && Date.now() < deadline) await sleep(1000);
-  if (isAlive(pid) && isEmulatorProcess(pid)) {
-    if (process.platform === "win32") {
-      execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
-    } else {
-      process.kill(pid, "SIGKILL");
-    }
-    log(`killed emulator (pid ${pid})`);
+  while (Date.now() < deadline && (ownsPid() || (asked && (await answers())))) await sleep(1000);
+
+  let killed = false;
+  if (ownsPid()) {
+    killTree(pid);
+    killed = true;
+    await sleep(2000);
   }
-  log(`stopped emulator ${serial} (pid ${pid})`);
+
+  if (ownsPid() || (await answers())) {
+    log(`${label} is still running`);
+    return false;
+  }
+  if (pid && isAlive(pid)) log(`pid ${pid} is not this session's emulator: left it running`);
+  log(asked || killed ? `stopped ${label}` : `${label} was already stopped`);
+  return true;
 }

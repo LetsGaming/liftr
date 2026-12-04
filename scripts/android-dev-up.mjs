@@ -12,7 +12,7 @@
  * work, and the bundled app's https page may call it), and Vite needs no listener on the network.
  *
  * Usage: node scripts/android-dev-up.mjs [--id <name>] [--bundled] [--headless] [--loggedout]
- *        [--fresh] [--verbose] [--api <level>] [--device <id>]
+ *        [--grant-permissions] [--fresh] [--verbose] [--api <level>] [--device <id>]
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -45,6 +45,7 @@ import {
 } from "./lib/androidDevice.mjs";
 import { buildApk } from "./lib/apkBuild.mjs";
 import { DEV_OWNER_PASSWORD, DEV_OWNER_USERNAME } from "./lib/devOwner.mjs";
+import { onInterrupt } from "./lib/interrupt.mjs";
 import { DevSessionError, loginAsDevOwner, repoRoot, startDevSession, stopDevSession } from "./lib/devSession.mjs";
 import { readSessionFile, sessionPaths, updateSessionFile } from "./lib/sessionFile.mjs";
 import { connectApp } from "./lib/webview.mjs";
@@ -52,6 +53,13 @@ import { connectApp } from "./lib/webview.mjs";
 const PORT_ATTEMPTS = 3;
 const SCREEN_OFF_TIMEOUT_MS = 30 * 60_000;
 const LOG_TAIL_LINES = 30;
+const SIGNAL_CHECK_MS = 50;
+
+/** Lets a pending interrupt arrive, then stops here if one did. */
+async function checkpoint(signal) {
+  await new Promise((resolve) => setTimeout(resolve, SIGNAL_CHECK_MS));
+  signal.throwIfAborted();
+}
 
 /** The API level the app targets (packages/client/android/variables.gradle). */
 function targetApi() {
@@ -80,7 +88,7 @@ function checkPrerequisites({ api }) {
 
 /** Another session can take a port between the check and the start, so the emulator must prove
  *  that it holds the port. */
-async function bootEmulator({ id, dataDir, logDir, sessionFile, headless, mode }, log) {
+async function bootEmulator({ id, dataDir, logDir, sessionFile, headless, mode, signal }, log) {
   const name = avdName(id);
   const home = avdHome(dataDir);
   const logFile = path.join(logDir, "emulator.out.log");
@@ -88,13 +96,16 @@ async function bootEmulator({ id, dataDir, logDir, sessionFile, headless, mode }
 
   for (const consolePort of ports.slice(0, PORT_ATTEMPTS)) {
     const serial = serialForPort(consolePort);
+    // No await between this check and the spawn: an emulator started after the cleanup would stay.
+    await checkpoint(signal);
     log(`starting emulator ${serial}...`);
     const emulatorPid = startEmulator({ name, home, consolePort, headless, logFile });
     const android = { appId: APP_ID, avdName: name, avdHome: home, consolePort, serial, emulatorPid, mode };
     updateSessionFile(sessionFile, { android });
     if (await claimedPort({ serial, home, pid: emulatorPid })) return android;
     log(`emulator did not take port ${consolePort}, trying the next one (see ${logFile})`);
-    await stopEmulator(android, log);
+    // Another attempt would replace the record of an emulator that still runs.
+    if (!(await stopEmulator(android, { id, dataDir }, log))) throw new Error(`could not stop ${serial}, check ${logFile}`);
   }
   throw new Error(`no emulator started, check ${logFile}`);
 }
@@ -132,16 +143,16 @@ function log(id, msg) {
   console.log(`[android-dev-up:${id}] ${msg}`);
 }
 
-async function up(args, image) {
-  const { id, bundled, headless, loggedout, device } = args;
+async function up(args, image, signal) {
+  const { id, bundled, headless, loggedout, device, grantPermissions } = args;
   const say = (msg) => log(id, msg);
   const { dataDir, logDir, sessionFile } = sessionPaths(repoRoot, id);
 
   const session = await startDevSession(args, say, {
+    signal,
     onSpawn: (pid) => updateSessionFile(sessionFile, pid),
-    // --host: adb reverse connects to the IPv4 loopback, and Vite's default "localhost" can be ::1
-    // only. --bypass-lock: Vite otherwise refuses a second dev server for the same project.
-    viteArgs: ["--host", "127.0.0.1", "--bypass-lock"],
+    // adb reverse connects to the IPv4 loopback, and Vite's default "localhost" can be ::1 only.
+    viteArgs: ["--host", "127.0.0.1"],
   });
   const { backendPort, vitePort } = session;
   if (!bundled && !session.viteReady) throw new Error("the dev server is not ready, so live reload cannot work");
@@ -156,11 +167,12 @@ async function up(args, image) {
     log: say,
   });
 
+  await checkpoint(signal);
   startAdbServer();
   say(`creating AVD ${avdName(id)} (${image}, ${device})`);
   createAvd({ name: avdName(id), home: avdHome(dataDir), image, device });
   const mode = bundled ? "bundled" : "live";
-  const android = await bootEmulator({ id, dataDir, logDir, sessionFile, headless, mode }, say);
+  const android = await bootEmulator({ id, dataDir, logDir, sessionFile, headless, mode, signal }, say);
 
   say("waiting for Android to boot...");
   await waitForBoot({ serial: android.serial, pid: android.emulatorPid });
@@ -171,9 +183,10 @@ async function up(args, image) {
   }
   if (!image.includes("playstore")) await rootAdbd(android.serial);
 
+  signal.throwIfAborted();
   say("installing and starting the app...");
   await reversePorts(android.serial, reversedPorts({ backendPort, vitePort, bundled }));
-  await installAndStart(android.serial, apk, APP_ID);
+  await installAndStart(android.serial, apk, APP_ID, { grantPermissions });
 
   let token = null;
   if (!loggedout) {
@@ -181,6 +194,7 @@ async function up(args, image) {
     if (!login.token) throw new Error(`auto-login for the app failed (${login.status})`);
     token = login.token;
   }
+  signal.throwIfAborted();
   say("connecting the app to this session's server...");
   await connectApp(android.serial, {
     // Capacitor serves bundled assets from https://localhost.
@@ -208,15 +222,26 @@ async function main() {
   // A previous run under this id: stop its processes before the new session replaces its files.
   if (readSessionFile(sessionFile) || fs.existsSync(dataDir)) await stopDevSession(id, say);
 
+  const abort = new AbortController();
   let cleaning = null;
-  const cleanUp = () => (cleaning ??= stopDevSession(id, say));
-  for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.once(signal, () => void cleanUp().finally(() => process.exit(130)));
-  }
+  const cleanUp = () =>
+    (cleaning ??= stopDevSession(id, say).catch((err) => console.error(err.message)));
+  onInterrupt(
+    (name) => {
+      abort.abort();
+      say(`${name}: cleaning up what was started...`);
+      void cleanUp().finally(() => process.exit(130));
+    },
+    { onRepeat: () => say("still cleaning up, please wait...") },
+  );
 
   try {
-    await up(args, image);
+    await up(args, image, abort.signal);
   } catch (err) {
+    if (abort.signal.aborted) {
+      await cleanUp();
+      process.exit(130);
+    }
     if (!(err instanceof DevSessionError)) console.error(err);
     for (const name of ["emulator", "backend", "vite"]) printLogTail(path.join(logDir, `${name}.out.log`));
     say("failed, cleaning up what was started...");

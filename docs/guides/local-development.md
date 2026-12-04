@@ -159,6 +159,7 @@ Hardware acceleration must work (`emulator -accel-check`). Android Studio is not
 | `--bundled` | A self-contained debug APK instead of live reload, for release-like testing |
 | `--headless` | No emulator window and no audio |
 | `--loggedout` | The app starts on the login screen |
+| `--grant-permissions` | Installs with every runtime permission granted. By default the app asks, as on a real device |
 | `--fresh`, `--verbose` | As for `dev-up.mjs` |
 | `--api <level>` | System image API level (default: the app's target level, else the newest installed) |
 | `--device <id>` | Device profile from `avdmanager list device -c` (default `pixel_6`) |
@@ -181,6 +182,11 @@ node scripts/android-dev.mjs --id my-session online
 Switching the radios off alone does not cut `adb reverse`, so use `offline` to test offline behavior.
 On a Play Store system image, which has no root, connections that are already open last until they
 idle out.
+
+A process is stopped only when it proves to be this session's: the emulator by its AVD directory and
+command line, the backend and dashboard by their start time. `dev-down.mjs` applies the same rule.
+Otherwise the script says so and leaves the process running. The helper commands refuse to act on a
+serial that another emulator holds.
 
 `android-dev-down.mjs` stops the emulator through its console (or its recorded process id), stops the
 backend and dashboard, and deletes the session's data, logs and AVD. The adb server and the

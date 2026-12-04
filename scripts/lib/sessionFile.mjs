@@ -11,10 +11,17 @@ export function sessionPaths(repoRoot, id) {
   };
 }
 
-/** Returns null when there is no session file. */
+/** Returns null when there is no session file, or, with a warning, when it cannot be read. */
 export function readSessionFile(file) {
   if (!fs.existsSync(file)) return null;
-  return JSON.parse(fs.readFileSync(file, "utf8"));
+  try {
+    const session = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (session && typeof session === "object" && !Array.isArray(session)) return session;
+  } catch {
+    // Reported below.
+  }
+  console.warn(`ignoring the damaged session file ${file}: processes of that session may still run`);
+  return null;
 }
 
 export function writeSessionFile(file, session) {

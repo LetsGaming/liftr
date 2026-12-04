@@ -87,6 +87,7 @@ notifications, network changes), use the Android counterparts, with the same `--
 
 ```bash
 node scripts/android-dev-up.mjs --id <your-session-id>     # add --headless when nobody watches
+                                                           # --grant-permissions skips the dialogs
 node scripts/android-dev-down.mjs --id <the-same-session-id>
 ```
 

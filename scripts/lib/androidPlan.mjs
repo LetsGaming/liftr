@@ -31,6 +31,7 @@ export function parseAndroidArgs(argv) {
     ...parseArgs(argv),
     bundled: argv.includes("--bundled"),
     headless: argv.includes("--headless"),
+    grantPermissions: argv.includes("--grant-permissions"),
     api: api === undefined ? null : Number(api),
     device,
   };
@@ -57,6 +58,22 @@ export function candidateConsolePorts(takenSerials) {
     if (!taken.has(serialForPort(port))) ports.push(port);
   }
   return ports;
+}
+
+/** Without `-g`, the app asks for each permission as it does on a real install. */
+export function installArgs(apk, grantPermissions) {
+  return ["install", "-r", ...(grantPermissions ? ["-g"] : []), apk];
+}
+
+/**
+ * The emulator a session file names, or null when the entry is not usable. The AVD name and home
+ * come from the id, so that a wrong file cannot point the scripts at another AVD.
+ */
+export function recordedEmulator(recorded, { id, dataDir }) {
+  const { serial, consolePort, emulatorPid } = recorded ?? {};
+  if (!Number.isInteger(consolePort) || serial !== serialForPort(consolePort)) return null;
+  const pid = Number.isInteger(emulatorPid) && emulatorPid > 0 ? emulatorPid : null;
+  return { serial, consolePort, pid, avdName: avdName(id), avdHome: avdHome(dataDir) };
 }
 
 /** Parses `adb devices` output into serials. */
@@ -119,26 +136,29 @@ export function reversedPorts({ backendPort, vitePort, bundled }) {
 }
 
 /**
- * The state of the device's screen shape overlay in `cmd overlay list` output: "none" when the
- * image has none for this device, else "pending" or "applied".
+ * The state of the device's screen shape overlays (Android's own and System UI's) in
+ * `cmd overlay list` output: "none" when the image has none for this device, else "pending" until
+ * all are on, then "applied".
  */
 export function deviceOverlayState(listing, device) {
-  const line = listing
+  const names = [`com.android.internal.emulation.${device}`, `com.android.systemui.emulation.${device}`];
+  const lines = listing
     .split(/\r?\n/)
     .map((entry) => entry.trim())
-    .find((entry) => entry.endsWith(` com.android.internal.emulation.${device}`));
-  if (!line) return "none";
-  return line.startsWith("[x]") ? "applied" : "pending";
+    .filter((entry) => names.some((name) => entry.endsWith(` ${name}`)));
+  if (lines.length === 0) return "none";
+  return lines.every((line) => line.startsWith("[x]")) ? "applied" : "pending";
 }
 
 export const HELPER_COMMANDS = ["screenshot", "logcat", "offline", "online"];
 
 /** `--id <name> <command> [argument]`, in any order. */
 export function parseHelperArgs(argv) {
+  const { id } = parseArgs(argv);
   const positional = argv.filter((part, i) => part !== "--id" && argv[i - 1] !== "--id" && part !== "-d");
   const [command, argument] = positional;
   if (!HELPER_COMMANDS.includes(command)) {
     throw new Error(`expected one of ${HELPER_COMMANDS.join(", ")}, got: ${command ?? "nothing"}`);
   }
-  return { id: parseArgs(argv).id, command, argument: argument ?? null, dump: argv.includes("-d") };
+  return { id, command, argument: argument ?? null, dump: argv.includes("-d") };
 }

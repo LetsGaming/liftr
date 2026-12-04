@@ -11,8 +11,8 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { APP_ID, parseHelperArgs } from "./lib/androidPlan.mjs";
-import { adb, appPid, goOffline, goOnline, tools } from "./lib/androidDevice.mjs";
+import { APP_ID, parseHelperArgs, recordedEmulator } from "./lib/androidPlan.mjs";
+import { adb, appPid, goOffline, goOnline, isSessionEmulator, tools } from "./lib/androidDevice.mjs";
 import { repoRoot } from "./lib/devSession.mjs";
 import { readSessionFile, sessionPaths } from "./lib/sessionFile.mjs";
 
@@ -20,8 +20,13 @@ async function main() {
   const { id, command, argument, dump } = parseHelperArgs(process.argv.slice(2));
   const { dataDir, sessionFile } = sessionPaths(repoRoot, id);
   const session = readSessionFile(sessionFile);
-  if (!session?.android) throw new Error(`no Android dev session with id ${id}`);
-  const { serial } = session.android;
+  const emulator = recordedEmulator(session?.android, { id, dataDir });
+  if (!emulator) throw new Error(`no Android dev session with id ${id}`);
+  const { serial } = emulator;
+  // Another emulator can hold the port once this session's one has stopped.
+  if (!(await isSessionEmulator(serial, emulator.avdHome))) {
+    throw new Error(`${serial} is not this session's emulator, or it does not answer: nothing was done`);
+  }
 
   if (command === "screenshot") {
     const file = path.resolve(argument ?? path.join(dataDir, `screenshot-${Date.now()}.png`));

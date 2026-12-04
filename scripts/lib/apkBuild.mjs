@@ -98,7 +98,7 @@ export async function buildApk({
     originals = [];
     releaseLock();
   };
-  // Also covers an interrupted build that ends through process.exit().
+  // Covers an interrupted build: the caller handles the signals and ends through process.exit().
   process.once("exit", restore);
   try {
     if (!liveReloadUrl || !fs.existsSync(path.join(clientDir, "dist", "index.html"))) await buildWeb(log);

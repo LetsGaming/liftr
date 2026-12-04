@@ -13,6 +13,7 @@
  * android-release-signing.md §3 already documents — this script doesn't set up signing itself.
  */
 import { buildApk } from "./lib/apkBuild.mjs";
+import { onInterrupt } from "./lib/interrupt.mjs";
 
 const log = (msg) => console.log(`[build-apk] ${msg}`);
 
@@ -26,6 +27,8 @@ function parseArgs(argv) {
 
 async function main() {
   const { release } = parseArgs(process.argv.slice(2));
+  // An exit through process.exit() releases the build lock.
+  onInterrupt(() => process.exit(130));
   const apk = await buildApk({ release, log });
 
   console.log("");

@@ -11,6 +11,8 @@ import {
   candidateConsolePorts,
   deviceOverlayState,
   hostAbi,
+  installArgs,
+  recordedEmulator,
   parseAndroidArgs,
   parseDeviceSerials,
   parseHelperArgs,
@@ -30,6 +32,7 @@ describe("parseAndroidArgs", () => {
       bundled: false,
       headless: false,
       loggedout: false,
+      grantPermissions: false,
       api: null,
       device: "pixel_6",
     });
@@ -45,6 +48,35 @@ describe("parseAndroidArgs", () => {
     expect(() => parseAndroidArgs(["--api", "latest"])).toThrow(/--api/);
     expect(() => parseAndroidArgs(["--api"])).toThrow(/needs a value/);
     expect(() => parseAndroidArgs(["--device", 'a" & b'])).toThrow(/--device/);
+  });
+});
+
+describe("installArgs", () => {
+  it("grants no permission unless asked to", () => {
+    expect(parseAndroidArgs(["--grant-permissions"]).grantPermissions).toBe(true);
+    expect(installArgs("a.apk", false)).toEqual(["install", "-r", "a.apk"]);
+    expect(installArgs("a.apk", true)).toEqual(["install", "-r", "-g", "a.apk"]);
+  });
+});
+
+describe("recordedEmulator", () => {
+  const dataDir = path.join("repo", "data", "agent-a");
+  const recorded = { serial: "emulator-5556", consolePort: 5556, emulatorPid: 7, avdName: "other", avdHome: "/home/me/.android/avd" };
+
+  it("takes the AVD name and home from the id, never from the session file", () => {
+    expect(recordedEmulator(recorded, { id: "a", dataDir })).toEqual({
+      serial: "emulator-5556",
+      consolePort: 5556,
+      pid: 7,
+      avdName: "liftr-a",
+      avdHome: path.join(dataDir, "avd"),
+    });
+  });
+
+  it("rejects a serial that is not the emulator of the recorded port", () => {
+    expect(recordedEmulator({ ...recorded, serial: "R58M123" }, { id: "a", dataDir })).toBeNull();
+    expect(recordedEmulator({ ...recorded, serial: "emulator-5554" }, { id: "a", dataDir })).toBeNull();
+    expect(recordedEmulator(undefined, { id: "a", dataDir })).toBeNull();
   });
 });
 
@@ -133,6 +165,12 @@ describe("deviceOverlayState", () => {
     expect(deviceOverlayState(listing, "pixel_6")).toBe("applied");
     expect(deviceOverlayState(listing, "pixel_6_pro")).toBe("pending");
     expect(deviceOverlayState(listing, "medium_phone")).toBe("none");
+  });
+
+  it("waits for the System UI half of the shape too", () => {
+    const half = "[x] com.android.internal.emulation.pixel_6\n[ ] com.android.systemui.emulation.pixel_6\n";
+    expect(deviceOverlayState(half, "pixel_6")).toBe("pending");
+    expect(deviceOverlayState(half.replace("[ ]", "[x]"), "pixel_6")).toBe("applied");
   });
 });
 
