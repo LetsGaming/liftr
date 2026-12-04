@@ -23,7 +23,8 @@
  * packages/ (all currently pinned at 0.0.0, all private — this repo doesn't publish
  * to npm, so this is purely a single "project version" marker kept in sync with
  * CHANGELOG.md and the release tag), plus CHANGELOG.md (renames the [Unreleased]
- * section to the new version with today's date and opens a fresh [Unreleased]).
+ * section to the new version with today's date and opens a fresh [Unreleased]), plus the two
+ * fixtures in tests/db/fixtures that record which migrations each release shipped.
  *
  * pnpm-lock.yaml is deliberately left untouched: unlike npm's package-lock.json, it
  * only ever links local workspace packages as `link:packages/<name>` — it never
@@ -40,6 +41,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import readline from "node:readline";
+import { recordReleasedMigrations } from "./lib/releasedMigrations.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -237,6 +239,9 @@ if (fs.existsSync(clPath)) {
     console.warn("! CHANGELOG.md has no [Unreleased] section — skipping it.");
   }
 }
+
+// Released migrations: throws, before anything is written, when a released one changed.
+edits.push(...recordReleasedMigrations(root, version));
 
 // ── Report ────────────────────────────────────────────────────────────────
 console.log(`\nBump ${current} → ${version}${dryRun ? "  (dry run)" : ""}\n`);
