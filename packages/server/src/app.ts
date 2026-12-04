@@ -243,8 +243,8 @@ export async function buildApp() {
   registerAuthGate(app, db);
 
   // Self-heals `run_standards`: an install that predates walk/hike becoming rankable activities
-  // never got those rows (the ingest bootstrap only runs once, against a completely empty
-  // `exercises` table), leaving every walk/hike rank recompute silently returning null forever.
+  // never got those rows (the ingest bootstrap only fills an empty `run_standards` table),
+  // leaving every walk/hike rank recompute silently returning null forever.
   // Cheap no-op on the overwhelmingly common already-in-sync boot; a failure here must never take
   // the app down, since run_standards/run_ranks are derived caches, never the source of truth.
   try {

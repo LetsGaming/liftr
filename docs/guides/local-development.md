@@ -131,19 +131,23 @@ working instance. It:
 
 1. Opens the SQLite db (creating the file if needed) and runs migrations
    (`runMigrations`, from `@liftr/db`).
-2. Checks whether the `exercises` table already has rows.
-   - **If yes**, it logs `bootstrap: catalog already ingested, skipping.` and exits immediately:
-     this is why `pnpm dev` can run it on every boot without slowing anything down.
-   - **If no** (first run, or after wiping `data/`), it runs the full ingest chain: parses
-     `tools/catalog/curated.yaml`, loads the exercise catalog + strength standards into the db,
-     generates the German exercise-name i18n file, (re)writes the running-standards table
-     (`ingestRunStandards`: without this, every running rank/PR recompute silently returns
-     nothing, since it has no thresholds to resolve against), and pulls in exercise photos and
-     muscle-map assets.
+2. Checks each seed step on its own (`pendingSeedSteps` in
+   [`packages/ingest/src/seedState.ts`](../../packages/ingest/src/seedState.ts)) and runs only the
+   missing ones:
+   - **Exercise catalog** (`tools/catalog/curated.yaml`): when the `exercises` table is empty.
+   - **Strength standards**: when a catalog exercise that has thresholds has none in the db.
+   - **Running standards** (`ingestRunStandards`): when the table is empty. Without them every
+     running rank/PR recompute silently returns nothing. The server resyncs outdated rows at boot.
+   - **Exercise photos** and **muscle-map assets**: until the marker file `.seeded-images` or
+     `.seeded-muscles` exists in the images directory. A failed download is logged, does not fail
+     bootstrap, and is retried at the next start.
+
+   With nothing missing, it logs `bootstrap: nothing to seed, skipping.` and exits. A failure of
+   the catalog or either standards step fails bootstrap.
 
 The very first `pnpm dev` you run will take noticeably longer (it's doing a real ingest, including
-some network fetches for images). Every run after that is fast, because the guard above
-short-circuits it.
+some network fetches for images). Every run after that is fast, because no step is pending.
+Bootstrap does not regenerate the exercise-name i18n files: `pnpm ingest --catalog` does that.
 
 You generally never need to run `pnpm bootstrap` by hand: `pnpm dev` already does it. You would
 run the underlying ingest steps manually if you're actively editing the exercise catalog itself;

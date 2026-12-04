@@ -26,7 +26,7 @@ import type { CatalogEntry } from "./catalogSchema.js";
 const SEXES = ["male", "female"] as const;
 type Sex = (typeof SEXES)[number];
 
-function resolveThresholds(entry: CatalogEntry, sex: Sex): StandardThreshold[] | null {
+export function resolveThresholds(entry: CatalogEntry, sex: Sex): StandardThreshold[] | null {
   const anchors = sex === "male" ? ANCHOR_STANDARDS : FEMALE_ANCHOR_STANDARDS;
 
   if (entry.isBodyweight && REP_STANDARDS[entry.slug]) {

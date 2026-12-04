@@ -1,0 +1,183 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { exercises, runStandards, standards } from "@liftr/db";
+import { ingestCatalog, loadCatalog } from "~ingest/ingestCatalog.js";
+import { pendingSeedSteps, runBootstrap } from "~ingest/seedState.js";
+import { createTestDb } from "./helpers/testDb.js";
+
+const writtenPaths = vi.hoisted(() => [] as string[]);
+
+// Records every path the pipeline creates or writes. A path outside the OS temp dir is recorded
+// but not passed through, so a regression cannot modify tracked files in the repo.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const record = (target: unknown) => {
+    const full = path.resolve(String(target));
+    writtenPaths.push(full);
+    return !path.relative(os.tmpdir(), full).startsWith("..");
+  };
+  const writeFile = (async (...args: Parameters<typeof actual.writeFile>) => {
+    if (record(args[0])) await actual.writeFile(...args);
+  }) as typeof actual.writeFile;
+  const mkdir = (async (...args: Parameters<typeof actual.mkdir>) => {
+    if (record(args[0])) return actual.mkdir(...args);
+    return undefined;
+  }) as typeof actual.mkdir;
+  return { ...actual, default: { ...actual, writeFile, mkdir }, writeFile, mkdir };
+});
+
+const CATALOG_YAML = `
+exercises:
+  - slug: back-squat
+    nameDe: Kniebeuge
+    nameEn: Back Squat
+    movementPattern: squat
+    freeExerciseDbId: Back_Squat
+`;
+
+let root: string;
+let dataDir: string;
+let imagesDir: string;
+let catalogPath: string;
+
+/** Image and muscle-asset hosts answer, everything else (equipment sources) is offline. */
+function stubFetch({ imagesFail = false, musclesFail = false } = {}) {
+  const fetchMock = vi.fn(async (url: string) => {
+    const isImage = url.includes("/Back_Squat/");
+    const isMuscle = url.includes("/images/muscles/");
+    if ((isImage && !imagesFail) || (isMuscle && !musclesFail)) {
+      return { ok: true, arrayBuffer: async () => Buffer.from("x"), text: async () => "<svg/>" };
+    }
+    throw new Error(`offline: ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+const network = { ingestCatalog: (db: ReturnType<typeof createTestDb>, path: string) => ingestCatalog(db, path, []) };
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "liftr-ingest-bootstrap-"));
+  dataDir = join(root, "data");
+  imagesDir = join(dataDir, "images");
+  catalogPath = join(root, "curated.yaml");
+  writeFileSync(catalogPath, CATALOG_YAML, "utf-8");
+  writtenPaths.length = 0;
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("pendingSeedSteps", () => {
+  it("reports standards, images and muscles as pending when only the catalog exists", async () => {
+    const db = createTestDb();
+    await db.insert(exercises).values({ slug: "back-squat", movementPattern: "squat" });
+
+    const pending = await pendingSeedSteps(db, await loadCatalog(catalogPath), imagesDir);
+
+    expect(pending).toEqual(["standards", "runStandards", "images", "muscles"]);
+  });
+
+  it("reports every step as pending on an empty database", async () => {
+    const pending = await pendingSeedSteps(createTestDb(), await loadCatalog(catalogPath), imagesDir);
+
+    expect(pending).toEqual(["catalog", "standards", "runStandards", "images", "muscles"]);
+  });
+
+  it("treats each marker file as completion of its own step only", async () => {
+    mkdirSync(imagesDir, { recursive: true });
+    writeFileSync(join(imagesDir, ".seeded-muscles"), "");
+
+    const pending = await pendingSeedSteps(createTestDb(), await loadCatalog(catalogPath), imagesDir);
+
+    expect(pending).toContain("images");
+    expect(pending).not.toContain("muscles");
+  });
+});
+
+describe("runBootstrap", () => {
+  it("seeds every step on a new install and writes both markers", async () => {
+    const db = createTestDb();
+    stubFetch();
+
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    expect(await db.select().from(exercises)).toHaveLength(1);
+    expect((await db.select().from(standards)).length).toBeGreaterThan(0);
+    expect((await db.select().from(runStandards)).length).toBeGreaterThan(0);
+    expect(existsSync(join(imagesDir, ".seeded-images"))).toBe(true);
+    expect(existsSync(join(imagesDir, ".seeded-muscles"))).toBe(true);
+  });
+
+  it("a failed image download does not fail bootstrap", async () => {
+    const db = createTestDb();
+    stubFetch({ imagesFail: true });
+
+    await expect(runBootstrap({ db, catalogPath, imagesDir, network })).resolves.toBeUndefined();
+
+    expect(existsSync(join(imagesDir, ".seeded-images"))).toBe(false);
+    expect(existsSync(join(imagesDir, ".seeded-muscles"))).toBe(true);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("images"), expect.any(Error));
+
+    stubFetch();
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    expect(existsSync(join(imagesDir, ".seeded-images"))).toBe(true);
+  });
+
+  it("a failed muscle asset download does not fail bootstrap and writes no marker", async () => {
+    stubFetch({ musclesFail: true });
+
+    await expect(runBootstrap({ db: createTestDb(), catalogPath, imagesDir, network })).resolves.toBeUndefined();
+
+    expect(existsSync(join(imagesDir, ".seeded-muscles"))).toBe(false);
+    expect(existsSync(join(imagesDir, ".seeded-images"))).toBe(true);
+  });
+
+  it("a failed catalog step fails bootstrap", async () => {
+    stubFetch();
+    const failing = async () => {
+      throw new Error("catalog broke");
+    };
+
+    await expect(
+      runBootstrap({ db: createTestDb(), catalogPath, imagesDir, network: { ingestCatalog: failing } }),
+    ).rejects.toThrow("catalog broke");
+  });
+
+  it("bootstrap never writes outside the data directory", async () => {
+    stubFetch();
+
+    await runBootstrap({ db: createTestDb(), catalogPath, imagesDir, network });
+
+    expect(writtenPaths.length).toBeGreaterThan(0);
+    const outside = writtenPaths.filter((p) => relative(resolve(dataDir), p).startsWith(".."));
+    expect(outside.map((p) => dirname(p))).toEqual([]);
+  });
+
+  it("a second run does nothing", async () => {
+    const db = createTestDb();
+    stubFetch();
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    const fetchMock = stubFetch();
+    writtenPaths.length = 0;
+    const catalogSpy = vi.fn(network.ingestCatalog);
+    await runBootstrap({ db, catalogPath, imagesDir, network: { ingestCatalog: catalogSpy } });
+
+    expect(await pendingSeedSteps(db, await loadCatalog(catalogPath), imagesDir)).toEqual([]);
+    expect(catalogSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(writtenPaths).toEqual([]);
+  });
+});
