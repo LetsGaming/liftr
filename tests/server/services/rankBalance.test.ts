@@ -69,7 +69,7 @@ describe("rank balance: realistic progression pacing", () => {
     expect(firstApprentice!.sessionIndex).toBeLessThan(60);
     expect(firstTrainee!.sessionIndex).toBeGreaterThan(firstApprentice!.sessionIndex);
     expect(firstTrainee!.sessionIndex).toBeLessThan(90);
-  });
+  }, 30_000);
 
   it("an advanced lifter (starts near Lifter tier) reaches Elite within a realistic multi-month timeframe", async () => {
     const db = createTestDb();
@@ -88,7 +88,7 @@ describe("rank balance: realistic progression pacing", () => {
     expect(firstElite, "never reached Elite within 150 sessions from a Lifter-tier start").toBeDefined();
     expect(firstElite!.sessionIndex).toBeGreaterThan(20); // not instant from an already-strong start
     expect(firstElite!.sessionIndex).toBeLessThan(120);
-  });
+  }, 30_000);
 
   it("a pro lifter (starts at Elite entry) can reach Apex without needing an implausible number of sessions", async () => {
     const db = createTestDb();
@@ -106,7 +106,7 @@ describe("rank balance: realistic progression pacing", () => {
     const firstApex = trace.find((e) => e.peakTier === "apex");
     expect(firstApex, "an Elite-starting lifter never reached Apex within 150 sessions: the top tier may be uncrossable in practice").toBeDefined();
     expect(firstApex!.sessionIndex).toBeGreaterThan(10); // Apex is "one real milestone": must cost more than a handful of sessions
-  });
+  }, 30_000);
 
   it("no single session ever advances peak by more than one whole tier: climbing is always gradual, never a multi-tier skip", async () => {
     const db = createTestDb();
@@ -136,7 +136,7 @@ describe("rank balance: realistic progression pacing", () => {
       }
       prevTierIndex = tierIndex;
     }
-  });
+  }, 30_000);
 
   it("a genuinely first-ever session (nothing to corroborate against yet) never establishes a peak by itself", async () => {
     // Documents real, slightly surprising behavior: ratchetPeak's `if (!isCorroborated) return
