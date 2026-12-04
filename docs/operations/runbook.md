@@ -20,7 +20,7 @@ The first visit to a new server asks for a setup code and a new password. Read t
 log:
 
 ```bash
-docker compose logs liftr | grep "setup code"
+docker compose logs liftr | grep "setup code" | tail -n 1
 ```
 
 The server logs the code at each start until the owner password is set. A restart makes a new code,
@@ -41,10 +41,10 @@ Set a new password. Replace `owner` for another user. This form keeps the passwo
 history. Other users of the host can still see it in the process list while the command runs.
 
 ```bash
-read -rsp "New password: " password && echo &&
-  docker compose exec -T liftr node packages/server/dist/resetPassword.js --user owner --password "$password"
-unset password
+( IFS= read -rsp "New password: " password && echo && docker compose exec -T liftr node packages/server/dist/resetPassword.js --user owner --password "$password" )
 ```
+
+Paste the line as it is, then type the password at the prompt.
 
 The password needs 8 to 128 characters and must not be a very common one. The reset signs the user
 out on every device. The usage message of the tool shows a `pnpm` form: use the command above.
@@ -126,9 +126,26 @@ exercise with a missing image.
    git log -1 --format=%h
    ```
 
+   If you already ran `git pull`, this shows the new version. If you did not build it yet,
+   `curl http://localhost:3001/api/health` shows the running version (from 1.8.0 on), and its tag is
+   `v<version>`. If you run a build between two releases, built the new version already, or see no
+   version, find the commit from before the pull in `git reflog`.
+
 4. Make a backup with the [Back up](docker-deployment.md#back-up) block. Versions before 1.9.3 have
    no backup tool. If `docker compose exec -T liftr ls packages/server/dist/backup.js` reports no
    such file, use the block [below](#back-up-a-version-before-193) instead.
+
+   Then, in the same shell, print the name of the backup and keep a copy that the scheduled job does
+   not delete:
+
+   ```bash
+   test -f "$HOME/liftr-backups/$name" &&
+     echo "$name" &&
+     mkdir -p "$HOME/liftr-copies" && chmod 700 "$HOME/liftr-copies" &&
+     cp "$HOME/liftr-backups/$name" "$HOME/liftr-copies/"
+   ```
+
+   Write down the name. A rollback needs this file.
 5. Update and start:
 
    ```bash
@@ -148,7 +165,7 @@ exercise with a missing image.
 ### Back up a version before 1.9.3
 
 This builds the new image and uses its backup tool on the database. The old server keeps running.
-Then continue with step 5.
+Then do the rest of step 4 (print and copy the name) and continue with step 5.
 
 ```bash
 git pull && docker compose build &&
@@ -166,11 +183,24 @@ A rollback needs two things: the old version and a database from before the upgr
 old version on a database that a newer version changed. The old version does not detect this.
 
 **All data entered after the backup is lost**, also entries that phones synced since then. Password
-changes made since then are undone.
+changes made since then are undone. Do not use any backup that was made after the upgrade, also not
+one from the scheduled job: it holds the changed database.
 
-1. Choose the database. Use your backup from step 4 of the upgrade. If you have none, use the
-   `pre-migration-*` copy from the time of the upgrade (see
-   [Database copies in the volume](#database-copies-in-the-volume)).
+**Releases up to 1.10.0 publish the port on all network interfaces and ask for no setup code.** Check
+your firewall before you start one of them.
+
+Versions before 1.9.3 have no `backup.js`. After a rollback to one of them, the
+[Back up](docker-deployment.md#back-up) block and the scheduled backup job fail. Cron can fail
+silently.
+
+1. Choose the database. Use your backup from step 4 of the upgrade, in `$HOME/liftr-copies`. If you
+   have none, use a copy that the server saved at the time of the upgrade, and copy it to the host
+   (see [Database copies in the volume](#database-copies-in-the-volume)):
+
+   - For an old version from 1.3.0 on: the `pre-migration-*` copy.
+   - For an old version before 1.3.0: the `liftr-before-upgrade-*.db` file. Never use a
+     `pre-migration-*` copy there.
+
 2. Keep a copy of the current guides, because the old version has older ones:
 
    ```bash
@@ -187,13 +217,56 @@ changes made since then are undone.
      docker compose build
    ```
 
+   **Read this before step 4.** The live database is still the new one. The failure advice below the
+   Restore block, and its "Roll back a restore" section, can start the old version on it. During a
+   rollback:
+
+   - Do not follow that advice or "Roll back a restore".
+   - Do not run `docker compose up` yourself.
+   - If the block fails, correct the cause and run the whole block again.
+
+   To give up instead and return to the new version, first check what the runs of this rollback did:
+
+   - No run printed `previous database kept in`, and no run failed at `rm` or `mv`. The database is
+     unchanged:
+
+     ```bash
+     git checkout master && docker compose up -d --build
+     ```
+
+   - Otherwise, build the new version without starting it:
+
+     ```bash
+     git checkout master && docker compose build
+     ```
+
+     Then run [Roll back a restore](docker-deployment.md#roll-back-a-restore) with its `keep=` line
+     replaced by `keep=/data/pre-restore-<timestamp>`. Use the directory of the **first** run of
+     this rollback that printed `previous database kept in` (the line names it) or failed at `rm` or
+     `mv`. Later directories hold other data. A directory from a run that failed before that can be
+     incomplete. To list them:
+
+     ```bash
+     docker compose run --rm --no-deps -T --entrypoint sh liftr -c 'ls -ld /data/pre-restore-*'
+     ```
+
 4. Run the [Restore](docker-deployment.md#restore) block from your copy of the guide. Replace its
-   `backup=` line with the path of the database from step 1. The block starts the old version.
+   `backup=` line with the path of the database from step 1, for example:
 
-Releases up to 1.10.0 publish the port on all network interfaces and ask for no setup code. Check
-your firewall before you roll back to one of them.
+   ```bash
+   backup="$HOME/liftr-copies/liftr-<date>-<time>.db"
+   ```
 
-To update again later, run `git checkout master` and then follow [Upgrade](#upgrade).
+   The block starts the old version.
+
+To update again later, first write down the version that you run now:
+
+```bash
+git log -1 --format=%h
+```
+
+Then run `git checkout master` and follow [Upgrade](#upgrade). Use this value for its step 3: after
+the checkout, git no longer shows it.
 
 ## Database copies in the volume
 
@@ -206,8 +279,11 @@ The server and the backup tool write to `/data/backups`:
 | `liftr-before-repair-<timestamp>.db` | Before a start repairs stored runs | No |
 | `liftr-<timestamp>.db` | A run of `backup.js` without a target | No |
 
-**All of these hold password hashes and sessions.** Protect them like the database. List them, and
-copy one to the host:
+Timestamps in the names in this table are UTC. The backup blocks and the scheduled job name their
+files with the local time of the host.
+
+**All of these hold password hashes and sessions.** Protect them like the database, and keep every
+folder with copies private. List them, and copy one to the host:
 
 ```bash
 docker compose exec -T liftr ls -l /data/backups
@@ -244,8 +320,13 @@ docker compose run --rm --no-deps -T --entrypoint sh liftr -c 'du -sh /data/*'
 - Delete files on the host that you no longer need.
 - `docker image prune` removes dangling images, and `docker builder prune` removes the build cache.
   Do not prune volumes: your data is in one.
-- You can first copy the backup folder to another disk or machine. This works while the container
-  restarts: `docker compose cp liftr:/data/backups <directory-on-another-disk>`.
+- You can first copy the backup folder to a private folder on another disk. This works while the
+  container restarts:
+
+  ```bash
+  mkdir -p <directory-on-another-disk> && chmod 700 <directory-on-another-disk> &&
+    docker compose cp liftr:/data/backups <directory-on-another-disk>/
+  ```
 
 Then start again and check that the service becomes `healthy`:
 

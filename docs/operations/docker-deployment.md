@@ -73,7 +73,7 @@ a password and asks for the setup code. While no owner password exists, the serv
 to its log at each start:
 
 ```bash
-docker compose logs liftr | grep "setup code"
+docker compose logs liftr | grep "setup code" | tail -n 1
 ```
 
 The code changes at each restart unless you set `LIFTR_SETUP_CODE` in `.env`.
@@ -234,8 +234,9 @@ Test a restore from time to time. A backup that you never restored is not proven
 
 ## 4. Update
 
-Back up first. The [operator runbook](runbook.md#upgrade) has the full upgrade and rollback
-steps, and says which new seed data an update does not apply.
+Note the version that you run now (`git log -1 --format=%h`) and back up first. A rollback needs
+both. The [operator runbook](runbook.md#upgrade) has the full upgrade and rollback steps, and says
+which new seed data an update does not apply.
 
 ```bash
 git pull
