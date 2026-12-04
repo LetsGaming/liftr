@@ -1,9 +1,14 @@
 /**
  * Offline data belongs to one user on one server. The scope `<server origin>|<userId>` marks every
  * local record: outbox items, the active workout, the Health Connect scan time and the sync log.
+ *
+ * While the user of a token is unknown, new records carry a random marker of that token. They get
+ * the scope only when the server names the user of the same token. Records without any scope come
+ * from older versions.
  */
-import { api, apiBase, getToken, getUserId, setToken, setUserId } from "./api";
-import { adoptUnscopedRecords } from "./idb";
+import { api, apiBase, getPendingScope, getToken, getUserId, setPendingScope, setToken, setUserId } from "./api";
+import { newPendingScope, randomId } from "./id";
+import { moveRecords } from "./idb";
 
 export const LAST_CHECK_KEY = "liftr.healthconnect.lastCheck";
 export const SYNC_LOG_KEY = "liftr.healthconnect.syncLog";
@@ -15,13 +20,28 @@ export function currentScope(): string {
   return `${new URL(apiBase() || window.location.origin).origin}|${userId}`;
 }
 
+/** The scope of a new record. "" only without a session. */
+export function recordScope(): string {
+  const scope = currentScope();
+  if (scope || !getToken()) return scope;
+  if (!getPendingScope()) setPendingScope(newPendingScope());
+  return getPendingScope();
+}
+
+/** What `scope` stands for now: a marker of the current token becomes its user's scope. */
+export function resolveScope(scope: string): string {
+  if (!scope) return recordScope();
+  return scope === getPendingScope() ? currentScope() || scope : scope;
+}
+
 /** The storage key of one scope. "" gives the key that older versions used. */
 export function scopedKey(key: string, scope: string): string {
   return scope ? `${key}|${scope}` : key;
 }
 
-/** Records written before scopes existed go to the first user that is known afterwards. */
-async function adoptUnscoped(scope: string) {
+/** Gives `scope` the records of the current token's marker, and those of older versions, which go
+ *  to the first user that is known after the update. */
+async function adoptRecords(scope: string) {
   for (const key of [LAST_CHECK_KEY, SYNC_LOG_KEY]) {
     const value = localStorage.getItem(key);
     if (value === null) continue;
@@ -29,9 +49,11 @@ async function adoptUnscoped(scope: string) {
     localStorage.removeItem(key);
   }
   try {
-    await adoptUnscopedRecords(scope);
+    const pending = getPendingScope();
+    if (pending) await moveRecords(pending, scope);
+    await moveRecords("", scope);
   } catch (err) {
-    console.warn("adopting older offline data failed", err);
+    console.warn("adopting offline data failed", err);
   }
 }
 
@@ -40,11 +62,11 @@ export async function refreshOwner(): Promise<void> {
   const token = getToken();
   // The service worker caches GET /api/* by URL, not by token. A URL that was never requested
   // before cannot be answered with another user's cached response.
-  const { id } = await api.get<{ id: string }>(`/api/auth/me?fresh=${crypto.randomUUID()}`);
+  const { id } = await api.get<{ id: string }>(`/api/auth/me?fresh=${randomId()}`);
   if (!id || getToken() !== token) return;
   setUserId(id);
   const scope = currentScope();
-  if (scope) await adoptUnscoped(scope);
+  if (scope) await adoptRecords(scope);
 }
 
 /** For a session whose user is still unknown, as after an update from an older version. */

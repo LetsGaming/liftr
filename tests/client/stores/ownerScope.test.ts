@@ -298,6 +298,94 @@ async function openTab() {
   return useStore(pinia);
 }
 
+/** A session whose user is not known yet: a token, but no answer from the server so far. */
+const unknownSession = (user: string) => setToken(`token-${user}`);
+const scopes = () => [...fakeIdb.stores.outbox!.values()].map((i) => (i as { scope?: string }).scope);
+const scopeOf = (user: string) => `${window.location.origin}|${user}`;
+
+describe("records of a session whose user is still unknown", () => {
+  beforeEach(() => setOnline(false));
+
+  it("no workout starts without a session", async () => {
+    const store = useActiveWorkoutStore();
+
+    await store.start(null, "Push", [BENCH]);
+
+    expect(store.workoutId).toBeNull();
+    expect(fakeIdb.stores.outbox!.size).toBe(0);
+    expect(fakeIdb.stores.activeWorkout!.size).toBe(0);
+  });
+
+  it("they carry a marker of the token and never go to the next user", async () => {
+    unknownSession("anna");
+    await useActiveWorkoutStore().start(null, "Push", [BENCH]);
+    expect(scopes()).toEqual([expect.stringMatching(/^pending:/)]);
+    expect(JSON.stringify(scopes())).not.toContain("token-anna");
+
+    await login("ben");
+    newTab();
+    setOnline(true);
+    await useSyncStore().flush();
+    await useActiveWorkoutStore().restore();
+
+    expect(sent).toEqual([]);
+    expect(useActiveWorkoutStore().workoutId).toBeNull();
+    expect(fakeIdb.stores.outbox!.size).toBe(1);
+  });
+
+  it("they go to the user of the same token once the server names it", async () => {
+    unknownSession("anna");
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Push", [BENCH]);
+    await useSyncStore().refreshPendingCount();
+    expect(useSyncStore().pendingCount).toBe(1);
+
+    setOnline(true);
+    await useSyncStore().flush();
+    expect(sent.map((s) => s.token)).toEqual(["token-anna"]);
+
+    setOnline(false);
+    await store.logCurrentSet();
+
+    expect(scopes()).toEqual([scopeOf("anna")]);
+    expect([...fakeIdb.stores.activeWorkout!.keys()]).toEqual([`current|${scopeOf("anna")}`]);
+  });
+
+  it("a legacy workout changed in such a session is not left for the next user", async () => {
+    fakeIdb.stores.activeWorkout!.set("current", {
+      workoutId: "w-old",
+      exercises: [{ workoutExerciseId: "we", sets: [{ index: 0, reps: 5, weightKg: 60, logged: false }] }],
+    });
+    unknownSession("anna");
+    const store = useActiveWorkoutStore();
+    await store.restore();
+    expect(store.workoutId).toBe("w-old");
+
+    await store.logCurrentSet();
+
+    expect(scopes()).toEqual([expect.stringMatching(/^pending:/)]);
+    expect([...fakeIdb.stores.activeWorkout!.keys()]).toEqual([expect.stringMatching(/^current\|pending:/)]);
+    await store.cancelWorkout();
+    await store.restore();
+    expect(store.workoutId).toBeNull();
+  });
+});
+
+describe("outside a secure context", () => {
+  it("the modules load and read the owner without crypto.randomUUID", async () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal("crypto", { getRandomValues: real.getRandomValues.bind(real) });
+    vi.resetModules();
+
+    await import("~client/lib/tabLock");
+    const scope = await import("~client/lib/ownerScope");
+    await scope.startSession("token-anna");
+
+    expect(scope.currentScope()).toBe(scopeOf("anna"));
+    expect(requested.at(-1)).toMatch(/\?fresh=[0-9a-f-]{32,}$/);
+  });
+});
+
 describe("two tabs", () => {
   const savedSets = () => {
     const [saved] = [...fakeIdb.stores.activeWorkout!.values()] as { exercises: { sets: { logged: boolean }[] }[] }[];

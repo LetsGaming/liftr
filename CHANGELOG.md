@@ -13,7 +13,7 @@ cut.
 
 - Update the server first and then the app on every phone before you finish a workout, otherwise a mesocycle can skip a week or not advance.
 - Logging out with unsynced entries now warns you first, and the entries stay on the device until you log in with the same account again.
-- If a workout is open in two tabs, only one can change it, and over plain HTTP the tab you opened last takes over.
+- If a workout is open in two tabs, only one of them can change it.
 - A session that ends while you use the app now brings up the login screen, and your offline data syncs after you log in.
 - Changing the server address now logs you out.
 - A routine target now allows at most 200 reps and 500 kg per set, and a higher stored target is reduced to that limit when you start or save the routine.
@@ -23,6 +23,7 @@ cut.
 
 - Security: unsynced workouts, the running workout and the Health Connect history now stay with the account and server that created them, instead of going to whoever logs in next.
 - Logging out without a connection now logs you out.
+- The login screen no longer keeps the previous password after a session ends.
 - The workout can no longer be discarded while it is being finished.
 - One entry that the server rejects no longer stops all other workout data from syncing.
 - Workout data that waited more than three days without a connection now syncs, and only an entry that the server rejects for three days stops being retried.

@@ -6,6 +6,7 @@ import { mountWithProviders } from "../../helpers/mountWithProviders";
 vi.mock("idb", async () => ({ openDB: (await import("../../helpers/fakeIdb")).openDB }));
 
 import AuthGate from "~client/components/shell/AuthGate.vue";
+import { useActiveWorkoutStore } from "~client/stores/activeWorkoutStore";
 import { api, setToken } from "~client/lib/api";
 import { startSession } from "~client/lib/ownerScope";
 
@@ -68,6 +69,29 @@ describe("AuthGate: session", () => {
 
     expect(wrapper.find(".protected").exists()).toBe(true);
     expect(wrapper.emitted("authenticated")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it("keeps neither the password nor the workout in memory after a session ends", async () => {
+    const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
+    await flushPromises();
+    await wrapper.find("input[aria-label='Benutzername']").setValue("anna");
+    await wrapper.find("input[type='password']").setValue("annapass1");
+    await wrapper.find("button[aria-label='Passwort anzeigen']").trigger("click");
+    await wrapper.find("button.btn-primary").trigger("click");
+    await vi.waitFor(() => expect(wrapper.find(".protected").exists()).toBe(true));
+    const workout = useActiveWorkoutStore();
+    workout.$patch({ workoutId: "w1" });
+
+    revoked = true;
+    await api.get("/api/history").catch(() => {});
+    await flushPromises();
+
+    const password = wrapper.find("input[aria-label='Passwort']");
+    expect((password.element as HTMLInputElement).value).toBe("");
+    expect(password.attributes("type")).toBe("password");
+    expect(wrapper.find("button.btn-primary").attributes("disabled")).toBeDefined();
+    expect(workout.workoutId).toBeNull();
     wrapper.unmount();
   });
 

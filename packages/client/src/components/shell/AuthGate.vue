@@ -9,6 +9,7 @@ import { onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ApiError, api, getToken, onSessionExpired } from "../../lib/api";
 import { currentScope, refreshOwner, startSession } from "../../lib/ownerScope";
+import { useActiveWorkoutStore } from "../../stores/activeWorkoutStore";
 import { useSyncStore } from "../../stores/syncStore";
 import AppIcon from "../base/AppIcon.vue";
 import Button from "../base/Button.vue";
@@ -51,8 +52,16 @@ function describeAuthError(err: unknown, fallback: string): string {
 }
 
 const sync = useSyncStore();
+const activeWorkout = useActiveWorkoutStore();
 /** The scope whose data the app can hold in memory. */
 let shownScope = currentScope();
+
+/** This component stays mounted: the next person must not find the password in the form. */
+function clearCredentials() {
+  password.value = "";
+  passwordVisible.value = false;
+  error.value = null;
+}
 
 function showLogin() {
   inviteCode.value = getInviteCodeFromUrl() ?? "";
@@ -75,7 +84,11 @@ function enterApp(): boolean {
 
 onUnmounted(
   onSessionExpired(() => {
-    if (status.value === "checking" || status.value === "ok" || status.value === "offline") status.value = "login";
+    activeWorkout.endSession();
+    if (status.value === "checking" || status.value === "ok" || status.value === "offline") {
+      clearCredentials();
+      status.value = "login";
+    }
   }),
 );
 
@@ -123,6 +136,7 @@ async function signIn(path: string, body: unknown, fallbackKey: string) {
       error.value = t("shell.authGate.loginFailed");
       return;
     }
+    clearCredentials();
     if (enterApp()) emit("authenticated");
   } finally {
     submitting.value = false;

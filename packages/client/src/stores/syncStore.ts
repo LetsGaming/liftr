@@ -17,7 +17,8 @@ import { useToast } from "../composables/useToast";
 import { importNewHealthConnectWorkouts } from "../health/healthConnect";
 import { t } from "../i18n";
 import { enqueueOutboxItem, enqueueWithActiveWorkout, listOutboxItems, removeOutboxItem, type OutboxItem } from "../lib/idb";
-import { currentScope, learnScope } from "../lib/ownerScope";
+import { isPendingScope } from "../lib/id";
+import { currentScope, learnScope, recordScope } from "../lib/ownerScope";
 import { isNative } from "../lib/platform";
 import { router } from "../router";
 import { postSyncBatch, type SyncResult } from "../services/syncService";
@@ -60,8 +61,10 @@ function chunk<T>(items: T[], size: number): T[][] {
  *  records its result here: that can be one that was already running. */
 const awaitedResults = new Map<string, SyncResult | null>();
 
+/** A session whose user is unknown also owns the unsent records of older versions. */
 async function listOwnItems(scope: string): Promise<OutboxItem[]> {
-  return (await listOutboxItems()).filter((item) => (item.scope ?? "") === scope);
+  const pending = isPendingScope(scope);
+  return (await listOutboxItems()).filter((item) => (item.scope ?? "") === scope || (pending && !item.scope));
 }
 
 function queueItem(item: SyncItem, activeWorkout: unknown, scope: string): Promise<void> {
@@ -82,7 +85,7 @@ export const useSyncStore = defineStore("sync", {
   actions: {
     /** `activeWorkout`, when given, is stored in the same transaction as the item. Rejects only if
      *  that write failed, so a caller can safely undo its change. */
-    async enqueue(item: SyncItem, activeWorkout?: unknown, scope: string = currentScope()) {
+    async enqueue(item: SyncItem, activeWorkout?: unknown, scope: string = recordScope()) {
       await queueItem(item, activeWorkout, scope);
       await this.refreshPendingCount().catch(() => {});
       // fire-and-forget: don't make the caller (a set-log tap) wait on the network
@@ -98,7 +101,7 @@ export const useSyncStore = defineStore("sync", {
      * this item: the caller falls back to showing no rank-ups for that session rather than
      * blocking; a later background flush still lands the workout itself either way.
      */
-    async enqueueAndAwaitFlush(item: SyncItem, activeWorkout?: unknown, scope: string = currentScope()): Promise<SyncResult | null> {
+    async enqueueAndAwaitFlush(item: SyncItem, activeWorkout?: unknown, scope: string = recordScope()): Promise<SyncResult | null> {
       awaitedResults.set(item.clientId, null);
       try {
         await queueItem(item, activeWorkout, scope);
@@ -116,7 +119,7 @@ export const useSyncStore = defineStore("sync", {
     },
 
     async refreshPendingCount() {
-      this.pendingCount = (await listOwnItems(currentScope())).length;
+      this.pendingCount = (await listOwnItems(recordScope())).length;
     },
 
     async flush(): Promise<SyncResult[] | undefined> {

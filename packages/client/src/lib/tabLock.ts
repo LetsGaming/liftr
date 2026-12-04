@@ -1,11 +1,12 @@
 /**
  * Only one tab may write a shared record.
  *
- * With Web Locks the first tab holds the lock until it releases it or closes. Web Locks exist only
- * in secure contexts, so a server reached over plain HTTP has none: there the newest claim wins,
- * and the older tab stops writing (see lostWriter()).
+ * With Web Locks the first tab holds the lock until it releases it or closes. Without them the
+ * newest claim wins, and the older tab stops writing (see lostWriter()).
  */
-const TAB_ID = crypto.randomUUID();
+import { randomId } from "./id";
+
+const TAB_ID = randomId();
 
 interface Held {
   name: string;

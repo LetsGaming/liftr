@@ -43,16 +43,19 @@ the active workout, the Health Connect scan time and the sync log each belong to
 - A flush sends only items of the current scope, and nothing while the scope is unknown.
 - Logout, a server change and a rejected session remove the token, never the local data. Its owner
   finds it again at the next login. A server address with another origin is another scope.
-- Records without a scope, written by older versions, go to the first user who is known after the
+- While the user of a token is unknown, new records carry a random marker of that token. They get
+  the user's scope only when the server names the user of that same token.
+- Records without any scope, written by older versions, go to the first user who is known after the
   update.
+- No workout starts without a session, and a session that ends drops the workout from memory.
 - The user id is stored with the token. It is read with a unique URL, so the service worker cannot
   answer with the cached response of another user.
 
 ## One writer for the active workout
 
 `packages/client/src/lib/tabLock.ts` lets one tab write. With Web Locks the first tab keeps the
-workout until it ends or the tab closes; other tabs show a notice. Web Locks need a secure context,
-so over plain HTTP the tab that opened the workout last takes over and the older one stops writing.
+workout until it ends or the tab closes; other tabs show a notice. In a browser without Web Locks,
+the tab that opened the workout last takes over and the older one stops writing.
 
 ## Client-generated IDs: why sync doesn't need a round trip to start
 

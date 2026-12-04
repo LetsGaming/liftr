@@ -4,12 +4,14 @@
  *  - `activeWorkout`: the in-progress workout, written on every mutation so a crash or a
  *    locked phone mid-set loses nothing.
  * Every record belongs to one scope (lib/ownerScope.ts): outbox items carry it, and each scope has
- * its own active workout. Records without a scope come from older versions.
+ * its own active workout. Records without a scope come from older versions. A session whose user is
+ * still unknown reads such a workout, and its first write replaces it.
  * This is the only place raw IndexedDB access happens: everything else goes through the
  * Pinia stores in ./stores/.
  */
 import type { SyncItem } from "@liftr/shared";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { isPendingScope } from "./id";
 
 /** `firstRejectedAt` is set on the first per-item error from the server. Items stored by older
  *  versions have neither it nor `scope`. */
@@ -57,6 +59,7 @@ export async function enqueueWithActiveWorkout(item: OutboxItem, activeWorkout: 
   const workouts = tx.objectStore("activeWorkout");
   const key = activeWorkoutKey(item.scope ?? "");
   await Promise.all([
+    ...(isPendingScope(item.scope ?? "") ? [workouts.delete(UNSCOPED_WORKOUT_KEY)] : []),
     tx.objectStore("outbox").put(item),
     activeWorkout === null ? workouts.delete(key) : workouts.put(activeWorkout, key),
     tx.done,
@@ -79,6 +82,7 @@ export async function removeOutboxItem(clientId: string) {
 export async function saveActiveWorkout(state: unknown, scope: string) {
   const db = await getDb();
   await db.put("activeWorkout", state, activeWorkoutKey(scope));
+  if (isPendingScope(scope)) await db.delete("activeWorkout", UNSCOPED_WORKOUT_KEY);
 }
 
 /**
@@ -89,29 +93,31 @@ export async function saveActiveWorkout(state: unknown, scope: string) {
  */
 export async function loadActiveWorkout<T>(isValid: (value: unknown) => value is T, scope: string): Promise<T | undefined> {
   const db = await getDb();
-  const value = await db.get("activeWorkout", activeWorkoutKey(scope));
+  let value = await db.get("activeWorkout", activeWorkoutKey(scope));
+  if (value === undefined && isPendingScope(scope)) value = await db.get("activeWorkout", UNSCOPED_WORKOUT_KEY);
   return isValid(value) ? value : undefined;
 }
 
 export async function clearActiveWorkout(scope: string) {
   const db = await getDb();
   await db.delete("activeWorkout", activeWorkoutKey(scope));
+  if (isPendingScope(scope)) await db.delete("activeWorkout", UNSCOPED_WORKOUT_KEY);
 }
 
-/** Gives every record of an older version to `scope`. */
-export async function adoptUnscopedRecords(scope: string) {
+/** Gives every record of `from` to `scope`. "" stands for the records of older versions. */
+export async function moveRecords(from: string, scope: string) {
   const db = await getDb();
   const tx = db.transaction(["outbox", "activeWorkout"], "readwrite");
   const outbox = tx.objectStore("outbox");
   for (const item of await outbox.getAll()) {
-    if (!item.scope) await outbox.put({ ...item, scope });
+    if ((item.scope ?? "") === from) await outbox.put({ ...item, scope });
   }
   const workouts = tx.objectStore("activeWorkout");
-  const unscoped = (await workouts.get(UNSCOPED_WORKOUT_KEY)) as { workoutId?: string } | undefined;
-  if (unscoped) {
+  const source = (await workouts.get(activeWorkoutKey(from))) as { workoutId?: string } | undefined;
+  if (source) {
     const own = (await workouts.get(activeWorkoutKey(scope))) as { workoutId?: string } | undefined;
-    if (!own) await workouts.put({ ...unscoped, scope }, activeWorkoutKey(scope));
-    if (!own || own.workoutId === unscoped.workoutId) await workouts.delete(UNSCOPED_WORKOUT_KEY);
+    if (!own) await workouts.put({ ...source, scope }, activeWorkoutKey(scope));
+    if (!own || own.workoutId === source.workoutId) await workouts.delete(activeWorkoutKey(from));
   }
   await tx.done;
 }

@@ -77,7 +77,7 @@ describe("WorkoutClock", () => {
   it("clicking the pause/resume button toggles the store's pause state and persists it", async () => {
     const wrapper = mountWithProviders(WorkoutClock);
     const store = useActiveWorkoutStore();
-    store.$patch({ startedAt: Date.now(), pausedAt: null, totalPausedMs: 0 });
+    store.$patch({ workoutId: "w1", startedAt: Date.now(), pausedAt: null, totalPausedMs: 0 });
     await wrapper.vm.$nextTick();
 
     const { saveActiveWorkout } = await import("~client/lib/idb");

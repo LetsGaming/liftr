@@ -64,6 +64,7 @@ vi.mock("~client/lib/api", () => ({
 
 vi.mock("~client/lib/ownerScope", () => ({
   currentScope: () => "scope-1",
+  recordScope: () => "scope-1",
   learnScope: async () => "scope-1",
 }));
 

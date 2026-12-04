@@ -76,6 +76,7 @@ beforeEach(() => {
   setActivePinia(createPinia());
   enqueueMock.mockClear();
   enqueueAndAwaitFlushMock.mockClear();
+  localStorage.setItem("liftr.token", "test-token");
 });
 
 describe("activeWorkoutStore: rpe/notes plumbing (Task 1)", () => {

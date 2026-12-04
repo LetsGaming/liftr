@@ -31,6 +31,7 @@ import { useActiveWorkoutStore } from "~client/stores/activeWorkoutStore";
 beforeEach(() => {
   outbox.clear();
   writes.length = 0;
+  localStorage.setItem("liftr.token", "test-token");
   setActivePinia(createPinia());
   // Offline keeps every item in the outbox: no flush runs.
   Object.defineProperty(navigator, "onLine", { value: false, configurable: true });

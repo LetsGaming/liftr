@@ -13,6 +13,7 @@ import { isNative } from "./platform";
 
 const TOKEN_KEY = "liftr.token";
 const USER_ID_KEY = "liftr.userId";
+const PENDING_SCOPE_KEY = "liftr.pendingScope";
 const SERVER_URL_KEY = "liftr.serverUrl";
 const SERVER_VERSION_KEY = "liftr.serverVersion";
 
@@ -45,7 +46,10 @@ export function getToken(): string {
 
 export function setToken(token: string) {
   // A new token can belong to another user.
-  if (token !== getToken()) localStorage.removeItem(USER_ID_KEY);
+  if (token !== getToken()) {
+    localStorage.removeItem(USER_ID_KEY);
+    localStorage.removeItem(PENDING_SCOPE_KEY);
+  }
   localStorage.setItem(TOKEN_KEY, token);
 }
 
@@ -55,6 +59,15 @@ export function getUserId(): string {
 
 export function setUserId(userId: string) {
   localStorage.setItem(USER_ID_KEY, userId);
+}
+
+/** The marker of this token's records while its user is unknown. */
+export function getPendingScope(): string {
+  return localStorage.getItem(PENDING_SCOPE_KEY) ?? "";
+}
+
+export function setPendingScope(scope: string) {
+  localStorage.setItem(PENDING_SCOPE_KEY, scope);
 }
 
 const sessionExpiredListeners = new Set<() => void>();

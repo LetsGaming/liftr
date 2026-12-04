@@ -102,7 +102,9 @@ function setLastCheck(scope: string, iso: string) {
  *  window instead of staying permanently excluded: without this, nothing short of reinstalling
  *  the app would ever let it be reconsidered. */
 export function resetHealthConnectScanWindow(daysBack: 30 | 90): void {
-  setLastCheck(currentScope(), new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString());
+  const scope = currentScope();
+  // Without a known user the import does not run, so there is no window to change.
+  if (scope) setLastCheck(scope, new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString());
 }
 
 /**

@@ -20,7 +20,7 @@ import {
 import { defineStore } from "pinia";
 import { t } from "../i18n";
 import { clearActiveWorkout, loadActiveWorkout, saveActiveWorkout } from "../lib/idb";
-import { currentScope, scopedKey } from "../lib/ownerScope";
+import { recordScope, resolveScope, scopedKey } from "../lib/ownerScope";
 import { isNative } from "../lib/platform";
 import { setKindLabel } from "../lib/setKindLabels";
 import { computeAdvanceAfterLog } from "../lib/supersetAdvance";
@@ -88,7 +88,7 @@ interface ActiveWorkoutState {
   /** True while finish() runs. The finish item is queued by then, so nothing may add to the
    *  session or store it again. */
   finishing: boolean;
-  /** "" while unknown: records of an older version, before the user is known. */
+  /** Owner of the workout (lib/ownerScope.ts); "" without a workout. */
   scope: string;
   otherTab: boolean;
 }
@@ -131,9 +131,9 @@ function snapshot(state: ActiveWorkoutState): ActiveWorkoutState {
 
 const lockName = (scope: string) => scopedKey("liftr.activeWorkout", scope);
 
-/** The scope of the workout in `state`, set here if it was unknown until now. */
+/** The scope of the workout in `state`, updated here once its user is known. */
 function ownScope(state: ActiveWorkoutState): string {
-  state.scope ||= currentScope();
+  state.scope = resolveScope(state.scope);
   return state.scope;
 }
 
@@ -143,7 +143,8 @@ function writesElsewhere(state: ActiveWorkoutState): boolean {
 }
 
 function persist(state: ActiveWorkoutState) {
-  if (state.finishing || writesElsewhere(state)) return;
+  // No workout: a write that ends after the session did must not store the empty state.
+  if (!state.workoutId || state.finishing || writesElsewhere(state)) return;
   const scope = ownScope(state);
   void saveActiveWorkout(snapshot(state), scope);
 }
@@ -267,6 +268,12 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       return this.startedAt !== null && Date.now() - this.startedAt > SYNC_MAX_WORKOUT_SPAN_MS;
     },
 
+    /** Drops the workout from memory, so the next session cannot take it over. It stays stored. */
+    endSession() {
+      this.$reset();
+      releaseWriter();
+    },
+
     /** True if another tab took over the writing. Check before showing the result of an action. */
     isHeldElsewhere(): boolean {
       return writesElsewhere(this.$state);
@@ -274,8 +281,9 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
 
     /** Crash/lock recovery: call once on app boot before rendering the workout page. */
     async restore() {
-      const scope = currentScope();
-      if (this.scope && scope && this.scope !== scope) this.$reset();
+      const scope = recordScope();
+      if (!scope) return;
+      if (this.scope && resolveScope(this.scope) !== scope) this.$reset();
       const load = () => loadActiveWorkout<ActiveWorkoutState>(isActiveWorkoutState, scope);
       let saved = await load();
       let writer = false;
@@ -323,15 +331,22 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         void Notification.requestPermission();
       }
 
-      const scope = currentScope();
+      // A session can end while the caller prepares the workout.
+      let scope = recordScope();
+      if (!scope) return;
       const writer = await claimWriter(lockName(scope));
       const saved = await loadActiveWorkout<ActiveWorkoutState>(isActiveWorkoutState, scope);
+      if (resolveScope(scope) !== recordScope()) {
+        releaseWriter();
+        return;
+      }
       // Never replace a workout that another tab runs, or one that this tab has not seen.
       if (!writer || (saved?.workoutId && saved.workoutId !== this.workoutId)) {
         await this.restore();
         return;
       }
 
+      scope = recordScope();
       const workoutId = crypto.randomUUID();
       const startedAt = Date.now();
 
