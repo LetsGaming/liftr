@@ -38,7 +38,7 @@ docker compose up --build -d
 ```
 
 Open `http://localhost:3001/`: first visit prompts the owner to set a password and asks for the
-setup code, which `docker compose logs liftr` shows. No token or extra config is needed. The port
+setup code, which `docker compose logs liftr` shows. The owner's username is `owner`. No token or extra config is needed. The port
 is open only on the machine that runs Docker; to connect from a phone or another computer, use a
 reverse proxy or set `LIFTR_HOST_BIND=0.0.0.0` in `.env`. From there, invite anyone else in your household via a time-limited code
 from the members screen; everyone gets their own login.
@@ -126,6 +126,7 @@ no companion cloud service and no plans for one. If that trade sounds right, it'
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the app is put together |
 | [`docs/reference/http-api.md`](docs/reference/http-api.md) | HTTP API reference |
 | [`docs/operations/docker-deployment.md`](docs/operations/docker-deployment.md) | Deploying for real |
+| [`docs/operations/runbook.md`](docs/operations/runbook.md) | Password reset, recompute, upgrade, rollback |
 | [`docs/guides/local-development.md`](docs/guides/local-development.md) | Local dev setup |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | What's shipped, what's open |
 

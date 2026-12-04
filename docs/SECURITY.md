@@ -96,7 +96,8 @@ was built on).
 - **Forgotten-password recovery**: there is still no email/SMTP anywhere in this app, so recovery
   is a host-side CLI, `pnpm reset-password -- --user <username> --password '<new password>'`
   (`packages/server/src/resetPassword.ts`), which hashes the new password and signs the user out
-  everywhere. Host filesystem access to the server's SQLite file is the root of trust here: the
+  everywhere. In a Docker install, use the command in the
+  [operator runbook](operations/runbook.md#reset-a-password) instead. Host filesystem access to the server's SQLite file is the root of trust here: the
   same bargain as any other self-hosted admin task (`pnpm db:migrate`, editing `.env`). The owner
   account is deliberately excluded from both self-deletion routes (`DELETE /api/auth/me` and
   `DELETE /api/members/:id`): this is unchanged by the CLI, which only ever resets a password,

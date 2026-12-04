@@ -255,6 +255,9 @@ not a web flow:
 pnpm reset-password -- --user owner --password 'a new passphrase'
 ```
 
+This is the development form. For a Docker install, see the
+[operator runbook](../operations/runbook.md#reset-a-password).
+
 (`packages/server/src/resetPassword.ts`, run against `LIFTR_DB_PATH`/`env.ts`'s default like every
 other script here.) It hashes the new password and signs that user out everywhere: every existing
 session for them is deleted, in case the reset was needed because a session leaked. See

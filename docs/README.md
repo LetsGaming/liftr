@@ -24,7 +24,8 @@ running, or extending Liftr.
 - **[guides/](guides/)**: task-oriented walkthroughs: local dev setup, adding an exercise, adding
   or maintaining a language, writing tests, getting the app on a phone.
 - **[operations/](operations/)**: running it for real: Android release signing, deployment,
-  backups, troubleshooting.
+  backups, troubleshooting, and the [operator runbook](operations/runbook.md) (admin tasks, upgrade,
+  rollback).
 - **[adr/](adr/)**: architecture decision records: short, dated write-ups of significant
   technical choices and why they were made.
 - **[design/](design/)**: the Nebula visual/motion design system (`nebula-design-system.md`,

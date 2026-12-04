@@ -6,6 +6,9 @@ from the repo root; package-level scripts can be run either via `pnpm --filter <
 [`package.json`](../../package.json) and each package's own `package.json`
 (`packages/{client,server,db,ingest,shared}/package.json`).
 
+These are development commands. A Docker install has no `pnpm`: see the
+[operator runbook](../operations/runbook.md).
+
 ## Dev
 
 | Command | What it does |

@@ -15,7 +15,7 @@ cut.
 - Breaking: Docker Compose now publishes Liftr to the server machine only, so phones, other computers and a proxy on another machine cannot connect until you set `LIFTR_HOST_BIND`. Set it to `0.0.0.0` in `.env` to allow them again.
 - First-time setup now asks for a setup code from `docker compose logs liftr`, so update the app on your phone before you set up a new server with it. The log shows the code until the owner password is set.
 - A GPX or FIT import is now limited to 10 MiB and 100000 track points, instead of a file size of 20 MiB. A very detailed GPX export can reach the size limit after several hours of activity, so export such an activity as FIT, which is much smaller. This also applies to a run that you record live in the app.
-- One client address now gets at most 60 login tries in 15 minutes, and behind a reverse proxy without `LIFTR_TRUST_PROXY` the whole household shares them. Set it to the proxy's address to count each person on their own.
+- One client address now gets at most 60 login tries in 15 minutes, so behind a reverse proxy set `LIFTR_TRUST_PROXY` to the proxy's address, or the whole household shares these tries. With it, each person is counted on their own.
 
 ### Removed
 

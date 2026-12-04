@@ -7,6 +7,9 @@ Docker and Docker Compose installed, and, per `docs/reference/environment-variab
 `LIFTR_ALLOWED_ORIGINS`, a reverse proxy of your own in front of this for TLS/domain routing; the
 container itself only publishes plain HTTP, and by default only on `127.0.0.1`.
 
+For password reset, recompute, re-ingest, upgrade and rollback, see the
+[operator runbook](runbook.md).
+
 ## 1. Configure `.env`
 
 ```bash
@@ -74,6 +77,8 @@ docker compose logs liftr | grep "setup code"
 ```
 
 The code changes at each restart unless you set `LIFTR_SETUP_CODE` in `.env`.
+
+The owner's username is `owner`. The setup screen does not ask for it, but each later login does.
 
 ## 3. Back up your data
 
@@ -228,6 +233,9 @@ Cron differs from your login shell:
 Test a restore from time to time. A backup that you never restored is not proven.
 
 ## 4. Update
+
+Back up first. The [operator runbook](runbook.md#upgrade) has the full upgrade and rollback
+steps, and says which new seed data an update does not apply.
 
 ```bash
 git pull
