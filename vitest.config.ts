@@ -94,6 +94,9 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.{test,spec}.ts"],
     environment: "node",
+    // Node 25 and later enable Web Storage by default. Its globals stop jsdom's localStorage from
+    // being installed in the test environment.
+    poolOptions: { forks: { execArgv: ["--no-experimental-webstorage"] } },
     environmentMatchGlobs: [
       ["tests/client/components/**", "jsdom"],
       ["tests/client/pages/**", "jsdom"],

@@ -1,12 +1,10 @@
 # syntax=docker/dockerfile:1
 
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS deps
-# corepack is not bundled in this image, and installing it via npm collides with the
-# yarn shim the image already ships at /usr/local/bin/yarn, so install the pinned pnpm directly.
+# The image has no corepack, so install the pinned pnpm with npm.
 RUN npm install -g pnpm@12.6.0
-# better-sqlite3's `install` script compiles a native addon via node-gyp, which needs Python + a
-# C++ toolchain; the slim image has neither by default, so `pnpm install` below would otherwise
-# fail with "Could not find any Python installation to use".
+# Python and a C++ toolchain for native addons that have to compile from source. better-sqlite3
+# ships prebuilt binaries for linux x64 and arm64, so these targets may not need it.
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -39,9 +37,8 @@ COPY packages/db/package.json packages/db/package.json
 COPY packages/shared/package.json packages/shared/package.json
 COPY packages/ingest/package.json packages/ingest/package.json
 COPY packages/client/package.json packages/client/package.json
-# Same node-gyp/Python need as the `deps` stage above, but this one *is* the shipped image, so
-# the toolchain is removed again in this same layer right after use — better-sqlite3's compiled
-# .node binary doesn't need it at runtime, only the compile step does.
+# Same toolchain as the `deps` stage above, but this one *is* the shipped image, so it is removed
+# again in the same layer. Nothing needs it at runtime.
 COPY patches patches
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
  && pnpm install --prod --frozen-lockfile --filter @liftr/server... --filter @liftr/ingest... \
@@ -69,7 +66,8 @@ ENV LIFTR_DB_PATH=/data/liftr.db \
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 # The package manager CLIs are unused at runtime and bundle their own vulnerable dependencies.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/lib/node_modules/pnpm \
-    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/pnpm /usr/local/bin/pnpx
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/pnpm /usr/local/bin/pnpx \
+    /usr/local/bin/pn /usr/local/bin/pnx
 
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node
