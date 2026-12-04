@@ -904,6 +904,9 @@ Request body:
 
 Response `200` (not 201; this is an idempotent upsert): `runResponse`.
 
+This route accepts a body of up to 10 MiB, because a long route exceeds the app-wide 1 MiB limit
+(see `routes/runs.ts`). A larger body gets `413 { "error": "payload_too_large" }`.
+
 Notable statuses: `400 { "error": "parse_failed", "detail": "no_route_or_distance" }`: neither a
 usable route nor a distance/duration fallback was present. `detail` is a machine-readable code here
 (not prose): the client maps it to a translated message via `lib/errorMessages.ts`'s

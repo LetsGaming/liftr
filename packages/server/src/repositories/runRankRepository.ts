@@ -1,12 +1,13 @@
 import { and, asc, desc, eq, exists, ne } from "drizzle-orm";
 import { runPoints, runPrs, runRankEvents, runRanks, runs, runStandards, type LiftrDb } from "@liftr/db";
 import { nearestRunCategory, type RankBucket, type RankedActivityType } from "@liftr/shared";
+import type { DbClient } from "./dbClient.js";
 
 /** Shared catalog: not user-scoped, mirrors findStandardsForExercise's shape. `activityType` is
  *  a required parameter (not defaulted) at this layer: a default here is exactly how a walk
  *  would silently join a running query. `bucket` is a `RunCategory` for running's distance-ladder
  *  or the literal "all" for a single-speed activity (walk/hike). */
-export function findRunStandardsForBucket(db: LiftrDb, bucket: RankBucket, activityType: RankedActivityType) {
+export function findRunStandardsForBucket(db: DbClient, bucket: RankBucket, activityType: RankedActivityType) {
   return db.query.runStandards.findMany({
     where: and(eq(runStandards.category, bucket), eq(runStandards.activityType, activityType)),
   });
@@ -30,8 +31,8 @@ export interface FindLoggedRunsOptions {
  * regardless of distance, since there is only one bucket; a `RunCategory` bucket (running) filters
  * to runs whose distance falls nearest that category, same as before.
  */
-export async function findLoggedRunsForBucket(
-  db: LiftrDb,
+export function findLoggedRunsForBucket(
+  db: DbClient,
   userId: string,
   bucket: RankBucket,
   activityType: RankedActivityType,
@@ -48,12 +49,12 @@ export async function findLoggedRunsForBucket(
       )
     : and(eq(runs.userId, userId), eq(runs.activityType, activityType));
 
-  const rows = await db.query.runs.findMany({ where });
+  const rows = db.query.runs.findMany({ where }).sync();
   if (bucket === "all") return rows;
   return rows.filter((run) => nearestRunCategory(run.distanceM) === bucket);
 }
 
-export function findRunRankByBucket(db: LiftrDb, userId: string, bucket: RankBucket, activityType: RankedActivityType) {
+export function findRunRankByBucket(db: DbClient, userId: string, bucket: RankBucket, activityType: RankedActivityType) {
   return db.query.runRanks.findFirst({
     where: and(eq(runRanks.userId, userId), eq(runRanks.activityType, activityType), eq(runRanks.category, bucket)),
   });
@@ -76,7 +77,7 @@ export interface RunRankUpsert {
 }
 
 export function upsertRunRank(
-  db: LiftrDb,
+  db: DbClient,
   userId: string,
   bucket: RankBucket,
   activityType: RankedActivityType,
@@ -96,7 +97,7 @@ export function upsertRunRank(
  *  correct, single-source-of-truth "best PR row" lookup for every current and future caller,
  *  rather than pushing kind-direction awareness onto each call site. */
 export function findBestRunPrByKind(
-  db: LiftrDb,
+  db: DbClient,
   userId: string,
   bucket: RankBucket,
   activityType: RankedActivityType,
@@ -113,7 +114,7 @@ export function findBestRunPrByKind(
   });
 }
 
-export function insertRunPr(db: LiftrDb, userId: string, values: Omit<typeof runPrs.$inferInsert, "userId">) {
+export function insertRunPr(db: DbClient, userId: string, values: Omit<typeof runPrs.$inferInsert, "userId">) {
   return db.insert(runPrs).values({ ...values, userId });
 }
 
@@ -130,7 +131,7 @@ export function findAllRunPrs(db: LiftrDb, userId: string, activityType?: Ranked
 }
 
 /** History row for a genuine run rank-up: mirrors rankRepository.ts's `insertRankEvent`. */
-export function insertRunRankEvent(db: LiftrDb, userId: string, values: Omit<typeof runRankEvents.$inferInsert, "userId">) {
+export function insertRunRankEvent(db: DbClient, userId: string, values: Omit<typeof runRankEvents.$inferInsert, "userId">) {
   return db.insert(runRankEvents).values({ ...values, userId });
 }
 

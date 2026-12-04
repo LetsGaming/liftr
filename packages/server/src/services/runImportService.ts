@@ -7,6 +7,7 @@ import {
   type ActivityType,
   type RankBucket,
   type RankedActivityType,
+  type RunPlausibilityResult,
   type RunPoint,
 } from "@liftr/shared";
 import type { LiftrDb } from "@liftr/db";
@@ -23,7 +24,8 @@ import {
   type NewRun,
 } from "../repositories/runRepository.js";
 import { creditStreak } from "../repositories/streakRepository.js";
-import { recomputeRunRank } from "./runRankService.js";
+import type { RecomputeResult } from "./rankService.js";
+import { recomputeRunRankInTransaction } from "./runRankService.js";
 
 /**
  * Running: import a GPX you own, or log a run manually with no file. All three write paths below
@@ -39,46 +41,59 @@ import { recomputeRunRank } from "./runRankService.js";
  * `null` on that row forever (never defaulted to 1, which would be a silent lie about a check that
  * never ran).
  */
-async function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint & { idx: number })[]) {
-  // Finite input can still overflow into a non-finite summary.
-  let inserted = await insertRun(db, userId, {
-    ...run,
-    avgPaceSPerKm: finiteOrNull(run.avgPaceSPerKm),
-    avgHr: finiteOrNull(run.avgHr),
-    elevationGainM: finiteOrNull(run.elevationGainM),
-  });
-  await insertRunPoints(db, inserted.id, points);
-  const dateStr = run.startedAt.toISOString().slice(0, 10);
-  await creditStreak(db, userId, dateStr, "run");
-
-  let rankResult: Awaited<ReturnType<typeof recomputeRunRank>> = null;
+function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint & { idx: number })[]) {
   const rankMode = cardioActivity(run.activityType).rank.mode;
+  let ranked: { activityType: RankedActivityType; bucket: RankBucket; plausibility: RunPlausibilityResult } | null = null;
   if (rankMode !== "none" && run.source !== "manual" && points.length > 0) {
     // "other" is the only ActivityType with rank.mode "none", so rankMode !== "none" above
     // narrows run.activityType to RankedActivityType for every other activity, walk/hike
     // included: this cast is safe regardless of which ranked activity reaches here.
     const activityType = run.activityType as RankedActivityType;
-    const plausibility = computeRunPlausibility({
-      distanceM: run.distanceM,
-      durationS: run.durationS,
-      points,
+    ranked = {
       activityType,
-    });
-    inserted = await updateRunPlausibilityMultiplier(db, inserted.id, plausibility.multiplier);
-    // Distance-ladder (running) picks its bucket from distance; single-speed (walk/hike) has
-    // exactly one bucket, "all": see cardioActivities.ts's RankMode.
-    const bucket: RankBucket = rankMode === "distance-ladder" ? runRankValue(run.distanceM, run.durationS).category : "all";
-    rankResult = await recomputeRunRank(
-      db,
-      userId,
-      bucket,
-      activityType,
-      plausibility.multiplier,
-      plausibility.reason,
-    );
+      // Distance-ladder (running) picks its bucket from distance; single-speed (walk/hike) has
+      // exactly one bucket, "all": see cardioActivities.ts's RankMode.
+      bucket: rankMode === "distance-ladder" ? runRankValue(run.distanceM, run.durationS).category : "all",
+      plausibility: computeRunPlausibility({
+        distanceM: run.distanceM,
+        durationS: run.durationS,
+        points,
+        activityType,
+      }),
+    };
   }
 
-  return { ...inserted, rankResult };
+  // One transaction, so that a failure leaves no run behind that a retry would take for done.
+  return db.transaction(
+    (tx) => {
+      // Finite input can still overflow into a non-finite summary.
+      let inserted = insertRun(tx, userId, {
+        ...run,
+        avgPaceSPerKm: finiteOrNull(run.avgPaceSPerKm),
+        avgHr: finiteOrNull(run.avgHr),
+        elevationGainM: finiteOrNull(run.elevationGainM),
+      });
+      insertRunPoints(tx, inserted.id, points);
+      creditStreak(tx, userId, run.startedAt.toISOString().slice(0, 10), "run").run();
+
+      let rankResult: RecomputeResult | null = null;
+      if (ranked) {
+        const { activityType, bucket, plausibility } = ranked;
+        inserted = updateRunPlausibilityMultiplier(tx, inserted.id, plausibility.multiplier);
+        rankResult = recomputeRunRankInTransaction(
+          tx,
+          userId,
+          bucket,
+          activityType,
+          plausibility.multiplier,
+          plausibility.reason,
+        );
+      }
+
+      return { ...inserted, rankResult };
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export class UnsupportedFileFormatError extends Error {}
@@ -149,7 +164,8 @@ export interface HealthConnectImportInput {
 /** POST /api/runs/healthconnect: native in-app import via capacitor-health. */
 export async function importHealthConnectRun(db: LiftrDb, userId: string, input: HealthConnectImportInput) {
   const clientId = `healthconnect:${input.platformId}`;
-  const existing = await findRunByClientId(db, userId, clientId);
+  // No await may separate this check from persistRun, or two requests both pass it.
+  const existing = findRunByClientId(db, userId, clientId).sync();
   if (existing) return existing; // already imported this workout: idempotent, not an error
 
   const activityType: ActivityType = classifyHealthConnectWorkoutType(input.rawWorkoutType);

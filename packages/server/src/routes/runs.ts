@@ -63,6 +63,9 @@ export const healthConnectRunInput = z.object({
   points: z.array(healthConnectPointSchema).max(RUN_LIMITS.pointsMax).default([]),
 });
 
+/** A long watch route is far larger than the app-wide body limit. */
+const HEALTH_CONNECT_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
+
 const runIdParams = z.object({ id: z.string() });
 const okResponse = z.object({ ok: z.literal(true) });
 
@@ -137,7 +140,11 @@ export function registerRunRoutes(app: ZodFastifyInstance, db: AppDb) {
   // still a DB write triggering rank/streak/XP recompute).
   app.post(
     "/api/runs/healthconnect",
-    { config: userRateLimit(20, "1 minute"), schema: { body: healthConnectRunInput } },
+    {
+      bodyLimit: HEALTH_CONNECT_BODY_LIMIT_BYTES,
+      config: userRateLimit(20, "1 minute"),
+      schema: { body: healthConnectRunInput },
+    },
     async (req, reply) => {
       try {
         return await importHealthConnectRun(db, req.userId, {

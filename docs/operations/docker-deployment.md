@@ -50,6 +50,9 @@ The server believes that header from every address you list. Set it only if clie
 Liftr through the proxy alone, not with `LIFTR_HOST_BIND=0.0.0.0`. Otherwise a client can claim any
 address and avoid the per-address limit.
 
+A proxy can have its own body limit (nginx: 1 MB by default). Allow at least 20 MB, or the proxy
+rejects long GPS activities.
+
 ## 2. Start it
 
 ```bash

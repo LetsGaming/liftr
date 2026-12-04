@@ -149,7 +149,8 @@ app.
 - `Fastify({ bodyLimit: 1_048_576, ... })` caps every request body at 1MB (Fastify's own default,
   made explicit); free-text fields (`routine.name`, `workouts.notes`, `sets.notes`) additionally
   cap at 500 characters via their Zod schemas, so an oversized request cleanly `400`s/`413`s
-  instead of surfacing as a bare `500`.
+  instead of surfacing as a bare `500`. `POST /api/runs/healthconnect` alone allows 10 MiB for
+  long GPS routes. The auth check runs before the body is read.
 - Every response carries security headers via `@fastify/helmet` (`X-Content-Type-Options`,
   `X-Frame-Options`, `Strict-Transport-Security` over HTTPS): `contentSecurityPolicy` is left
   off since this server also serves the client PWA as static files and a hand-tuned CSP for that

@@ -214,6 +214,50 @@ describe("run routes", () => {
   });
 
   describe("POST /api/runs/healthconnect", () => {
+    it("accepts a long route over the 1 MiB default body limit", async () => {
+      const { app, db } = await createTestApp();
+      registerRunRoutes(app, db);
+      const points = Array.from({ length: 20_000 }, (_, i) => ({
+        t: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+        lat: 52 + i * 0.00003,
+        lon: 13,
+        ele: 34,
+        hr: 140,
+      }));
+      const payload = { platformId: "long", workoutType: "RUNNING", points };
+      expect(JSON.stringify(payload).length).toBeGreaterThan(1_048_576);
+
+      const res = await app.inject({ method: "POST", url: "/api/runs/healthconnect", payload });
+
+      expect(res.statusCode).toBe(200);
+    });
+
+    it("rejects a body over 10 MiB", async () => {
+      const { app, db } = await createTestApp();
+      registerRunRoutes(app, db);
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/runs/healthconnect",
+        payload: { platformId: "huge", workoutType: "RUNNING", name: "x".repeat(10 * 1024 * 1024) },
+      });
+
+      expect(res.statusCode).toBe(413);
+    });
+
+    it("keeps the 1 MiB limit on the manual run route", async () => {
+      const { app, db } = await createTestApp();
+      registerRunRoutes(app, db);
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/runs",
+        payload: { name: "x".repeat(1_048_576), startedAt: "2026-01-01T10:00:00Z", distanceM: 1000, durationS: 600 },
+      });
+
+      expect(res.statusCode).toBe(413);
+    });
+
     it("imports a Health Connect workout", async () => {
       const res = await app.inject({
         method: "POST",

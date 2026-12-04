@@ -303,7 +303,7 @@ describe("recomputeRunRank", () => {
       { category: "10k", sex: "male", tier: "apprentice", division: 3, threshold: 3.0, trust: "real" },
     ]);
     await logRun(1500);
-    await insertRun(db, OWNER_USER_ID, {
+    const tenK = insertRun(db, OWNER_USER_ID, {
       source: "gpx",
       activityType: "run",
       name: null,
@@ -312,9 +312,8 @@ describe("recomputeRunRank", () => {
       distanceM: 10000,
       durationS: 3000,
       avgPaceSPerKm: 300,
-    }).then(async (run) => {
-      await insertRunPoints(db, run.id, [{ idx: 0, t: Date.now(), lat: 52.0, lon: 13.0 }]);
     });
+    insertRunPoints(db, tenK.id, [{ idx: 0, t: Date.now(), lat: 52.0, lon: 13.0 }]);
 
     await recomputeRunRank(db, OWNER_USER_ID, "5k", "run");
     await recomputeRunRank(db, OWNER_USER_ID, "10k", "run");

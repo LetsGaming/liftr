@@ -1,5 +1,6 @@
 import { plannedRoutePoints, plannedRoutes, type LiftrDb } from "@liftr/db";
 import { and, eq, inArray } from "drizzle-orm";
+import { insertChunks } from "./chunk.js";
 
 /** Accepts either the top-level `LiftrDb` or a `db.transaction((tx) => ...)` callback's `tx`:
  *  both expose the same query-builder methods these write helpers use, but `tx`'s concrete type
@@ -92,19 +93,20 @@ export async function findPlannedRoutePointsForRoutes(
   return byRoute;
 }
 
-export async function insertPlannedRoute(db: LiftrDb, userId: string, values: NewPlannedRoute) {
-  const [route] = await db
+export function insertPlannedRoute(db: PlannedRouteDbClient, userId: string, values: NewPlannedRoute) {
+  const route = db
     .insert(plannedRoutes)
     .values({ ...values, userId, waypoints: JSON.stringify(values.waypoints) })
-    .returning();
+    .returning()
+    .get();
   if (!route) throw new Error("planned route insert failed");
   return { ...route, waypoints: values.waypoints };
 }
 
-/** No-op on an empty array, mirrors insertRunPoints. */
+/** No-op on an empty array. Call it in one transaction with the route row, mirrors insertRunPoints. */
 export function insertPlannedRoutePoints(db: PlannedRouteDbClient, routeId: string, points: RoutePoint[]) {
-  if (points.length === 0) return Promise.resolve();
-  return db.insert(plannedRoutePoints).values(points.map((p) => ({ ...p, routeId })));
+  const rows = points.map((p) => ({ ...p, routeId }));
+  for (const chunk of insertChunks(rows)) db.insert(plannedRoutePoints).values(chunk).run();
 }
 
 export function deletePlannedRoutePoints(db: PlannedRouteDbClient, routeId: string) {

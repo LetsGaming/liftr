@@ -68,7 +68,7 @@ describe("findActivePlannedRoutes", () => {
 describe("insertPlannedRoutePoints / findPlannedRoutePoints / deletePlannedRoutePoints", () => {
   it("no-ops on an empty array", async () => {
     const route = await newRoute();
-    await expect(insertPlannedRoutePoints(db, route.id, [])).resolves.not.toThrow();
+    expect(() => insertPlannedRoutePoints(db, route.id, [])).not.toThrow();
     expect(await findPlannedRoutePoints(db, route.id)).toEqual([]);
   });
 

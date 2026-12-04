@@ -28,6 +28,7 @@ import {
   type RankedActivityType,
 } from "@liftr/shared";
 import { computeRankCore } from "./rankAlgorithm.js";
+import type { DbClient } from "../repositories/dbClient.js";
 import {
   findRunStandardsForBucket,
   findLoggedRunsForBucket,
@@ -62,10 +63,26 @@ export async function recomputeRunRank(
   plausibilityMultiplier = 1,
   plausibilityReason: RunPlausibilityReason | null = null,
 ): Promise<RecomputeResult | null> {
+  return db.transaction(
+    (tx) => recomputeRunRankInTransaction(tx, userId, bucket, activityType, plausibilityMultiplier, plausibilityReason),
+    { behavior: "immediate" },
+  );
+}
+
+/** `recomputeRunRank` for a caller that already holds a transaction. Synchronous, because
+ *  better-sqlite3 commits as soon as the transaction callback returns. */
+export function recomputeRunRankInTransaction(
+  tx: DbClient,
+  userId: string,
+  bucket: RankBucket,
+  activityType: RankedActivityType,
+  plausibilityMultiplier = 1,
+  plausibilityReason: RunPlausibilityReason | null = null,
+): RecomputeResult | null {
   const def = cardioActivity(activityType);
 
-  const sex = await getUserSex(db, userId);
-  const thresholdRows = (await findRunStandardsForBucket(db, bucket, activityType)).filter((t) => t.sex === sex);
+  const sex = getUserSex(tx, userId);
+  const thresholdRows = findRunStandardsForBucket(tx, bucket, activityType).sync().filter((t) => t.sex === sex);
   if (thresholdRows.length === 0) {
     // A missing threshold table means every recompute for this bucket silently no-ops (import
     // still succeeds, XP/streak still credit: just no rank row) with no other trace anywhere,
@@ -81,7 +98,7 @@ export async function recomputeRunRank(
     trust: t.trust,
   }));
 
-  const allLoggedRuns = await findLoggedRunsForBucket(db, userId, bucket, activityType, { rankEligibleOnly: true });
+  const allLoggedRuns = findLoggedRunsForBucket(tx, userId, bucket, activityType, { rankEligibleOnly: true });
   // Single-speed activities additionally gate on the activity's minimum distance/duration: a
   // short walk still earns XP/streak (see runImportService.ts), it just never enters the rank
   // aggregate. Running has no such floor (isRankEligible returns true for every distance-ladder
@@ -114,7 +131,7 @@ export async function recomputeRunRank(
 
   const bestDayKey = bestRun.startedAt.toISOString().slice(0, 10);
 
-  const previousRank = await findRunRankByBucket(db, userId, bucket, activityType);
+  const previousRank = findRunRankByBucket(tx, userId, bucket, activityType).sync();
 
   // Ratchet-only peak snapshot, reconstructed from the prior runRanks row: same nullable-until-
   // fully-populated convention as rankService.ts's `storedPeak`. `e1rm` here holds the
@@ -174,17 +191,17 @@ export async function recomputeRunRank(
   const nextTargetSpeedMps = decayedNextTarget?.threshold ?? null;
 
   if (rankedUp && peak) {
-    await insertRunRankEvent(db, userId, {
+    insertRunRankEvent(tx, userId, {
       activityType,
       category: bucket,
       tier: peak.tier,
       division: peak.division,
       occurredAt: bestRun.startedAt,
       plausibilityReason,
-    });
+    }).run();
   }
 
-  await upsertRunRank(db, userId, bucket, activityType, {
+  upsertRunRank(tx, userId, bucket, activityType, {
     tier: currentBand.tier,
     division: currentBand.division,
     lp: currentBand.lp,
@@ -196,22 +213,22 @@ export async function recomputeRunRank(
     peakLp: peak?.lp ?? null,
     peakSpeedMps: peak?.e1rm ?? null,
     peakAchievedAt: peak ? new Date(peak.achievedAt) : null,
-  });
+  }).run();
 
   // PR detection: independently gated by prEligible, mirroring rankService.ts's PR hard-block:
   // a badly-flagged run cannot produce a PR record at all.
   let newPr: RecomputeResult["newPr"] = null;
   if (prEligible) {
-    const existingSpeedPr = await findBestRunPrByKind(db, userId, bucket, activityType, "speed");
+    const existingSpeedPr = findBestRunPrByKind(tx, userId, bucket, activityType, "speed").sync();
     if (!existingSpeedPr || bestSpeedMps > existingSpeedPr.value) {
-      await insertRunPr(db, userId, {
+      insertRunPr(tx, userId, {
         activityType,
         category: bucket,
         kind: "speed",
         value: bestSpeedMps,
         runId: bestRun.id,
         achievedAt: bestRun.startedAt,
-      });
+      }).run();
       newPr = { kind: "speed", value: bestSpeedMps };
     }
 
@@ -225,16 +242,16 @@ export async function recomputeRunRank(
     // raw 8K time as a "10K" record).
     if (def.rank.mode === "distance-ladder" && bucket !== "all") {
       const equivalentTimeS = RUN_CATEGORY_DISTANCE_M[bucket] / bestSpeedMps;
-      const existingTimePr = await findBestRunPrByKind(db, userId, bucket, activityType, "time");
+      const existingTimePr = findBestRunPrByKind(tx, userId, bucket, activityType, "time").sync();
       if (!existingTimePr || equivalentTimeS < existingTimePr.value) {
-        await insertRunPr(db, userId, {
+        insertRunPr(tx, userId, {
           activityType,
           category: bucket,
           kind: "time",
           value: equivalentTimeS,
           runId: bestRun.id,
           achievedAt: bestRun.startedAt,
-        });
+        }).run();
         if (!newPr) newPr = { kind: "time", value: equivalentTimeS };
       }
     }

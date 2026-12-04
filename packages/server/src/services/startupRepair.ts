@@ -18,18 +18,19 @@ type RunValues = Pick<RunRow, "distanceM" | "durationS" | "elevationGainM" | "av
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** Whether duration and climb were summed from a GPS track. A multi-day track legitimately exceeds
- *  the limits for values that a client states directly. A Health Connect run can have its summary
- *  and no stored points, so the summary counts as evidence of a track too. */
-function isTrackDerived(run: RunRow, hasPoints: boolean): boolean {
+/** Whether a run without points must have had them. An earlier version stored the run row before
+ *  the points, so a failed point insert left such a row. A file import always has points. A Health
+ *  Connect run without a route stores neither climb nor heart rate, so either one proves a route.
+ *  A routed run with neither looks like a route-less one and is kept. */
+function hasLostTrack(run: RunRow): boolean {
   if (run.source === "manual") return false;
-  if (run.source === "healthconnect") return hasPoints || run.elevationGainM != null || run.avgHr != null;
+  if (run.source === "healthconnect") return run.elevationGainM != null || run.avgHr != null;
   return true;
 }
 
-/** The corrected values, or null for a run that needs no correction. */
-function repairedRunValues(run: RunRow, hasPoints: boolean): RunValues | null {
-  const trackDerived = isTrackDerived(run, hasPoints);
+/** The corrected values, or null for a run that needs no correction. Duration and climb that were
+ *  summed from a GPS track can legitimately exceed the limits for values that a client states. */
+function repairedRunValues(run: RunRow, trackDerived: boolean): RunValues | null {
   const distanceM = clamp(run.distanceM, 0, RUN_LIMITS.importDistanceMaxM);
   const durationS =
     trackDerived && Number.isFinite(run.durationS) ? run.durationS : clamp(run.durationS, 0, RUN_LIMITS.durationMaxS);
@@ -58,14 +59,18 @@ function findRunRepairs(db: LiftrDb) {
       .all()
       .map((p) => p.runId),
   );
-  return db
-    .select()
-    .from(runs)
-    .all()
-    .flatMap((run) => {
-      const after = repairedRunValues(run, withPoints.has(run.id));
-      return after ? [{ run, after }] : [];
-    });
+  const lostTracks: RunRow[] = [];
+  const valueRepairs: { run: RunRow; after: RunValues }[] = [];
+  for (const run of db.select().from(runs).all()) {
+    const hasPoints = withPoints.has(run.id);
+    if (!hasPoints && hasLostTrack(run)) {
+      lostTracks.push(run);
+      continue;
+    }
+    const after = repairedRunValues(run, hasPoints);
+    if (after) valueRepairs.push({ run, after });
+  }
+  return { lostTracks, valueRepairs };
 }
 
 // SQLite reads 9e999 as Infinity. It stores NaN as NULL, so no other non-finite value exists.
@@ -80,22 +85,29 @@ function findBrokenPoints(db: LiftrDb) {
 }
 
 /** An impossible run value makes XP math meaningless, and a non-finite one breaks the responses
- *  that carry it. */
-export function repairImpossibleRunValues(db: LiftrDb, dbPath: string, log: RepairLog): void {
-  const runRepairs = findRunRepairs(db);
+ *  that carry it. A run that lost its track earns XP for a result that cannot be checked, and
+ *  blocks a Health Connect workout from being imported again.
+ *
+ *  Deleting such a run needs no other correction: it failed before its streak day and rank were
+ *  written, XP is computed from the stored runs, and run_prs cascades. */
+export function repairStoredRuns(db: LiftrDb, dbPath: string, log: RepairLog): void {
+  const { lostTracks, valueRepairs } = findRunRepairs(db);
   const brokenPoints = findBrokenPoints(db);
-  if (runRepairs.length === 0 && brokenPoints.length === 0) return;
+  if (lostTracks.length === 0 && valueRepairs.length === 0 && brokenPoints.length === 0) return;
 
   const stamp = new Date().toISOString().replaceAll(":", "-");
   const backupPath = path.join(path.dirname(dbPath), "backups", `liftr-before-repair-${stamp}.db`);
   backupDatabase(dbPath, backupPath);
   log.warn(
-    { backupPath, runCount: runRepairs.length, pointCount: brokenPoints.length },
-    "backed up the database before repairing run values",
+    { backupPath, deleteCount: lostTracks.length, runCount: valueRepairs.length, pointCount: brokenPoints.length },
+    "backed up the database before repairing runs",
   );
 
   db.transaction((tx) => {
-    for (const { run, after } of runRepairs) {
+    for (const run of lostTracks) {
+      tx.delete(runs).where(eq(runs.id, run.id)).run();
+    }
+    for (const { run, after } of valueRepairs) {
       tx.update(runs).set(after).where(eq(runs.id, run.id)).run();
     }
     for (const point of brokenPoints) {
@@ -106,7 +118,10 @@ export function repairImpossibleRunValues(db: LiftrDb, dbPath: string, log: Repa
     }
   });
 
-  for (const { run, after } of runRepairs) {
+  for (const { id: runId, userId, source, startedAt, distanceM, durationS } of lostTracks) {
+    log.warn({ runId, userId, source, startedAt, distanceM, durationS }, "deleted a run that lost its GPS track");
+  }
+  for (const { run, after } of valueRepairs) {
     const { distanceM, durationS, elevationGainM, avgPaceSPerKm, avgHr } = run;
     log.warn(
       { runId: run.id, before: { distanceM, durationS, elevationGainM, avgPaceSPerKm, avgHr }, after },

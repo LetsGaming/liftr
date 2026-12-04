@@ -1,5 +1,5 @@
 import { buildAvoidCorridor, haversineM, pathDistanceM } from "@liftr/shared";
-import { plannedRoutePoints, type LiftrDb } from "@liftr/db";
+import type { LiftrDb } from "@liftr/db";
 import type { FastifyBaseLogger } from "fastify";
 import { env } from "../env.js";
 import { fetchOrsRoute, OrsUnavailableError, type OrsRouteResult } from "../lib/openRouteService.js";
@@ -123,16 +123,19 @@ export async function createPlannedRoute(
   logger: FastifyBaseLogger,
 ) {
   const geometry = await computeGeometry(input.waypoints, logger);
-  const route = await insertPlannedRoute(db, userId, {
-    name: input.name,
-    orderIndex: input.orderIndex,
-    waypoints: input.waypoints,
-    distanceM: geometry.distanceM,
-    elevationGainM: geometry.elevationGainM,
-    geometrySource: geometry.geometrySource,
-    computedAt: new Date(),
+  const route = db.transaction((tx) => {
+    const inserted = insertPlannedRoute(tx, userId, {
+      name: input.name,
+      orderIndex: input.orderIndex,
+      waypoints: input.waypoints,
+      distanceM: geometry.distanceM,
+      elevationGainM: geometry.elevationGainM,
+      geometrySource: geometry.geometrySource,
+      computedAt: new Date(),
+    });
+    insertPlannedRoutePoints(tx, inserted.id, geometry.points);
+    return inserted;
   });
-  await insertPlannedRoutePoints(db, route.id, geometry.points);
   return { ...route, points: geometry.points };
 }
 
@@ -174,14 +177,6 @@ export async function updatePlannedRoute(
       computedAt: new Date(),
     }).run();
     deletePlannedRoutePoints(tx, id).run();
-    // Inlined rather than routed through insertPlannedRoutePoints: that helper's no-op-on-empty
-    // guard returns a plain Promise for the empty case (fine for its other, non-transactional
-    // callers), which isn't a runnable query builder: this guard is equivalent, just expressed
-    // so every branch here stays a synchronous .run() call.
-    if (geometry.points.length > 0) {
-      tx.insert(plannedRoutePoints)
-        .values(geometry.points.map((p) => ({ ...p, routeId: id })))
-        .run();
-    }
+    insertPlannedRoutePoints(tx, id, geometry.points);
   });
 }

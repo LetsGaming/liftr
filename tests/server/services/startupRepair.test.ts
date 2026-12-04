@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { createDb, OWNER_USER_ID, runMigrations, runPoints, runs, type LiftrDb } from "@liftr/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { repairImpossibleRunValues } from "~server/services/startupRepair.js";
+import { repairStoredRuns } from "~server/services/startupRepair.js";
 
-describe("repairImpossibleRunValues", () => {
+describe("repairStoredRuns", () => {
   let dir: string;
   let dbPath: string;
   let db: LiftrDb;
@@ -25,7 +25,8 @@ describe("repairImpossibleRunValues", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function seedRun(id: string, overrides: Partial<typeof runs.$inferInsert> = {}) {
+  /** A tracked run gets one point, so that it does not count as a run that lost its track. */
+  async function seedRun(id: string, overrides: Partial<typeof runs.$inferInsert> = {}, { track = true } = {}) {
     await db.insert(runs).values({
       id,
       userId: OWNER_USER_ID,
@@ -38,18 +39,24 @@ describe("repairImpossibleRunValues", () => {
       clientId: id,
       ...overrides,
     });
+    if (track && overrides.source !== "manual") await db.insert(runPoints).values({ ...point, runId: id });
   }
+
+  const point = { idx: 0, t: new Date(0), lat: 52, lon: 13 };
+  const runIds = async () => (await db.select().from(runs)).map((run) => run.id).sort();
+  const loggedRunIds = () => log.warn.mock.calls.flatMap(([details]) => (details.runId ? [details.runId] : [])).sort();
 
   const findRun = async (id: string) => (await db.select().from(runs).where(eq(runs.id, id)))[0]!;
   const backups = () => (existsSync(join(dir, "backups")) ? readdirSync(join(dir, "backups")) : []);
 
   it("clamps impossible values and leaves other runs alone", async () => {
-    await seedRun("huge", { distanceM: 1e300, durationS: Infinity, elevationGainM: null, avgPaceSPerKm: Infinity });
+    const huge = { distanceM: 1e300, durationS: Infinity, elevationGainM: null, avgPaceSPerKm: Infinity };
+    await seedRun("huge", huge, { track: false });
     await seedRun("negative", { source: "manual", distanceM: -5, durationS: -1, elevationGainM: -1e9 });
     await seedRun("fine");
     const fine = await findRun("fine");
 
-    repairImpossibleRunValues(db, dbPath, log);
+    repairStoredRuns(db, dbPath, log);
 
     expect(await findRun("huge")).toMatchObject({
       distanceM: 1_000_000,
@@ -64,30 +71,24 @@ describe("repairImpossibleRunValues", () => {
       avgPaceSPerKm: null,
     });
     expect(await findRun("fine")).toEqual(fine);
-    const loggedRunIds = log.warn.mock.calls.flatMap(([details]) => (details.runId ? [details.runId] : []));
-    expect(loggedRunIds.sort()).toEqual(["huge", "negative"]);
+    expect(loggedRunIds()).toEqual(["huge", "negative"]);
   });
 
   it("keeps the measured duration and climb of a file import", async () => {
     await seedRun("multiday", { source: "gpx", distanceM: 330_000, durationS: 200_000, elevationGainM: 24_000 });
     const before = await findRun("multiday");
 
-    repairImpossibleRunValues(db, dbPath, log);
+    repairStoredRuns(db, dbPath, log);
 
     expect(await findRun("multiday")).toEqual(before);
     expect(backups()).toEqual([]);
   });
 
-  it.each([
-    ["a climb", { elevationGainM: 24_000 }, false],
-    ["a heart rate", { elevationGainM: null, avgHr: 130 }, false],
-    ["stored points", { elevationGainM: null }, true],
-  ])("keeps the duration of a long routed Health Connect run with %s", async (_label, values, withPoint) => {
-    await seedRun("routed", { distanceM: 330_000, durationS: 200_000, ...values });
-    if (withPoint) await db.insert(runPoints).values({ runId: "routed", idx: 0, t: new Date(0), lat: 52, lon: 13 });
+  it("keeps the duration of a long routed Health Connect run", async () => {
+    await seedRun("routed", { distanceM: 330_000, durationS: 200_000, elevationGainM: null });
     const before = await findRun("routed");
 
-    repairImpossibleRunValues(db, dbPath, log);
+    repairStoredRuns(db, dbPath, log);
 
     expect(await findRun("routed")).toEqual(before);
     expect(backups()).toEqual([]);
@@ -98,7 +99,7 @@ describe("repairImpossibleRunValues", () => {
     async (source) => {
       await seedRun("broken", { source, avgPaceSPerKm: Infinity, avgHr: Infinity, elevationGainM: -Infinity });
 
-      repairImpossibleRunValues(db, dbPath, log);
+      repairStoredRuns(db, dbPath, log);
 
       expect(await findRun("broken")).toMatchObject({
         distanceM: 5000,
@@ -112,15 +113,14 @@ describe("repairImpossibleRunValues", () => {
   );
 
   it("nulls non-finite point values, once", async () => {
-    await seedRun("track", { source: "gpx" });
-    const point = { runId: "track", t: new Date(0), lat: 52, lon: 13 };
+    await seedRun("track", { source: "gpx" }, { track: false });
     await db.insert(runPoints).values([
-      { ...point, idx: 0, ele: Infinity, hr: 140, cadence: 80 },
-      { ...point, idx: 1, ele: 34, hr: -Infinity, cadence: Infinity },
+      { ...point, runId: "track", idx: 0, ele: Infinity, hr: 140, cadence: 80 },
+      { ...point, runId: "track", idx: 1, ele: 34, hr: -Infinity, cadence: Infinity },
     ]);
 
-    repairImpossibleRunValues(db, dbPath, log);
-    repairImpossibleRunValues(db, dbPath, log);
+    repairStoredRuns(db, dbPath, log);
+    repairStoredRuns(db, dbPath, log);
 
     expect(await db.select().from(runPoints).orderBy(runPoints.idx)).toMatchObject([
       { ele: null, hr: 140, cadence: 80 },
@@ -133,7 +133,7 @@ describe("repairImpossibleRunValues", () => {
   it("backs up the unrepaired database before it changes a row", async () => {
     await seedRun("huge", { distanceM: 1e300 });
 
-    repairImpossibleRunValues(db, dbPath, log);
+    repairStoredRuns(db, dbPath, log);
 
     const [name, ...rest] = backups();
     expect(rest).toEqual([]);
@@ -148,7 +148,7 @@ describe("repairImpossibleRunValues", () => {
   it("takes no backup when there is nothing to repair", async () => {
     await seedRun("fine");
 
-    repairImpossibleRunValues(db, dbPath, log);
+    repairStoredRuns(db, dbPath, log);
 
     expect(backups()).toEqual([]);
     expect(log.warn).not.toHaveBeenCalled();
@@ -156,22 +156,97 @@ describe("repairImpossibleRunValues", () => {
 
   it("changes nothing on a second run", async () => {
     await seedRun("huge", { distanceM: 1e300 });
-    repairImpossibleRunValues(db, dbPath, log);
+    repairStoredRuns(db, dbPath, log);
     const repaired = await findRun("huge");
     log.warn.mockClear();
 
-    repairImpossibleRunValues(db, dbPath, log);
+    repairStoredRuns(db, dbPath, log);
 
     expect(await findRun("huge")).toEqual(repaired);
     expect(backups()).toHaveLength(1);
     expect(log.warn).not.toHaveBeenCalled();
   });
 
+  describe("runs that lost their track", () => {
+    const lost = { track: false };
+
+    it.each([
+      ["a GPX import", { source: "gpx" as const, elevationGainM: null }],
+      ["a FIT import", { source: "fit" as const, elevationGainM: null }],
+      ["a watch run with a climb", { elevationGainM: 0 }],
+      ["a watch run with a heart rate", { elevationGainM: null, avgHr: 130 }],
+      ["a watch run with a non-finite heart rate", { elevationGainM: null, avgHr: Infinity }],
+    ])("deletes %s without points", async (_label, values) => {
+      await seedRun("lost", values, lost);
+
+      repairStoredRuns(db, dbPath, log);
+
+      expect(await runIds()).toEqual([]);
+      expect(loggedRunIds()).toEqual(["lost"]);
+    });
+
+    it("keeps manual runs, watch runs without a route and runs with points", async () => {
+      await seedRun("manual", { source: "manual" }, lost);
+      await seedRun("manual-hr", { source: "manual", avgHr: 130 }, lost);
+      await seedRun("routeless", { elevationGainM: null, avgHr: null }, lost);
+      // A route without altitude and heart rate looks the same as a run without a route.
+      await seedRun("indistinct", { elevationGainM: null, avgHr: null, plausibilityMultiplier: null }, lost);
+      await seedRun("gpx", { source: "gpx" });
+      await seedRun("watch", { avgHr: 130 });
+
+      repairStoredRuns(db, dbPath, log);
+
+      expect(await runIds()).toEqual(["gpx", "indistinct", "manual", "manual-hr", "routeless", "watch"]);
+      expect(backups()).toEqual([]);
+      expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    it("saves the deleted run in the backup and logs one line per run", async () => {
+      await seedRun("first", { source: "gpx" }, lost);
+      await seedRun("second", { source: "fit", distanceM: 1e300 }, lost);
+
+      repairStoredRuns(db, dbPath, log);
+
+      expect(loggedRunIds()).toEqual(["first", "second"]);
+      const [name, ...rest] = backups();
+      expect(rest).toEqual([]);
+      const copy = createDb(join(dir, "backups", name!));
+      try {
+        expect((await copy.select().from(runs)).map((run) => run.id).sort()).toEqual(["first", "second"]);
+      } finally {
+        copy.$client.close();
+      }
+    });
+
+    it("the repair run twice changes nothing the second time", async () => {
+      await seedRun("lost", { source: "gpx" }, lost);
+      await seedRun("kept", { source: "gpx" });
+      repairStoredRuns(db, dbPath, log);
+      const after = await db.select().from(runs);
+      log.warn.mockClear();
+
+      repairStoredRuns(db, dbPath, log);
+
+      expect(await db.select().from(runs)).toEqual(after);
+      expect(await runIds()).toEqual(["kept"]);
+      expect(backups()).toHaveLength(1);
+      expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    it("deletes no run when the backup fails", async () => {
+      await seedRun("lost", { source: "gpx" }, lost);
+      writeFileSync(join(dir, "backups"), "not a directory");
+
+      expect(() => repairStoredRuns(db, dbPath, log)).toThrow();
+      expect(await runIds()).toEqual(["lost"]);
+    });
+  });
+
   it("changes no row when the backup fails", async () => {
     await seedRun("huge", { distanceM: 1e300 });
     writeFileSync(join(dir, "backups"), "not a directory");
 
-    expect(() => repairImpossibleRunValues(db, dbPath, log)).toThrow();
+    expect(() => repairStoredRuns(db, dbPath, log)).toThrow();
     expect((await findRun("huge")).distanceM).toBe(1e300);
   });
 });

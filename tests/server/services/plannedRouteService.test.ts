@@ -274,3 +274,41 @@ describe("updatePlannedRoute", () => {
     expect(points).toHaveLength(3);
   });
 });
+
+describe("long planned routes", () => {
+  const long = Array.from({ length: 10_000 }, (_, i) => ({ lat: 52 + i * 0.00001, lon: 13 }));
+  const failLastPoint = () =>
+    db.$client.exec(
+      "CREATE TRIGGER fail_point BEFORE INSERT ON planned_route_points WHEN NEW.idx = 9999 BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+  const create = (points: typeof long) =>
+    createPlannedRoute(db, OWNER_USER_ID, { name: "Long", orderIndex: 0, waypoints: points }, noopLogger);
+
+  it("stores every point on create and on update", async () => {
+    const route = await create(long);
+    expect(await findPlannedRoutePoints(db, route.id)).toHaveLength(10_000);
+
+    await updatePlannedRoute(db, OWNER_USER_ID, route.id, { waypoints: long.slice(1) }, noopLogger);
+
+    expect(await findPlannedRoutePoints(db, route.id)).toHaveLength(9999);
+  });
+
+  it("leaves no route row when a point insert fails", async () => {
+    failLastPoint();
+
+    await expect(create(long)).rejects.toThrow("disk full");
+
+    expect(await db.query.plannedRoutes.findMany()).toEqual([]);
+  });
+
+  it("keeps the old points when an update fails", async () => {
+    const route = await create(waypoints.map((w) => ({ ...w })));
+    failLastPoint();
+
+    await expect(updatePlannedRoute(db, OWNER_USER_ID, route.id, { waypoints: long }, noopLogger)).rejects.toThrow(
+      "disk full",
+    );
+
+    expect(await findPlannedRoutePoints(db, route.id)).toHaveLength(2);
+  });
+});

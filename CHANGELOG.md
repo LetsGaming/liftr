@@ -15,8 +15,14 @@ cut.
 - First-time setup now asks for a setup code from `docker compose logs liftr`, so update the app on your phone before you set up a new server with it. The log shows the code until the owner password is set.
 - One client address now gets at most 60 login tries in 15 minutes, and behind a reverse proxy without `LIFTR_TRUST_PROXY` the whole household shares them. Set it to the proxy's address to count each person on their own.
 
+### Removed
+
+- Runs that an earlier version saved without their GPS track are deleted when the server starts, so import those files or watch workouts again. The server first saves a backup in a `backups` folder next to the database and logs one line for each deleted run. Manual runs and watch workouts without a route stay. For a watch workout of the last 90 days, use the recheck buttons on the Diagnostics page in the app.
+
 ### Fixed
 
+- Long GPS activities of more than about an hour of recording now save completely, instead of failing and leaving a run without its track. This also applies to long planned routes.
+- A long watch workout is no longer rejected as too large.
 - Security: many logins at the same time could run the server out of memory. It now checks only two passwords at once and asks further requests to retry.
 - Security: ten wrong passwords from one place no longer lock the same user out everywhere.
 - Security: only one person can claim a new server, also if two try at the same moment.

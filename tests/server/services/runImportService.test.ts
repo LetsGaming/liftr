@@ -414,3 +414,80 @@ describe("values that a run response cannot carry", () => {
     expect([manual.avgPaceSPerKm, watch.avgPaceSPerKm]).toEqual([null, null]);
   });
 });
+
+describe("long activities", () => {
+  const LONG = 20_000;
+  const start = Date.parse("2026-09-02T08:00:00Z");
+  // About 3.3 m/s at 1 Hz.
+  const longRoute: HealthConnectPoint[] = Array.from({ length: LONG }, (_, i) => ({
+    t: new Date(start + i * 1000),
+    lat: 52 + i * 0.00003,
+    lon: 13,
+    ele: 34,
+    hr: 140,
+  }));
+  const input = {
+    platformId: "long",
+    name: "Long hike",
+    rawWorkoutType: "RUNNING",
+    startedAt: null,
+    distanceM: null,
+    durationS: null,
+    points: longRoute,
+  };
+
+  const failPointInsert = (idx: number) =>
+    db.$client.exec(
+      `CREATE TRIGGER fail_point BEFORE INSERT ON run_points WHEN NEW.idx = ${idx} BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+    );
+
+  const countRows = async () => ({
+    runs: (await db.select().from(runs)).length,
+    points: db.$client.prepare("SELECT count(*) AS n FROM run_points").pluck().get() as number,
+    streaks: (await db.select().from(streaks)).length,
+  });
+
+  it("stores a 20000-point run", async () => {
+    const result = await importHealthConnectRun(db, OWNER_USER_ID, input);
+
+    expect(await countRows()).toEqual({ runs: 1, points: LONG, streaks: 1 });
+    expect(result.plausibilityMultiplier).not.toBeNull();
+  });
+
+  it("a failed point insert leaves no run row", async () => {
+    failPointInsert(LONG - 1);
+
+    await expect(importHealthConnectRun(db, OWNER_USER_ID, input)).rejects.toThrow("disk full");
+
+    expect(await countRows()).toEqual({ runs: 0, points: 0, streaks: 0 });
+  });
+
+  it("a retry after failure stores all points", async () => {
+    failPointInsert(LONG - 1);
+    await expect(importHealthConnectRun(db, OWNER_USER_ID, input)).rejects.toThrow("disk full");
+    db.$client.exec("DROP TRIGGER fail_point");
+
+    await importHealthConnectRun(db, OWNER_USER_ID, input);
+
+    expect(await countRows()).toEqual({ runs: 1, points: LONG, streaks: 1 });
+  });
+
+  it("a failed rank write leaves no run, points or streak", async () => {
+    await db.insert(runStandards).values({
+      category: "10k",
+      activityType: "run",
+      sex: "male",
+      tier: "initiate",
+      division: 3,
+      threshold: 0.1,
+      trust: "real",
+    });
+    db.$client.exec("CREATE TRIGGER fail_rank BEFORE INSERT ON run_ranks BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    // The 10k bucket needs a distance near 10 km.
+    const points = longRoute.slice(0, 3000);
+
+    await expect(importHealthConnectRun(db, OWNER_USER_ID, { ...input, points })).rejects.toThrow("disk full");
+
+    expect(await countRows()).toEqual({ runs: 0, points: 0, streaks: 0 });
+  });
+});
