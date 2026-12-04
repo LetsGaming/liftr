@@ -16,15 +16,12 @@ updates:
       # TypeScript 7 removes baseUrl, which tsconfig.base.json uses.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # vitest.config.ts uses environmentMatchGlobs, which newer majors do not have.
+      # vitest.config.ts uses environmentMatchGlobs. Vitest 3 deprecates it and Vitest 5 does not have it.
       - dependency-name: "vitest"
         update-types: ["version-update:semver-major"]
       # jsdom 31 serializes line-clamp styles differently and fails a component test.
       - dependency-name: "jsdom"
         update-types: ["version-update:semver-major"]
-      # 6.1 fails to transform .vue files under the Vite 5 that vitest 2 uses.
-      - dependency-name: "@vitejs/plugin-vue"
-        versions: [">=6.1.0"]
       # patches/capacitor-health.patch targets 8.2.0 and needs a device to verify a new version.
       - dependency-name: "capacitor-health"
         versions: [">8.2.0"]
