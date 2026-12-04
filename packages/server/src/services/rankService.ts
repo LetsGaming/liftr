@@ -17,6 +17,7 @@ import {
 } from "@liftr/shared";
 import { computeRankCore } from "./rankAlgorithm.js";
 import { findLatestBodyweightLog } from "../repositories/bodyweightRepository.js";
+import type { DbClient } from "../repositories/dbClient.js";
 import {
   findBestPrByKind,
   findExerciseById,
@@ -50,11 +51,11 @@ export const PEAK_ELIGIBILITY_FLOOR = 0.3;
  */
 export const PR_ELIGIBILITY_FLOOR = 0.5;
 
-export async function getCurrentBodyweightKg(db: LiftrDb, userId: string): Promise<number> {
-  const latest = await findLatestBodyweightLog(db, userId);
+export function getCurrentBodyweightKg(db: DbClient, userId: string): number {
+  const latest = findLatestBodyweightLog(db, userId).sync();
   if (latest) return latest.weightKg;
 
-  const defaultKg = await readJsonSetting<number>(db, userId, "defaultBodyweightKg");
+  const defaultKg = readJsonSetting<number>(db, userId, "defaultBodyweightKg");
   if (defaultKg != null) return Number(defaultKg);
 
   return FALLBACK_BODYWEIGHT_KG;
@@ -66,8 +67,8 @@ export async function getCurrentBodyweightKg(db: LiftrDb, userId: string): Promi
  * FEMALE_ANCHOR_STANDARDS existed, so an unset profile keeps today's behavior rather than
  * silently guessing.
  */
-export async function getUserSex(db: LiftrDb, userId: string): Promise<"male" | "female"> {
-  const profile = await readJsonSetting<Profile>(db, userId, "profile");
+export function getUserSex(db: DbClient, userId: string): "male" | "female" {
+  const profile = readJsonSetting<Profile>(db, userId, "profile");
   return profile?.sex ?? "male";
 }
 
@@ -97,11 +98,28 @@ export async function recomputeRankForExercise(
   plausibilityMultiplier = 1,
   plausibilityReason: PlausibilityReason | null = null,
 ): Promise<RecomputeResult | null> {
-  const exercise = await findExerciseById(db, exerciseId);
+  // "Read the previous rank and PR, decide, write" must not interleave with a second recompute, or
+  // both report the same rank-up. `immediate` takes the write lock before the first read.
+  return db.transaction(
+    (tx) => recomputeRankInTransaction(tx, userId, exerciseId, plausibilityMultiplier, plausibilityReason),
+    { behavior: "immediate" },
+  );
+}
+
+/** `recomputeRankForExercise` for a caller that already holds a transaction. Synchronous, because
+ *  better-sqlite3 commits as soon as the transaction callback returns. */
+export function recomputeRankInTransaction(
+  tx: DbClient,
+  userId: string,
+  exerciseId: string,
+  plausibilityMultiplier = 1,
+  plausibilityReason: PlausibilityReason | null = null,
+): RecomputeResult | null {
+  const exercise = findExerciseById(tx, exerciseId).sync();
   if (!exercise) return null;
 
-  const sex = await getUserSex(db, userId);
-  const thresholdRows = await findStandardsForExercise(db, exerciseId, sex);
+  const sex = getUserSex(tx, userId);
+  const thresholdRows = findStandardsForExercise(tx, exerciseId, sex).sync();
   if (thresholdRows.length === 0) return null; // e.g. plank/side-plank: no metric modeled yet
 
   const thresholds: StandardThreshold[] = thresholdRows.map((t) => ({
@@ -111,11 +129,11 @@ export async function recomputeRankForExercise(
     trust: t.trust,
   }));
 
-  const loggedSets = await findLoggedSetsForExercise(db, userId, exerciseId);
+  const loggedSets = findLoggedSetsForExercise(tx, userId, exerciseId).all();
   if (loggedSets.length === 0) return null;
 
   const metric = thresholdRows[0]!.metric;
-  const bodyweightKg = await getCurrentBodyweightKg(db, userId);
+  const bodyweightKg = getCurrentBodyweightKg(tx, userId);
 
   let bestValue = -Infinity;
   let bestSet: (typeof loggedSets)[number] | null = null;
@@ -217,146 +235,121 @@ export async function recomputeRankForExercise(
 
   const prKind = metric === "reps" ? "reps" : "e1rm";
 
-  // Race-closing transaction: everything above this point is read-only and idempotent to re-read
-  // (daily-best/corroboration history, standards, bodyweight), so it stays plain `await`ed I/O
-  // outside any transaction. But "read the current rank/PR -> decide if this is a rank-up/PR ->
-  // write the new rank + rankEvents/prs row" is the part that raced (see this function's own
-  // doc comment history / the task this was fixed under): two overlapping recomputes for the same
-  // exercise could both read the same stale previous rank before either wrote, independently
-  // decide a rank-up occurred, and both write: duplicate rankEvents rows, or one write silently
-  // clobbering the other. Wrapping that whole read-decide-write sequence in one *synchronous*
-  // `db.transaction()` closes it: SQLite serializes transactions, so a second, overlapping call
-  // blocks until the first one's write has committed, then re-reads the now-updated row instead of
-  // racing against a stale one.
-  //
-  // better-sqlite3's `db.transaction()` callback must be fully synchronous: the native binding
-  // commits as soon as the callback returns, and an async callback returns a pending Promise
-  // immediately (on the first `await`), which better-sqlite3 does NOT wait for, silently breaking
-  // the transaction boundary. So every read/write below drives its Drizzle query builder to
-  // completion via `.sync()`/`.run()` rather than `await` (see plannedRouteService.ts's
-  // `updatePlannedRoute` for the same idiom).
-  return db.transaction((tx) => {
-    // Read fresh, inside the transaction: NOT reusing an earlier async read of `previousRank`,
-    // which would reintroduce the exact TOCTOU (time-of-check-to-time-of-use) gap this transaction
-    // exists to close.
-    const previousRank = findRankByExerciseId(tx, userId, exerciseId).sync();
+  const previousRank = findRankByExerciseId(tx, userId, exerciseId).sync();
 
-    // Ratchet-only peak snapshot: peak is locked in at the moment it's achieved and never
-    // recomputed retroactively against today's bodyweight, so a legitimate bodyweight increase
-    // alone can never erase a peak. `storedPeak` is null for a brand-new exercise (or one with no
-    // prior peak yet): `ratchetPeak`'s own corroboration gate applies here exactly like
-    // everywhere else (`if (!isCorroborated) return storedPeak`), so a genuinely first-ever
-    // session does NOT seed a peak by itself; it stays null until a second, separate day matches
-    // or exceeds it (see the corroboration block below and
-    // tests/server/services/rankAntiCheat.test.ts).
-    const storedPeak =
-      previousRank?.peakTier != null &&
-      previousRank.peakDivision != null &&
-      previousRank.peakLp != null &&
-      previousRank.peakE1rm != null &&
-      previousRank.peakAchievedAt != null
-        ? {
-            tier: previousRank.peakTier,
-            division: previousRank.peakDivision,
-            lp: previousRank.peakLp,
-            e1rm: previousRank.peakE1rm,
-            achievedAt: previousRank.peakAchievedAt.getTime(),
-          }
-        : null;
-
-    const previousCurrentBand = previousRank
-      ? { tier: previousRank.tier, division: previousRank.division, lp: previousRank.lp }
+  // Ratchet-only peak snapshot: peak is locked in at the moment it's achieved and never
+  // recomputed retroactively against today's bodyweight, so a legitimate bodyweight increase
+  // alone can never erase a peak. `storedPeak` is null for a brand-new exercise (or one with no
+  // prior peak yet): `ratchetPeak`'s own corroboration gate applies here exactly like
+  // everywhere else (`if (!isCorroborated) return storedPeak`), so a genuinely first-ever
+  // session does NOT seed a peak by itself; it stays null until a second, separate day matches
+  // or exceeds it (see the corroboration block below and
+  // tests/server/services/rankAntiCheat.test.ts).
+  const storedPeak =
+    previousRank?.peakTier != null &&
+    previousRank.peakDivision != null &&
+    previousRank.peakLp != null &&
+    previousRank.peakE1rm != null &&
+    previousRank.peakAchievedAt != null
+      ? {
+          tier: previousRank.peakTier,
+          division: previousRank.peakDivision,
+          lp: previousRank.peakLp,
+          e1rm: previousRank.peakE1rm,
+          achievedAt: previousRank.peakAchievedAt.getTime(),
+        }
       : null;
 
-    const { rank, peak, rankedUp, currentBand } = computeRankCore({
-      thresholds,
-      dailyBest,
-      bestValue,
-      peakMetricValue: bestE1rm,
-      bestDayKey,
-      bestAchievedAtMs: bestSet.loggedAt.getTime(),
-      storedPeak,
-      previousCurrentBand,
-      peakEligible,
-      plausibilityMultiplier,
-      daysSinceLastTrained,
-    });
+  const previousCurrentBand = previousRank
+    ? { tier: previousRank.tier, division: previousRank.division, lp: previousRank.lp }
+    : null;
 
-    // Next-target predictions follow the *decayed* current band, not the freshly-resolved naive
-    // value: a softened display would otherwise show a next target the lifter has technically
-    // already cleared.
-    const currentOrdinal = ordinal(currentBand.tier, currentBand.division);
-    const decayedNextTarget = nextTargetAtOrdinal(thresholds, currentOrdinal);
-    const nextTargetWeightKg =
-      metric === "load_ratio" && decayedNextTarget
-        ? nextLoadTarget(decayedNextTarget.threshold, bodyweightKg, preferredReps).weightKg
-        : null;
-    const nextTargetReps =
-      metric === "load_ratio" && decayedNextTarget
-        ? nextLoadTarget(decayedNextTarget.threshold, bodyweightKg, preferredReps).reps
-        : metric === "reps"
-          ? (decayedNextTarget?.threshold ?? null)
-          : null;
-
-    // Read-only history of this rank-up: not a new reward mechanic, just a log of the event
-    // `rankedUp` above already detects. Fires exactly once per genuine peak
-    // tier/division change, never per set logged and never on a decay-only recompute (decay can
-    // only move `currentBand`, which `rankedUp` no longer depends on).
-    if (rankedUp && peak) {
-      insertRankEvent(tx, userId, {
-        exerciseId,
-        tier: peak.tier,
-        division: peak.division,
-        occurredAt: bestSet.loggedAt,
-        plausibilityReason,
-      }).run();
-    }
-
-    upsertRank(tx, userId, {
-      exerciseId,
-      tier: currentBand.tier,
-      division: currentBand.division,
-      lp: currentBand.lp,
-      e1rm: bestE1rm,
-      trust: rank.trust,
-      nextTargetWeightKg,
-      nextTargetReps,
-      peakTier: peak?.tier ?? null,
-      peakDivision: peak?.division ?? null,
-      peakLp: peak?.lp ?? null,
-      peakE1rm: peak?.e1rm ?? null,
-      peakAchievedAt: peak ? new Date(peak.achievedAt) : null,
-    }).run();
-
-    // PR detection: a new best e1RM (or, for rep-based exercises, a new best rep count) is a PR:
-    // but only when this session clears PR_ELIGIBILITY_FLOOR above. A badly-flagged session
-    // cannot produce a PR record at all, not merely a discounted one: `bestE1rm` itself is never
-    // discounted (unlike XP/LP), so without this gate a fabricated or mis-entered set would still
-    // write a permanent PR row even while its XP/LP contribution was heavily reduced. Read fresh
-    // (inside the transaction, same TOCTOU reasoning as `previousRank` above) rather than reusing
-    // an earlier async read.
-    const existingPr = findBestPrByKind(tx, userId, exerciseId, prKind).sync();
-    let newPr: RecomputeResult["newPr"] = null;
-    if (prEligible && (!existingPr || bestE1rm > existingPr.value)) {
-      insertPr(tx, userId, {
-        exerciseId,
-        kind: prKind,
-        value: bestE1rm,
-        setId: bestSet.id,
-        achievedAt: bestSet.loggedAt,
-      }).run();
-      newPr = { kind: prKind, value: bestE1rm };
-    }
-
-    return {
-      rankedUp,
-      newPr,
-      tier: currentBand.tier,
-      division: currentBand.division,
-      lp: currentBand.lp,
-      prevLp: previousRank?.lp ?? 0,
-    };
+  const { rank, peak, rankedUp, currentBand } = computeRankCore({
+    thresholds,
+    dailyBest,
+    bestValue,
+    peakMetricValue: bestE1rm,
+    bestDayKey,
+    bestAchievedAtMs: bestSet.loggedAt.getTime(),
+    storedPeak,
+    previousCurrentBand,
+    peakEligible,
+    plausibilityMultiplier,
+    daysSinceLastTrained,
   });
+
+  // Next-target predictions follow the *decayed* current band, not the freshly-resolved naive
+  // value: a softened display would otherwise show a next target the lifter has technically
+  // already cleared.
+  const currentOrdinal = ordinal(currentBand.tier, currentBand.division);
+  const decayedNextTarget = nextTargetAtOrdinal(thresholds, currentOrdinal);
+  const nextTargetWeightKg =
+    metric === "load_ratio" && decayedNextTarget
+      ? nextLoadTarget(decayedNextTarget.threshold, bodyweightKg, preferredReps).weightKg
+      : null;
+  const nextTargetReps =
+    metric === "load_ratio" && decayedNextTarget
+      ? nextLoadTarget(decayedNextTarget.threshold, bodyweightKg, preferredReps).reps
+      : metric === "reps"
+        ? (decayedNextTarget?.threshold ?? null)
+        : null;
+
+  // Read-only history of this rank-up: not a new reward mechanic, just a log of the event
+  // `rankedUp` above already detects. Fires exactly once per genuine peak
+  // tier/division change, never per set logged and never on a decay-only recompute (decay can
+  // only move `currentBand`, which `rankedUp` no longer depends on).
+  if (rankedUp && peak) {
+    insertRankEvent(tx, userId, {
+      exerciseId,
+      tier: peak.tier,
+      division: peak.division,
+      occurredAt: bestSet.loggedAt,
+      plausibilityReason,
+    }).run();
+  }
+
+  upsertRank(tx, userId, {
+    exerciseId,
+    tier: currentBand.tier,
+    division: currentBand.division,
+    lp: currentBand.lp,
+    e1rm: bestE1rm,
+    trust: rank.trust,
+    nextTargetWeightKg,
+    nextTargetReps,
+    peakTier: peak?.tier ?? null,
+    peakDivision: peak?.division ?? null,
+    peakLp: peak?.lp ?? null,
+    peakE1rm: peak?.e1rm ?? null,
+    peakAchievedAt: peak ? new Date(peak.achievedAt) : null,
+  }).run();
+
+  // PR detection: a new best e1RM (or, for rep-based exercises, a new best rep count) is a PR:
+  // but only when this session clears PR_ELIGIBILITY_FLOOR above. A badly-flagged session
+  // cannot produce a PR record at all, not merely a discounted one: `bestE1rm` itself is never
+  // discounted (unlike XP/LP), so without this gate a fabricated or mis-entered set would still
+  // write a permanent PR row even while its XP/LP contribution was heavily reduced.
+  const existingPr = findBestPrByKind(tx, userId, exerciseId, prKind).sync();
+  let newPr: RecomputeResult["newPr"] = null;
+  if (prEligible && (!existingPr || bestE1rm > existingPr.value)) {
+    insertPr(tx, userId, {
+      exerciseId,
+      kind: prKind,
+      value: bestE1rm,
+      setId: bestSet.id,
+      achievedAt: bestSet.loggedAt,
+    }).run();
+    newPr = { kind: prKind, value: bestE1rm };
+  }
+
+  return {
+    rankedUp,
+    newPr,
+    tier: currentBand.tier,
+    division: currentBand.division,
+    lp: currentBand.lp,
+    prevLp: previousRank?.lp ?? 0,
+  };
 }
 
 export interface RankEventsByWeekday {

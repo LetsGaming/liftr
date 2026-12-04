@@ -122,6 +122,12 @@ batch. Each `applyXItem` function follows the same idempotency pattern: look up 
 `clientId`/client-generated `id` first, and if it already exists, return `"already_synced"`
 instead of re-inserting.
 
+`start_workout` and `finish_workout` write several rows, so each runs in one synchronous
+database transaction. A failure halfway writes nothing, and the retry does the whole item again.
+A start counts as already synced only when the workout and all its exercises are stored; missing
+exercise rows are inserted. A start that names an exercise the server does not know gets
+`error: "unknown_exercise"` and writes nothing.
+
 A few things worth knowing about what happens inside `applyFinishWorkout` specifically, since
 it's the heaviest handler:
 

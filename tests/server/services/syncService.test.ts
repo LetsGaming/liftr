@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { computeConsistencyBonus, computeTotalXp, computeVarietyBonus, type Tier } from "@liftr/shared";
-import { exerciseMuscles, muscles, OWNER_USER_ID, ranks, standards, workouts, type LiftrDb } from "@liftr/db";
+import { exerciseMuscles, muscles, OWNER_USER_ID, ranks, standards, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import { applySyncBatch, type SyncItem } from "~server/services/syncService.js";
 import { getXpSummary } from "~server/services/xpService.js";
 import { createTestDb, insertTestExercise } from "../helpers/testDb.js";
@@ -833,5 +833,122 @@ describe("applySyncBatch: add_exercise", () => {
     expect(first!.status).toBe("created");
     const [second] = await applySyncBatch(db, OWNER_USER_ID, [item]);
     expect(second!.status).toBe("already_synced");
+  });
+});
+
+describe("applySyncBatch: start_workout and finish_workout apply all at once", () => {
+  /** Makes the next insert into `table` throw, to stop a handler halfway. */
+  function failInsertsInto(table: string) {
+    db.$client.exec(`create trigger boom before insert on ${table} begin select raise(abort, 'boom'); end`);
+  }
+  function stopFailing() {
+    db.$client.exec("drop trigger boom");
+  }
+
+  const logItem: SyncItem = {
+    clientId: "client-set-1",
+    type: "log_set",
+    payload: {
+      workoutExerciseId: "we-1",
+      setIndex: 0,
+      weightKg: 100,
+      reps: 5,
+      kind: "normal",
+      loggedAt: new Date("2026-01-01T10:05:00Z"),
+    },
+  };
+  const finishItem: SyncItem = {
+    clientId: "client-finish-1",
+    type: "finish_workout",
+    payload: { workoutId: "workout-1", endedAt: new Date("2026-01-01T11:00:00Z"), pausedSeconds: 0 },
+  };
+
+  const storedExerciseRowIds = async () => (await db.query.workoutExercises.findMany()).map((r) => r.id).sort();
+
+  function twoExerciseStart(secondExerciseId: string): SyncItem {
+    return startWorkoutItem({
+      payload: {
+        id: "workout-1",
+        startedAt: new Date("2026-01-01T10:00:00Z"),
+        exercises: [
+          { id: "we-1", exerciseId, orderIndex: 0 },
+          { id: "we-2", exerciseId: secondExerciseId, orderIndex: 1 },
+        ],
+      },
+    });
+  }
+
+  it("a failed start leaves no workout row and the retry creates it complete", async () => {
+    failInsertsInto("workout_exercises");
+    const [failed] = await applySyncBatch(db, OWNER_USER_ID, [startWorkoutItem()]);
+    expect(failed).toMatchObject({ status: "error", error: "internal_error" });
+    expect(await db.query.workouts.findMany()).toEqual([]);
+
+    stopFailing();
+    const [retried] = await applySyncBatch(db, OWNER_USER_ID, [startWorkoutItem()]);
+    expect(retried!.status).toBe("created");
+    expect(await db.query.workouts.findMany()).toHaveLength(1);
+    expect(await storedExerciseRowIds()).toEqual(["we-1"]);
+  });
+
+  it("a failed finish leaves endedAt null and the retry computes streak, bonuses, ranks", async () => {
+    await seedStandards(db, exerciseId);
+    await linkPrimaryMuscle(db, exerciseId, "chest");
+    await applySyncBatch(db, OWNER_USER_ID, [startWorkoutItem(), logItem]);
+
+    // The PR row is the last thing a finish writes, so every earlier write has happened by then.
+    failInsertsInto("prs");
+    const [failed] = await applySyncBatch(db, OWNER_USER_ID, [finishItem]);
+    expect(failed).toMatchObject({ status: "error", error: "internal_error" });
+    expect(await db.query.workouts.findFirst()).toMatchObject({
+      endedAt: null,
+      consistencyBonusXp: null,
+      varietyBonusXp: null,
+    });
+    expect(await db.query.streaks.findMany()).toEqual([]);
+    expect(await db.query.ranks.findMany()).toEqual([]);
+    expect(await db.query.rankEvents.findMany()).toEqual([]);
+
+    stopFailing();
+    const [retried] = await applySyncBatch(db, OWNER_USER_ID, [finishItem]);
+    expect(retried).toMatchObject({ status: "created", newMuscleSlugs: ["chest"] });
+    expect(retried!.ranks).toEqual([expect.objectContaining({ exerciseId })]);
+    expect(await db.query.workouts.findFirst()).toMatchObject({
+      endedAt: new Date("2026-01-01T11:00:00Z"),
+      consistencyBonusXp: retried!.consistencyBonusXp,
+      varietyBonusXp: computeVarietyBonus(1),
+    });
+    expect(await db.query.streaks.findMany()).toHaveLength(1);
+    expect(await db.query.ranks.findMany()).toHaveLength(1);
+    expect(await db.query.prs.findMany()).toHaveLength(1);
+  });
+
+  it("unknown exercise id returns error unknown_exercise", async () => {
+    const item = twoExerciseStart("no-such-exercise");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const [result] = await applySyncBatch(db, OWNER_USER_ID, [item]);
+      expect(result).toMatchObject({ status: "error", error: "unknown_exercise" });
+    }
+    expect(await db.query.workouts.findMany()).toEqual([]);
+  });
+
+  it.each([
+    ["no exercise rows", []],
+    ["some exercise rows", ["we-1"]],
+  ])("a start for a stored workout with %s inserts the missing rows", async (_label, storedIds) => {
+    const second = (await insertTestExercise(db)).id;
+    await db
+      .insert(workouts)
+      .values({ id: "workout-1", userId: OWNER_USER_ID, clientId: "client-start-1", startedAt: new Date("2026-01-01T10:00:00Z") });
+    for (const id of storedIds) {
+      await db.insert(workoutExercises).values({ id, workoutId: "workout-1", exerciseId, orderIndex: 0 });
+    }
+
+    const [repaired] = await applySyncBatch(db, OWNER_USER_ID, [twoExerciseStart(second)]);
+    expect(repaired).toMatchObject({ status: "created", serverId: "workout-1" });
+    expect(await storedExerciseRowIds()).toEqual(["we-1", "we-2"]);
+
+    const [replayed] = await applySyncBatch(db, OWNER_USER_ID, [twoExerciseStart(second)]);
+    expect(replayed).toMatchObject({ status: "already_synced", serverId: "workout-1" });
   });
 });

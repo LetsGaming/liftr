@@ -1071,7 +1071,7 @@ Response `200` (no explicit response schema; shape from `SyncResult` in `syncSer
     clientId: string;
     status: "created" | "already_synced" | "error";
     serverId?: string;
-    error?: string;              // set when status is "error" (e.g. "unknown_workout_exercise", "implausible_set")
+    error?: string;              // set when status is "error" (e.g. "unknown_exercise", "unknown_workout_exercise", "implausible_set")
     // finish_workout results only:
     ranks?: Array<{
       exerciseId: string; rankedUp: boolean;

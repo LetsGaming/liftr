@@ -1,12 +1,6 @@
 import { and, desc, eq, gte } from "drizzle-orm";
 import { exercises, prs, rankEvents, ranks, sets, standards, workoutExercises, type LiftrDb } from "@liftr/db";
-
-/** Accepts either the top-level `LiftrDb` or a `db.transaction((tx) => ...)` callback's `tx`:
- *  same reasoning/pattern as plannedRouteRepository.ts's `PlannedRouteDbClient`: the read/write
- *  helpers used inside rankService.ts's synchronous recompute transaction (findRankByExerciseId,
- *  findBestPrByKind, upsertRank, insertPr, insertRankEvent) need to run against `tx` there, but
- *  `tx`'s concrete type isn't structurally assignable to `LiftrDb` itself. */
-export type RankDbClient = Pick<LiftrDb, "query" | "insert">;
+import type { DbClient } from "./dbClient.js";
 
 /** Every computed rank for this user, joined with its exercise (for display fields like slug/name). */
 export function findAllRanksWithExercise(db: LiftrDb, userId: string) {
@@ -19,7 +13,7 @@ export function findAllRanks(db: LiftrDb, userId: string) {
 }
 
 /** Shared catalog: not user-scoped. */
-export function findExerciseById(db: LiftrDb, exerciseId: string) {
+export function findExerciseById(db: DbClient, exerciseId: string) {
   return db.query.exercises.findFirst({ where: eq(exercises.id, exerciseId) });
 }
 
@@ -30,12 +24,12 @@ export function findExerciseById(db: LiftrDb, exerciseId: string) {
  * ingestStandards.ts), so this is a real, sourced choice for "female," not a fallback standing in
  * for missing data. Shared catalog: not user-scoped.
  */
-export function findStandardsForExercise(db: LiftrDb, exerciseId: string, sex: "male" | "female" = "male") {
+export function findStandardsForExercise(db: DbClient, exerciseId: string, sex: "male" | "female" = "male") {
   return db.query.standards.findMany({ where: and(eq(standards.exerciseId, exerciseId), eq(standards.sex, sex)) });
 }
 
 /** All non-warmup sets this user has ever logged for this exercise, across every workout. */
-export function findLoggedSetsForExercise(db: LiftrDb, userId: string, exerciseId: string) {
+export function findLoggedSetsForExercise(db: DbClient, userId: string, exerciseId: string) {
   return db
     .select({ weightKg: sets.weightKg, reps: sets.reps, id: sets.id, loggedAt: sets.loggedAt })
     .from(sets)
@@ -43,7 +37,7 @@ export function findLoggedSetsForExercise(db: LiftrDb, userId: string, exerciseI
     .where(and(eq(workoutExercises.exerciseId, exerciseId), eq(sets.isWarmup, false), eq(sets.userId, userId)));
 }
 
-export function findRankByExerciseId(db: RankDbClient, userId: string, exerciseId: string) {
+export function findRankByExerciseId(db: DbClient, userId: string, exerciseId: string) {
   return db.query.ranks.findFirst({ where: and(eq(ranks.userId, userId), eq(ranks.exerciseId, exerciseId)) });
 }
 
@@ -66,7 +60,7 @@ export interface RankUpsert {
   peakAchievedAt: Date | null;
 }
 
-export function upsertRank(db: RankDbClient, userId: string, values: RankUpsert) {
+export function upsertRank(db: DbClient, userId: string, values: RankUpsert) {
   const row = { ...values, userId, computedAt: new Date() };
   return db
     .insert(ranks)
@@ -74,19 +68,19 @@ export function upsertRank(db: RankDbClient, userId: string, values: RankUpsert)
     .onConflictDoUpdate({ target: [ranks.userId, ranks.exerciseId], set: row });
 }
 
-export function findBestPrByKind(db: RankDbClient, userId: string, exerciseId: string, kind: (typeof prs.$inferInsert)["kind"]) {
+export function findBestPrByKind(db: DbClient, userId: string, exerciseId: string, kind: (typeof prs.$inferInsert)["kind"]) {
   return db.query.prs.findFirst({
     where: and(eq(prs.userId, userId), eq(prs.exerciseId, exerciseId), eq(prs.kind, kind)),
     orderBy: desc(prs.value),
   });
 }
 
-export function insertPr(db: RankDbClient, userId: string, values: Omit<typeof prs.$inferInsert, "userId">) {
+export function insertPr(db: DbClient, userId: string, values: Omit<typeof prs.$inferInsert, "userId">) {
   return db.insert(prs).values({ ...values, userId });
 }
 
 /** History row for a genuine rank-up: mirrors `insertPr` above. */
-export function insertRankEvent(db: RankDbClient, userId: string, values: Omit<typeof rankEvents.$inferInsert, "userId">) {
+export function insertRankEvent(db: DbClient, userId: string, values: Omit<typeof rankEvents.$inferInsert, "userId">) {
   return db.insert(rankEvents).values({ ...values, userId });
 }
 

@@ -1,5 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { bodyweightLogs, type LiftrDb } from "@liftr/db";
+import type { DbClient } from "./dbClient.js";
 
 /** All bodyweight queries (data-persistence.md: "all queries live in a repository/data
  *  module"): routes and rankEngine.ts's `getCurrentBodyweightKg` call these, never Drizzle
@@ -8,7 +9,7 @@ export function findRecentBodyweightLogs(db: LiftrDb, userId: string, limit = 60
   return db.query.bodyweightLogs.findMany({ where: eq(bodyweightLogs.userId, userId), orderBy: desc(bodyweightLogs.date), limit });
 }
 
-export function findLatestBodyweightLog(db: LiftrDb, userId: string) {
+export function findLatestBodyweightLog(db: DbClient, userId: string) {
   return db.query.bodyweightLogs.findFirst({ where: eq(bodyweightLogs.userId, userId), orderBy: desc(bodyweightLogs.date) });
 }
 

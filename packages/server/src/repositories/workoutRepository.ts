@@ -1,7 +1,8 @@
 import { and, desc, eq, isNotNull, ne } from "drizzle-orm";
 import { exerciseMuscles, exercises, muscles, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import type { DbClient } from "./dbClient.js";
 
-export function findWorkoutById(db: LiftrDb, userId: string, id: string) {
+export function findWorkoutById(db: DbClient, userId: string, id: string) {
   return db.query.workouts.findFirst({ where: and(eq(workouts.userId, userId), eq(workouts.id, id)) });
 }
 
@@ -9,7 +10,7 @@ export function findWorkoutByClientId(db: LiftrDb, userId: string, clientId: str
   return db.query.workouts.findFirst({ where: and(eq(workouts.userId, userId), eq(workouts.clientId, clientId)) });
 }
 
-export function findWorkoutWithExercises(db: LiftrDb, userId: string, id: string) {
+export function findWorkoutWithExercises(db: DbClient, userId: string, id: string) {
   return db.query.workouts.findFirst({
     where: and(eq(workouts.userId, userId), eq(workouts.id, id)),
     with: { workoutExercises: true },
@@ -18,7 +19,7 @@ export function findWorkoutWithExercises(db: LiftrDb, userId: string, id: string
 
 /** `prs` is joined per-set (columns trimmed to just `id`) purely to derive a boolean isPr flag
  *  in the route handler: see routes/workouts.ts. Not exposed as a full PR ledger here. */
-export function findWorkoutWithExercisesAndSets(db: LiftrDb, userId: string, id: string) {
+export function findWorkoutWithExercisesAndSets(db: DbClient, userId: string, id: string) {
   return db.query.workouts.findFirst({
     where: and(eq(workouts.userId, userId), eq(workouts.id, id)),
     with: {
@@ -37,11 +38,12 @@ export interface NewWorkout {
   pausedSeconds: number;
 }
 
-export async function insertWorkout(db: LiftrDb, userId: string, values: NewWorkout) {
-  const [row] = await db
+export function insertWorkout(db: DbClient, userId: string, values: NewWorkout) {
+  const row = db
     .insert(workouts)
     .values({ ...values, userId })
-    .returning();
+    .returning()
+    .get();
   if (!row) throw new Error("workout insert failed");
   return row;
 }
@@ -53,9 +55,9 @@ export interface NewWorkoutExercise {
   orderIndex: number;
 }
 
-export function insertWorkoutExercises(db: LiftrDb, rows: NewWorkoutExercise[]) {
-  if (rows.length === 0) return Promise.resolve();
-  return db.insert(workoutExercises).values(rows);
+export function insertWorkoutExercises(db: DbClient, rows: NewWorkoutExercise[]) {
+  if (rows.length === 0) return;
+  db.insert(workoutExercises).values(rows).run();
 }
 
 /** `workout_exercises` has no `user_id` of its own (child-via-parent): ownership is enforced by
@@ -78,7 +80,7 @@ export async function insertWorkoutExercise(db: LiftrDb, values: Required<NewWor
 }
 
 export function patchWorkout(
-  db: LiftrDb,
+  db: DbClient,
   userId: string,
   id: string,
   patch: {
@@ -99,7 +101,7 @@ export function deleteWorkout(db: LiftrDb, userId: string, id: string) {
 
 /** Every exercise touched by at least one non-warmup set in this workout: the set a
  *  finish_workout sync item recomputes ranks for. */
-export function findTouchedExerciseIds(db: LiftrDb, userId: string, workoutId: string) {
+export function findTouchedExerciseIds(db: DbClient, userId: string, workoutId: string) {
   return db
     .selectDistinct({ exerciseId: workoutExercises.exerciseId })
     .from(sets)
@@ -117,13 +119,14 @@ export function findTouchedExerciseIds(db: LiftrDb, userId: string, workoutId: s
  *  Excludes `workoutId` itself: mandatory, not defensive: by the time this runs during
  *  finish-workout processing, the current workout's own `endedAt` has typically already been set,
  *  so without this exclusion "previous" could resolve to the current workout. */
-export async function findPreviousFinishedWorkout(db: LiftrDb, userId: string, workoutId: string) {
-  const [row] = await db
+export function findPreviousFinishedWorkout(db: DbClient, userId: string, workoutId: string) {
+  const row = db
     .select()
     .from(workouts)
     .where(and(eq(workouts.userId, userId), isNotNull(workouts.endedAt), ne(workouts.id, workoutId)))
     .orderBy(desc(workouts.endedAt), desc(workouts.startedAt))
-    .limit(1);
+    .limit(1)
+    .get();
   return row ?? null;
 }
 
@@ -133,7 +136,7 @@ export async function findPreviousFinishedWorkout(db: LiftrDb, userId: string, w
  *  design spec's own resolution of its "primary vs. primary+secondary" open question: primary-only
  *  is the more conservative, less-gameable signal. Takes a workoutId already resolved/authorized by
  *  the caller (findWorkoutById et al.), so no separate userId scoping is needed here. */
-export function findPrimaryMuscleSlugsForWorkout(db: LiftrDb, workoutId: string) {
+export function findPrimaryMuscleSlugsForWorkout(db: DbClient, workoutId: string) {
   return db
     .selectDistinct({ muscleSlug: muscles.slug })
     .from(sets)
