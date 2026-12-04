@@ -60,7 +60,9 @@ was built on).
   changing the password/username from any still-trusted device, without needing to enumerate or
   individually revoke the attacker's session.
 - **Rate limiting**: the unauthenticated routes that accept a credential are limited per 15
-  minutes with `@fastify/rate-limit`. `login` allows 10 tries per client address and username, so
+  minutes with `@fastify/rate-limit`. `login` first allows 60 tries per client address, whatever
+  the username; a try it refuses counts nowhere else and starts no password hash. Then it allows 10
+  tries per client address and username, so
   bad tries from one address do not lock that user elsewhere. A looser limit of 50 tries per
   username, from all addresses together, bounds guessing from many addresses; a try that the first
   limit refuses does not count toward it. Existing and unknown usernames have the same limits and
@@ -71,19 +73,21 @@ was built on).
   authenticated `userId` (`lib/rateLimit.ts`'s `userRateLimit`). The counters are in memory, so a
   restart clears them.
 - **The client address behind a proxy**: without `LIFTR_TRUST_PROXY`, every client behind a reverse
-  proxy has the proxy's address, and the per-address limits act on all of them together. Set it as
+  proxy has the proxy's address, and the per-address limits act on all of them together: the whole
+  household shares the cap of 60 login tries, successful ones included. Set it as
   described in [docker-deployment.md](operations/docker-deployment.md#behind-a-reverse-proxy).
   Whoever can connect from a trusted address can claim any client address.
 - **Password hashing load**: one scrypt run holds about 128 MiB. At most two run at once and a
-  short queue waits (`packages/server/src/lib/passwords.ts`); beyond that the server answers `429`,
+  short queue waits (`packages/server/src/lib/passwords.ts`); beyond that the server answers `429`
   (`{ "error": "server_busy" }`), so parallel logins cannot exceed the container's memory limit.
 - **Username enumeration resistance**: a nonexistent username still pays the full scrypt cost
   against a dummy hash before returning `401`, so a wrong-password check and an unknown-username
   check take statistically indistinguishable time (`routes/auth.ts`'s `dummyPasswordHashPromise`).
-  The login limits leave one gap: a flood of more than 5000 made-up names can push out the counters
-  of an unknown name but not those of an existing one, so someone who locks a name, floods, and
-  tries it again can learn whether it exists. The credential-change routes don't need this: the caller is already authenticated, so there's no
-  username to enumerate.
+  The credential-change routes don't need this: the caller is already authenticated, so there's no
+  username to enumerate. The login limits leave one gap: a flood of more than 5000 made-up names can
+  push out the counters of an unknown name but not those of an existing one, so someone who locks a
+  name, floods, and tries it again can learn whether it exists. With the cap of 60 tries per client
+  address, the flood needs more than 80 client addresses (IPv6: /64 networks) within 15 minutes.
 - This is still deliberately minimal for a homelab-scale app: the design bet is that the reverse
   proxy in front of Liftr is the outer perimeter, real per-person login is the inner gate, and
   neither replaces the other. If you're exposing Liftr beyond your own trusted network, put real

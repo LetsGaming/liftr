@@ -55,6 +55,9 @@ const dummyPasswordHashPromise = hashPassword("dummy-password-for-timing");
 
 const AUTH_WINDOW = "15 minutes";
 const ATTEMPTS_PER_ADDRESS = 10;
+/** All login tries of one address, whatever the username. Behind a proxy that is not trusted, the
+ *  whole household is one address. */
+const LOGIN_ATTEMPTS_PER_ADDRESS = 60;
 /** The backstop against guessing one account from many addresses. Higher than the per-address
  *  budget, so that one address cannot use it up and lock the user out everywhere. */
 const LOGIN_ATTEMPTS_PER_USERNAME = 50;
@@ -66,10 +69,10 @@ const addressRateLimit = {
   rateLimit: { max: ATTEMPTS_PER_ADDRESS, timeWindow: AUTH_WINDOW, hook: "preHandler" as const, keyGenerator: addressKey },
 };
 
-/** Two budgets for login, checked in order: address plus username, then username alone. A try the
- *  first one refuses never reaches the second. `@fastify/rate-limit` runs only one limiter per
- *  request through route config, so both are checked by hand. Needs the parsed body, so it must run
- *  as a preHandler.
+/** Three budgets for login, checked in order: address, then address plus username, then username
+ *  alone. A refused try never reaches a later budget or the password hash. `@fastify/rate-limit`
+ *  runs only one limiter per request through route config, so all are checked by hand. Needs the
+ *  parsed body, so it must run as a preHandler.
  *
  *  Existing and unknown usernames have the same limits in separate stores. A store keeps its last
  *  5000 keys and the caller picks the username, so in one store a flood of made-up names would push
@@ -77,6 +80,7 @@ const addressRateLimit = {
 function loginRateLimit(app: ZodFastifyInstance, db: LiftrDb) {
   const username = (req: FastifyRequest) => (req.body as z.infer<typeof loginInput>).username;
   // Each createRateLimit call gets its own store.
+  const addressCap = app.createRateLimit({ max: LOGIN_ATTEMPTS_PER_ADDRESS, timeWindow: AUTH_WINDOW, keyGenerator: addressKey });
   const budgets = () => [
     app.createRateLimit({
       max: ATTEMPTS_PER_ADDRESS,
@@ -87,13 +91,18 @@ function loginRateLimit(app: ZodFastifyInstance, db: LiftrDb) {
   ];
   const existingUser = budgets();
   const unknownName = budgets();
+  /** Counts the try; sends the 429 and returns true when this budget is spent. */
+  const refuses = async (limit: typeof addressCap, req: FastifyRequest, reply: FastifyReply) => {
+    const result = await limit(req);
+    if (result.isAllowed || !result.isExceeded) return false;
+    await reply.header("retry-after", result.ttlInSeconds).code(429).send({ error: "rate_limited" });
+    return true;
+  };
   return async (req: FastifyRequest, reply: FastifyReply) => {
+    if (await refuses(addressCap, req, reply)) return reply;
     const limiters = (await findUserByUsername(db, username(req))) ? existingUser : unknownName;
     for (const limit of limiters) {
-      const result = await limit(req);
-      if (!result.isAllowed && result.isExceeded) {
-        return reply.header("retry-after", result.ttlInSeconds).code(429).send({ error: "rate_limited" });
-      }
+      if (await refuses(limit, req, reply)) return reply;
     }
   };
 }

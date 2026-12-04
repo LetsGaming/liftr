@@ -13,7 +13,7 @@ cut.
 
 - Breaking: Docker Compose now publishes Liftr to the server machine only, so phones, other computers and a proxy on another machine cannot connect until you set `LIFTR_HOST_BIND`. Set it to `0.0.0.0` in `.env` to allow them again.
 - First-time setup now asks for a setup code from `docker compose logs liftr`, so update the app on your phone before you set up a new server with it. The log shows the code until the owner password is set.
-- Behind a reverse proxy, set `LIFTR_TRUST_PROXY` to the proxy's address, otherwise all users share one limit for login tries.
+- One client address now gets at most 60 login tries in 15 minutes, and behind a reverse proxy without `LIFTR_TRUST_PROXY` the whole household shares them. Set it to the proxy's address to count each person on their own.
 
 ### Fixed
 

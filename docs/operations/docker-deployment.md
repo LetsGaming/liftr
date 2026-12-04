@@ -32,8 +32,10 @@ proxy on another machine), set this when you update.
 
 ### Behind a reverse proxy
 
-The server limits login tries by client address and username. Behind a proxy, every request seems
-to come from the proxy until you name it:
+The server limits login tries by client address and username, and allows one client address 60
+tries in 15 minutes. Behind a proxy, every request seems to come from the proxy until you name it.
+Without `LIFTR_TRUST_PROXY` the whole household therefore shares those 60 tries, and one person's
+bad tries can use them up for everyone. Name the proxy:
 
 ```
 LIFTR_TRUST_PROXY=172.18.0.1

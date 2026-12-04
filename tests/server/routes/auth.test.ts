@@ -623,20 +623,73 @@ describe("first-time setup code", () => {
   });
 });
 
+describe("login cap per client address", () => {
+  function tryName(app: Awaited<ReturnType<typeof buildApp>>, remoteAddress: string, username: string) {
+    return app.inject({ method: "POST", url: "/api/auth/login", remoteAddress, payload: { username, password: "wrong" } });
+  }
+
+  async function spendCap(app: Awaited<ReturnType<typeof buildApp>>, address: (i: number) => string) {
+    for (let i = 0; i < 60; i++) expect((await tryName(app, address(i), `name-${i}`)).statusCode).toBe(401);
+  }
+
+  beforeEach(async () => {
+    await setUserPassword(db, OWNER_ID, await hashPassword("ownerpass1"));
+  });
+
+  it("refuses the 61st attempt from one address whatever the username, and no other address", async () => {
+    const app = await buildApp(db);
+    await spendCap(app, () => "10.0.0.1");
+
+    for (const username of ["name-60", "owner"]) {
+      const refused = await tryName(app, "10.0.0.1", username);
+      expect(refused.statusCode).toBe(429);
+      expect(refused.json()).toEqual({ error: "rate_limited" });
+      expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
+    }
+    expect((await loginFrom(app, "10.0.0.2", "ownerpass1")).statusCode).toBe(200);
+  });
+
+  it("counts one IPv6 /64 network as one address", async () => {
+    const app = await buildApp(db);
+    await spendCap(app, (i) => `2001:db8:1:1::${i + 1}`);
+    expect((await tryName(app, "2001:db8:1:1::ffff", "owner")).statusCode).toBe(429);
+    expect((await tryName(app, "2001:db8:1:2::1", "owner")).statusCode).toBe(401);
+  });
+
+  it("does not let refused attempts count against the username", async () => {
+    const app = await buildApp(db);
+    // Five addresses at their cap each try the owner ten times: counted, that would fill the backstop.
+    for (let address = 1; address <= 5; address++) {
+      await spendCap(app, () => `10.0.1.${address}`);
+      for (let i = 0; i < 10; i++) expect((await loginFrom(app, `10.0.1.${address}`, "wrong")).statusCode).toBe(429);
+    }
+    expect((await loginFrom(app, "10.0.2.1", "ownerpass1")).statusCode).toBe(200);
+  });
+
+  it("keeps refused attempts away from the password hash queue", async () => {
+    const app = await buildApp(db);
+    await spendCap(app, () => "10.0.0.1");
+    const results = await Promise.all(Array.from({ length: 30 }, (_, i) => tryName(app, "10.0.0.1", `burst-${i}`)));
+    for (const res of results) expect(res.json()).toEqual({ error: "rate_limited" });
+  });
+});
+
 describe("login counters under a flood of junk usernames", () => {
   /** More names than one limiter store holds (@fastify/rate-limit keeps 5000 keys). Sent in batches
-   *  that fit the password hash queue. */
-  async function floodUnknownNames(app: Awaited<ReturnType<typeof buildApp>>, remoteAddress: string) {
+   *  that fit the password hash queue, with 60 names per address so that the address cap lets every
+   *  one through to the counters. */
+  async function floodUnknownNames(app: Awaited<ReturnType<typeof buildApp>>) {
     for (let i = 0; i < 5010; i += 10) {
       await Promise.all(
-        Array.from({ length: 10 }, (_, j) =>
-          app.inject({
+        Array.from({ length: 10 }, async (_, j) => {
+          const res = await app.inject({
             method: "POST",
             url: "/api/auth/login",
-            remoteAddress,
+            remoteAddress: `10.9.${Math.floor((i + j) / 60)}.1`,
             payload: { username: `junk-${i + j}`, password: "wrong" },
-          }),
-        ),
+          });
+          expect(res.statusCode).toBe(401);
+        }),
       );
     }
   }
@@ -648,7 +701,7 @@ describe("login counters under a flood of junk usernames", () => {
       for (let i = 0; i < 10; i++) await loginFrom(app, `10.0.1.${address}`, "wrong");
     }
 
-    await floodUnknownNames(app, "10.0.1.1");
+    await floodUnknownNames(app);
 
     // The address-plus-username limit, then the username backstop.
     expect((await loginFrom(app, "10.0.1.1", "ownerpass1")).statusCode).toBe(429);

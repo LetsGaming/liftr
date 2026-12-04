@@ -37,10 +37,11 @@ wired up in `app.ts`'s `onRequest` hook for every request whose URL starts with 
 - This resolves a real per-person `userId`/`role` (inline in `auth.ts`'s `requireAuth`), not a
   single shared identity: every per-user table/route is scoped by that resolved `userId` (see
   [ADR 0006](../adr/0006-multi-user-hardening.md) for the schema groundwork this was built on).
-- Rate limits, per 15 minutes: `login` 10 per client address and username, plus 50 per username
-  from all addresses; `setup` and `register` 10 per client address. The client address is the
+- Rate limits, per 15 minutes: `login` 60 per client address, then 10 per client address and
+  username, then 50 per username from all addresses; `setup` and `register` 10 per client address. The client address is the
   connecting address, or the `X-Forwarded-For` one behind a proxy named in `LIFTR_TRUST_PROXY`.
-  See [SECURITY.md](../SECURITY.md#auth-model).
+  Behind a proxy without `LIFTR_TRUST_PROXY`, all clients share the proxy's address, so the whole
+  household shares the 60 login tries. See [SECURITY.md](../SECURITY.md#auth-model).
 - Every route that hashes or checks a password (setup, login, register, the two credential
   changes) can also answer `429 { "error": "server_busy" }` when too many password hashes are
   already in progress. Such a request still counts toward its rate limit.
