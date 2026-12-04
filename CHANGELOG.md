@@ -9,12 +9,25 @@ cut.
 
 ## [Unreleased]
 
+### Added
+
+- A backup command for the server database, with tested restore steps in the deployment guide.
+
+### Changed
+
+- The container now runs with a read-only file system and limits of 512 MB memory and half a CPU core.
+- The container no longer includes npm or pnpm, so run admin tasks with `docker compose exec liftr node packages/server/dist/<task>.js`.
+- The first start after this update downloads the exercise images and muscle figures once more.
+
 ### Fixed
 
 - Security: some specially written web addresses reached the server without a login and could add data to the owner account, so update now.
+- Check your backups: the old backup instructions saved an empty volume, so use the new backup command.
+- A new installation inside the read-only container now gets its strength standards, exercise images and muscle figures, and an interrupted first start continues at the next start.
 - The ⋮ menu on routine and route cards opens above the card content again, so you can use its entries.
 - A tap anywhere on the back of a rank card turns it to the front again.
 - A tap anywhere on a routine or route card opens it again, not only a tap on its edges.
+- Updated dependencies and the base image to close known security problems.
 
 ## [1.9.2] - 2026-09-27
 
