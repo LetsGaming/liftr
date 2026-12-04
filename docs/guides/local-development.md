@@ -134,13 +134,15 @@ working instance. It:
 2. Checks each seed step on its own (`pendingSeedSteps` in
    [`packages/ingest/src/seedState.ts`](../../packages/ingest/src/seedState.ts)) and runs only the
    missing ones:
-   - **Exercise catalog** (`tools/catalog/curated.yaml`): when the `exercises` table is empty.
-   - **Strength standards**: when a catalog exercise that has thresholds has none in the db.
+   - **Exercise catalog** (`tools/catalog/curated.yaml`): when the `exercises` table is empty, or
+     an earlier run left the marker file `.seeding-catalog` in the images directory.
+   - **Strength standards**: for the exercises in the db that miss the thresholds of a sex. Other
+     exercises keep their rows.
    - **Running standards** (`ingestRunStandards`): when the table is empty. Without them every
      running rank/PR recompute silently returns nothing. The server resyncs outdated rows at boot.
    - **Exercise photos** and **muscle-map assets**: until the marker file `.seeded-images` or
-     `.seeded-muscles` exists in the images directory. A failed download is logged, does not fail
-     bootstrap, and is retried at the next start.
+     `.seeded-muscles` exists in the images directory. A network error, HTTP 429 or 5xx is logged,
+     does not fail bootstrap, and is retried at the next start. A photo that answers 404 is not.
 
    With nothing missing, it logs `bootstrap: nothing to seed, skipping.` and exits. A failure of
    the catalog or either standards step fails bootstrap.

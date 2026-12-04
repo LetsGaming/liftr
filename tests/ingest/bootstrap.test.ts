@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exercises, runStandards, standards } from "@liftr/db";
 import { ingestCatalog, loadCatalog } from "~ingest/ingestCatalog.js";
@@ -27,7 +28,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     if (record(args[0])) return actual.mkdir(...args);
     return undefined;
   }) as typeof actual.mkdir;
-  return { ...actual, default: { ...actual, writeFile, mkdir }, writeFile, mkdir };
+  const rm = (async (...args: Parameters<typeof actual.rm>) => {
+    if (record(args[0])) await actual.rm(...args);
+  }) as typeof actual.rm;
+  return { ...actual, default: { ...actual, writeFile, mkdir, rm }, writeFile, mkdir, rm };
 });
 
 const CATALOG_YAML = `
@@ -78,6 +82,23 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+const BENCH_YAML = `  - slug: bench-press
+    nameDe: Bankdruecken
+    nameEn: Bench Press
+    movementPattern: push
+`;
+
+const addBenchPressToCatalog = () => writeFileSync(catalogPath, CATALOG_YAML + BENCH_YAML, "utf-8");
+
+async function standardsFor(db: ReturnType<typeof createTestDb>, slug: string) {
+  const rows = await db
+    .select({ row: standards })
+    .from(standards)
+    .innerJoin(exercises, eq(standards.exerciseId, exercises.id))
+    .where(eq(exercises.slug, slug));
+  return rows.map((r) => r.row);
+}
+
 describe("pendingSeedSteps", () => {
   it("reports standards, images and muscles as pending when only the catalog exists", async () => {
     const db = createTestDb();
@@ -105,7 +126,90 @@ describe("pendingSeedSteps", () => {
   });
 });
 
+describe("runBootstrap standards repair", () => {
+  it("leaves other exercises' standards untouched when one is missing", async () => {
+    addBenchPressToCatalog();
+    const db = createTestDb();
+    stubFetch();
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+    const [squat] = await db.select().from(exercises).where(eq(exercises.slug, "back-squat"));
+    const [bench] = await db.select().from(exercises).where(eq(exercises.slug, "bench-press"));
+    await db.update(standards).set({ threshold: 999 }).where(eq(standards.exerciseId, squat!.id));
+    await db.delete(standards).where(eq(standards.exerciseId, bench!.id));
+    const before = await standardsFor(db, "back-squat");
+
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    expect(await standardsFor(db, "back-squat")).toEqual(before);
+    expect((await standardsFor(db, "bench-press")).length).toBeGreaterThan(0);
+  });
+
+  it("does not leave standards pending for a catalog entry that is absent from exercises", async () => {
+    addBenchPressToCatalog();
+    const db = createTestDb();
+    await db.insert(exercises).values({ slug: "back-squat", movementPattern: "squat" });
+    stubFetch();
+
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    expect(await pendingSeedSteps(db, await loadCatalog(catalogPath), imagesDir)).toEqual([]);
+  });
+
+  it("repairs an exercise that has standards for one sex only", async () => {
+    const db = createTestDb();
+    stubFetch();
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+    await db.delete(standards).where(eq(standards.sex, "female"));
+
+    expect(await pendingSeedSteps(db, await loadCatalog(catalogPath), imagesDir)).toEqual(["standards"]);
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    expect((await standardsFor(db, "back-squat")).some((r) => r.sex === "female")).toBe(true);
+  });
+});
+
+describe("runBootstrap catalog resume", () => {
+  it("resumes an interrupted catalog ingest at the next start", async () => {
+    addBenchPressToCatalog();
+    const db = createTestDb();
+    stubFetch();
+    const interrupted = async () => {
+      await db.insert(exercises).values({ slug: "back-squat", movementPattern: "squat" });
+      throw new Error("killed");
+    };
+    await expect(
+      runBootstrap({ db, catalogPath, imagesDir, network: { ingestCatalog: interrupted } }),
+    ).rejects.toThrow("killed");
+    expect(existsSync(join(imagesDir, ".seeding-catalog"))).toBe(true);
+
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    expect(await db.select().from(exercises)).toHaveLength(2);
+    expect((await standardsFor(db, "bench-press")).length).toBeGreaterThan(0);
+    expect(existsSync(join(imagesDir, ".seeding-catalog"))).toBe(false);
+  });
+});
+
 describe("runBootstrap", () => {
+  it.each([
+    [503, false],
+    [429, false],
+    [404, true],
+  ])("after an image request answers %i, writes the images marker: %s", async (status, marked) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/Back_Squat/")) return { ok: false, status };
+        if (url.includes("/images/muscles/")) return { ok: true, text: async () => "<svg/>" };
+        throw new Error(`offline: ${url}`);
+      }),
+    );
+
+    await runBootstrap({ db: createTestDb(), catalogPath, imagesDir, network });
+
+    expect(existsSync(join(imagesDir, ".seeded-images"))).toBe(marked);
+  });
+
   it("seeds every step on a new install and writes both markers", async () => {
     const db = createTestDb();
     stubFetch();

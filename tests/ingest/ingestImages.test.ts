@@ -157,4 +157,43 @@ describe("ingestImages", () => {
 
     expect(log).toHaveBeenCalledWith("images: mirrored 1 (free-exercise-db) + 1 (wger), skipped 1 (no source id) of 3");
   });
+
+  it("counts HTTP 429 and 5xx answers as transient failures, and 404 as permanent", async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), "liftr-ingest-images-"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const status: Record<string, number> = { Busy: 429, Broken: 502, Gone: 404 };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: false, status: status[url.split("/").at(-2)!] })));
+
+    const transient = await ingestImages(
+      ["Busy", "Broken", "Gone"].map((id) => entry({ slug: id.toLowerCase(), freeExerciseDbId: id })),
+      tmpDir,
+    );
+
+    expect(transient).toBe(4);
+  });
+
+  it.each([
+    ["a network error", async () => Promise.reject(new Error("offline")), 1],
+    ["HTTP 503", async () => ({ ok: false, status: 503 }), 1],
+    ["HTTP 404", async () => ({ ok: false, status: 404 }), 0],
+  ])("counts a wger lookup that ends in %s the right transient count", async (_name, respond, expected) => {
+    tmpDir = mkdtempSync(join(tmpdir(), "liftr-ingest-images-"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(respond));
+
+    expect(await ingestImages([entry({ slug: "a", wgerImageId: 5 })], tmpDir)).toBe(expected);
+  });
+
+  it("counts a 5xx on the wger photo itself as transient", async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), "liftr-ingest-images-"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.includes("/exerciseimage/") ? okJson({ results: [{ image: "https://wger.de/media/x.jpg" }] }) : { ok: false, status: 500 },
+      ),
+    );
+
+    expect(await ingestImages([entry({ slug: "a", wgerImageId: 5 })], tmpDir)).toBe(1);
+  });
 });

@@ -24,12 +24,18 @@ const FREE_EXERCISE_DB_RAW =
   "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises";
 const WGER_API = "https://wger.de/api/v2";
 
-async function downloadTo(url: string, destPath: string): Promise<boolean> {
+/** "transient" is worth a retry later, "missing" is not. */
+type FetchFailure = "missing" | "transient";
+
+const failureFor = (status: number): FetchFailure => (status === 429 || status >= 500 ? "transient" : "missing");
+
+/** Network errors are thrown, not returned. */
+async function downloadTo(url: string, destPath: string): Promise<"ok" | FetchFailure> {
   const res = await fetchWithTimeout(url);
-  if (!res.ok) return false;
+  if (!res.ok) return failureFor(res.status);
   const buf = Buffer.from(await res.arrayBuffer());
   await writeFile(destPath, buf);
-  return true;
+  return "ok";
 }
 
 interface WgerImageListResponse {
@@ -38,20 +44,23 @@ interface WgerImageListResponse {
 
 /** Looks up the main photo URL for a wger exercise id via the exerciseimage list endpoint
  *  (`?exercise=<id>` filter: confirmed against the live API, see the sourcing research doc).
- *  Returns null on any failure (offline, id has no image) rather than throwing: same
+ *  Reports a failure (offline, id has no image) rather than throwing: same
  *  "don't abort the whole ingest over one flaky upstream" rule the equipment resolvers follow. */
-async function fetchWgerImageUrl(wgerImageId: number): Promise<string | null> {
+async function fetchWgerImageUrl(wgerImageId: number): Promise<{ url: string } | { failure: FetchFailure }> {
   try {
     const res = await fetchWithTimeout(`${WGER_API}/exerciseimage/?exercise=${wgerImageId}&format=json`);
-    if (!res.ok) return null;
+    if (!res.ok) return { failure: failureFor(res.status) };
     const data = (await res.json()) as WgerImageListResponse;
-    return data.results[0]?.image ?? null;
+    const url = data.results[0]?.image;
+    return url ? { url } : { failure: "missing" };
   } catch {
-    return null;
+    return { failure: "transient" };
   }
 }
 
-export async function ingestImages(entries: CatalogEntry[], imagesDir: string) {
+/** Returns the number of transient download failures. */
+export async function ingestImages(entries: CatalogEntry[], imagesDir: string): Promise<number> {
+  let transient = 0;
   let ok = 0;
   let wgerOk = 0;
   let skipped = 0;
@@ -71,7 +80,8 @@ export async function ingestImages(entries: CatalogEntry[], imagesDir: string) {
         `${FREE_EXERCISE_DB_RAW}/${entry.freeExerciseDbId}/1.jpg`,
         path.join(dir, "end.jpg"),
       );
-      if (startOk && endOk) ok++;
+      transient += [startOk, endOk].filter((result) => result === "transient").length;
+      if (startOk === "ok" && endOk === "ok") ok++;
       else console.warn(`  ! missing image(s) for "${entry.slug}" (freeExerciseDbId=${entry.freeExerciseDbId})`);
       continue;
     }
@@ -80,8 +90,10 @@ export async function ingestImages(entries: CatalogEntry[], imagesDir: string) {
       const dir = path.join(imagesDir, entry.slug);
       await mkdir(dir, { recursive: true });
 
-      const url = await fetchWgerImageUrl(entry.wgerImageId);
-      if (url && (await downloadTo(url, path.join(dir, "start.jpg")))) {
+      const lookup = await fetchWgerImageUrl(entry.wgerImageId);
+      const result = "url" in lookup ? await downloadTo(lookup.url, path.join(dir, "start.jpg")) : lookup.failure;
+      if (result === "transient") transient++;
+      if (result === "ok") {
         wgerOk++;
       } else {
         console.warn(`  ! no wger image found for "${entry.slug}" (wgerImageId=${entry.wgerImageId})`);
@@ -95,4 +107,5 @@ export async function ingestImages(entries: CatalogEntry[], imagesDir: string) {
   console.log(
     `images: mirrored ${ok} (free-exercise-db) + ${wgerOk} (wger), skipped ${skipped} (no source id) of ${entries.length}`,
   );
+  return transient;
 }
