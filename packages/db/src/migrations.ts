@@ -17,6 +17,8 @@ const MIGRATIONS_FOLDER = path.join(__dirname, "../drizzle");
  *  a wiped data/ dir 500'd on "no such table" instead of just working).
  *
  *  An existing database file with pending migrations is copied first (see preMigrationBackup.ts).
+ *  The copy must never keep the server from starting, so a failed migration runs once more without
+ *  it: the failed attempt rolled back, and the copy may have taken the space the migration needs.
  *
  *  `migrate()` runs every pending migration file inside ONE `session.transaction(...)` (verified
  *  directly in drizzle-orm's sqlite dialect). SQLite ignores `PRAGMA foreign_keys` *inside* a
@@ -33,15 +35,21 @@ export function runMigrations(db: LiftrDb) {
     const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
     // The upgrade from before 1.3.0 saves its own copy of the untouched database.
     const upgraded = upgradePre13Database(db, migrations[0]!);
-    const copy = upgraded ? undefined : copyBeforeMigrating(db.$client, migrations);
+    const discardCopy = upgraded ? undefined : copyBeforeMigrating(db.$client, migrations);
+    const apply = () => migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
     try {
-      migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      apply();
     } catch (err) {
-      // Without this, a restart loop fills the disk with copies and pushes out the older ones.
-      copy?.discard();
-      throw err;
+      if (!discardCopy) throw err;
+      // Any error counts: on a full disk the migrator's own rollback error can hide the cause.
+      discardCopy();
+      console.warn(
+        `WARNING: the migration failed. Removed the copy saved for it and trying ONCE more WITHOUT a copy. ` +
+          `Reason: ${String(err)}`,
+      );
+      if (db.$client.inTransaction) db.$client.exec("ROLLBACK");
+      apply();
     }
-    copy?.prune();
   } finally {
     db.$client.pragma("foreign_keys = ON");
   }

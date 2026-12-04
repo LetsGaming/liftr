@@ -533,7 +533,7 @@ describe("the copy before a migration", () => {
     runMigrations(database);
 
     expect(applied(database)).toBe(latest());
-    expect(backups()).toEqual(old);
+    expect(backups()).toEqual(old.slice(1));
     expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/WARNING.*database or disk is full/s));
   });
 
@@ -547,18 +547,102 @@ describe("the copy before a migration", () => {
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("WARNING"));
   });
 
-  it("removes its copy and keeps the older ones when the migration fails", () => {
+  it("removes older copies before it makes the new one, so there are never more than 3", () => {
+    seedBackups(oldCopy(2020), oldCopy(2021), oldCopy(2022), oldCopy(2023));
+    const database = outdatedDb();
+    const prepare = database.$client.prepare.bind(database.$client);
+    let atCopyTime: string[] = [];
+    vi.spyOn(database.$client, "prepare").mockImplementation((source: string) => {
+      if (source.startsWith("VACUUM INTO")) atCopyTime = copies();
+      return prepare(source);
+    });
+
+    runMigrations(database);
+
+    expect(atCopyTime).toEqual([oldCopy(2022), oldCopy(2023)]);
+    expect(copies()).toHaveLength(3);
+  });
+
+  /** Counts the migration attempts and runs `fail` in place of the journal entry of the first one. */
+  function failFirstAttempt(database: LiftrDb, fail: () => never, alsoFail?: string) {
+    const prepare = database.$client.prepare.bind(database.$client);
+    const seen = { attempts: 0, failedAlso: false };
+    vi.spyOn(database.$client, "prepare").mockImplementation((source: string) => {
+      if (source === "BEGIN") seen.attempts++;
+      if (source.startsWith('INSERT INTO "__drizzle_migrations"') && seen.attempts === 1) fail();
+      if (source === alsoFail && !seen.failedAlso) {
+        seen.failedAlso = true;
+        throw new Error(`cannot run ${source}`);
+      }
+      return prepare(source);
+    });
+    return seen;
+  }
+
+  function addRunWithPoint(database: LiftrDb) {
+    database.$client.exec(`
+      INSERT INTO runs (id, user_id, source, started_at, distance_m, duration_s, client_id)
+        VALUES ('r1', '00000000-0000-4000-8000-000000000001', 'manual', 4000, 5000, 1500, 'c1');
+      INSERT INTO run_points (run_id, idx, t, lat, lon) VALUES ('r1', 0, 0, 52.5, 13.4);
+    `);
+  }
+
+  const points = (database: LiftrDb) => database.$client.prepare("SELECT COUNT(*) FROM run_points").pluck().get();
+
+  it("runs the migration once more without a copy when the first attempt fails", () => {
+    const database = outdatedDb();
+    addRunWithPoint(database);
+    // As on a full disk: SQLite has rolled back already, so the migrator's own rollback fails too.
+    const seen = failFirstAttempt(database, () => {
+      database.$client.exec("ROLLBACK");
+      throw new Error("database or disk is full");
+    });
+
+    runMigrations(database);
+
+    expect(seen.attempts).toBe(2);
+    expect(applied(database)).toBe(latest());
+    expect(copies()).toEqual([]);
+    expect(points(database)).toBe(1);
+    expect(database.$client.pragma("foreign_keys", { simple: true })).toBe(1);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/WARNING.*WITHOUT a copy/s));
+  });
+
+  it("closes a transaction that the first attempt left open", () => {
+    const database = outdatedDb();
+    addRunWithPoint(database);
+    const seen = failFirstAttempt(
+      database,
+      () => {
+        throw new Error("database or disk is full");
+      },
+      "ROLLBACK",
+    );
+
+    runMigrations(database);
+
+    expect(seen).toEqual({ attempts: 2, failedAlso: true });
+    expect(applied(database)).toBe(latest());
+    expect(points(database)).toBe(1);
+    expect(database.$client.inTransaction).toBe(false);
+  });
+
+  it("throws the migration's own error when the second attempt fails too", () => {
     const old = [oldCopy(2020), oldCopy(2021), oldCopy(2022)];
     seedBackups(...old);
     const database = outdatedDb();
     database.$client.exec(
       "CREATE TRIGGER fail_late BEFORE INSERT ON __drizzle_migrations BEGIN SELECT RAISE(ABORT, 'late failure'); END",
     );
+    const prepare = vi.spyOn(database.$client, "prepare");
 
-    expect(() => runMigrations(database)).toThrow();
+    expect(() => runMigrations(database)).toThrow(/INSERT INTO "__drizzle_migrations"/);
 
+    expect(prepare.mock.calls.filter(([source]) => source === "BEGIN")).toHaveLength(2);
     expect(applied(database)).toBe(latest() - 1);
-    expect(backups()).toEqual(old);
+    expect(backups()).toEqual(old.slice(1));
+    expect(database.$client.inTransaction).toBe(false);
+    expect(database.$client.pragma("foreign_keys", { simple: true })).toBe(1);
   });
 });
 

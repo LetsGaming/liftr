@@ -105,8 +105,8 @@ password hashes and sessions: keep the directory private, and keep a copy on ano
 
 When an update changes the database schema, the first start saves a copy before it changes anything:
 `/data/backups/pre-migration-<timestamp>.db` in the volume (without Docker: `backups/` next to the
-database file). The server keeps the last 3 of these copies and removes no other file there. A
-fresh install and a start without a schema change save nothing. An upgrade from a version before
+database file). The server keeps at most 3 of these copies: it removes older ones before it saves a
+new one, and removes no other file there. A fresh install and a start without a schema change save nothing. An upgrade from a version before
 1.3.0 saves `liftr-before-upgrade-<timestamp>.db` in the same folder instead.
 
 These copies contain password hashes and sessions, like every backup. Protect the volume
@@ -114,8 +114,9 @@ accordingly.
 
 A copy needs about as much disk space as the database, and the change itself needs more. Keep free
 space of at least twice the database size, plus room for the copies. If a copy cannot be saved, the
-log shows a `WARNING` line and the server updates anyway. So these copies do not replace your own
-backups.
+log shows a `WARNING` line and the server updates anyway. If the update fails after a copy was saved,
+the server removes that copy, logs a `WARNING` line and tries once more without it. So these copies
+do not replace your own backups.
 
 To use one, copy it to the host and run the [restore](#restore) block with `backup` set to its path:
 
