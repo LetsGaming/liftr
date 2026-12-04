@@ -7,6 +7,7 @@
  */
 import { Decoder, Stream } from "@garmin/fitsdk";
 import type { RunPoint } from "@liftr/shared";
+import { finiteOrNull } from "./lib/finite.js";
 
 const SEMICIRCLE_TO_DEG = 180 / 2 ** 31;
 
@@ -42,9 +43,9 @@ export function parseFit(buffer: Buffer): RunPoint[] {
       t,
       lat: r.positionLat * SEMICIRCLE_TO_DEG,
       lon: r.positionLong * SEMICIRCLE_TO_DEG,
-      ele: r.enhancedAltitude ?? r.altitude,
-      hr: r.heartRate,
-      cadence: r.cadence,
+      ele: finiteOrNull(r.enhancedAltitude ?? r.altitude) ?? undefined,
+      hr: finiteOrNull(r.heartRate) ?? undefined,
+      cadence: finiteOrNull(r.cadence) ?? undefined,
     });
   }
 

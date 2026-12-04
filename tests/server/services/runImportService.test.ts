@@ -370,3 +370,47 @@ describe("rank recompute on finish (GPS-tracked runs only)", () => {
     expect(rank).toBeUndefined(); // ...but recomputeRunRank itself no-ops without standards
   });
 });
+
+describe("values that a run response cannot carry", () => {
+  const gpx = (ele: [string, string], hr: [string, string]) =>
+    Buffer.from(
+      `<gpx><trk><trkseg>${[0, 1]
+        .map(
+          (i) =>
+            `<trkpt lat="52.52" lon="${13.4 + i * 0.0001}"><ele>${ele[i]}</ele><time>2026-09-01T10:00:0${i * 5}Z</time><extensions><hr>${hr[i]}</hr><cad>${hr[i]}</cad></extensions></trkpt>`,
+        )
+        .join("")}</trkseg></trk></gpx>`,
+    );
+
+  it("drops non-finite elevation, heart rate and cadence from a GPX file", async () => {
+    const run = await importRunFile(db, OWNER_USER_ID, "run.gpx", gpx(["1e999", "34"], ["1e999", "140"]));
+
+    const points = await db.select().from(runPoints).where(eq(runPoints.runId, run.id)).orderBy(runPoints.idx);
+    expect(points).toMatchObject([
+      { ele: null, hr: null, cadence: null },
+      { ele: 34, hr: 140, cadence: 140 },
+    ]);
+    expect(run.avgHr).toBe(140);
+    expect(Number.isFinite(run.elevationGainM)).toBe(true);
+  });
+
+  it("stores null when a summary of finite values overflows", async () => {
+    const run = await importRunFile(db, OWNER_USER_ID, "run.gpx", gpx(["-1e308", "1e308"], ["1e308", "1e308"]));
+
+    expect(run.avgHr).toBeNull();
+    expect(run.elevationGainM).toBeNull();
+  });
+
+  it("never stores a non-finite pace", async () => {
+    const values = { name: null, startedAt: new Date("2026-09-01T10:00:00Z"), distanceM: 5e-324, durationS: 600 };
+    const manual = await logManualRun(db, OWNER_USER_ID, { ...values, activityType: "run" });
+    const watch = await importHealthConnectRun(db, OWNER_USER_ID, {
+      ...values,
+      platformId: "tiny",
+      rawWorkoutType: "RUNNING",
+      points: [],
+    });
+
+    expect([manual.avgPaceSPerKm, watch.avgPaceSPerKm]).toEqual([null, null]);
+  });
+});

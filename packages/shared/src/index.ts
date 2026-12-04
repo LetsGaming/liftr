@@ -8,6 +8,7 @@ export * from "./math/loop.js";
 export * from "./math/plates.js";
 export * from "./math/polyline.js";
 export * from "./math/riegel.js";
+export * from "./math/runLimits.js";
 export * from "./math/runXp.js";
 export * from "./math/setLimits.js";
 export * from "./math/warmup.js";

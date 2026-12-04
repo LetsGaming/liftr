@@ -1,3 +1,4 @@
+import { RUN_LIMITS } from "@liftr/shared";
 import { z } from "zod";
 import type { AppDb } from "../db.js";
 import { NotFoundError } from "../lib/errors.js";
@@ -11,7 +12,7 @@ import {
   UnsupportedFileFormatError,
 } from "../services/runImportService.js";
 import type { ZodFastifyInstance } from "../types.js";
-import { activityTypeSchema, boundedNumber, RUN_LIMITS } from "../schemas.js";
+import { activityTypeSchema, boundedNumber } from "../schemas.js";
 
 /**
  * Running: import a GPX you own, or log a run manually with no file. Both paths converge on the
@@ -24,7 +25,7 @@ const manualRunInput = z.object({
   name: z.string().nullable().optional(),
   startedAt: z.coerce.date(),
   // Far beyond any real run, but finite so that XP and level math stay in range.
-  distanceM: boundedNumber(0, RUN_LIMITS.manualDistanceMaxM).positive(),
+  distanceM: boundedNumber(RUN_LIMITS.distanceMinM, RUN_LIMITS.manualDistanceMaxM),
   durationS: boundedNumber(0, RUN_LIMITS.durationMaxS).positive(),
   plannedRouteId: z.string().nullable().optional(),
   elevationGainM: boundedNumber(RUN_LIMITS.elevationMinM, RUN_LIMITS.elevationMaxM).nullable().optional(),
@@ -57,7 +58,7 @@ export const healthConnectRunInput = z.object({
   name: z.string().nullable().optional(),
   workoutType: z.string().min(1),
   startedAt: z.coerce.date().optional(),
-  distanceM: boundedNumber(0, RUN_LIMITS.importDistanceMaxM).positive().optional(),
+  distanceM: boundedNumber(RUN_LIMITS.distanceMinM, RUN_LIMITS.importDistanceMaxM).optional(),
   durationS: boundedNumber(0, RUN_LIMITS.durationMaxS).positive().optional(),
   points: z.array(healthConnectPointSchema).max(RUN_LIMITS.pointsMax).default([]),
 });

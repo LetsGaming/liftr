@@ -152,6 +152,16 @@ describe("run routes", () => {
     // DoS guard: 1e309 overflows to Infinity when JS parses the JSON number literal, which
     // satisfies `.positive()` (Infinity > 0) but must still be rejected as non-finite. Sent as a
     // raw JSON string since `JSON.stringify(Infinity)` itself produces `null`, not a usable payload.
+    it("rejects a distance below 1 m", async () => {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/runs",
+        payload: { startedAt: "2026-01-03T08:00:00Z", distanceM: 5e-324, durationS: 600 },
+      });
+
+      expect(res.statusCode).toBe(400);
+    });
+
     it("rejects a distance that overflows to Infinity", async () => {
       const res = await app.inject({
         method: "POST",
@@ -263,6 +273,7 @@ describe("run routes", () => {
     it.each([
       ["distanceM above 1_000_000", { ...routeless, distanceM: 1_000_001, durationS: 600 }],
       ["a huge finite distanceM", { ...routeless, distanceM: 1e300, durationS: 600 }],
+      ["a distanceM below 1", { ...routeless, distanceM: 5e-324, durationS: 600 }],
       ["durationS above 86_400", { ...routeless, distanceM: 5000, durationS: 86_401 }],
       ["a latitude above 90", { ...routeless, points: [{ ...point, lat: 91 }] }],
       ["a longitude below -180", { ...routeless, points: [{ ...point, lon: -181 }] }],

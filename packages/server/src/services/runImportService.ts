@@ -13,6 +13,7 @@ import type { LiftrDb } from "@liftr/db";
 import { parseFit } from "../fit.js";
 import { parseGpx } from "../gpx.js";
 import { NotFoundError } from "../lib/errors.js";
+import { finiteOrNull } from "../lib/finite.js";
 import { findPlannedRouteById } from "../repositories/plannedRouteRepository.js";
 import {
   findRunByClientId,
@@ -39,7 +40,13 @@ import { recomputeRunRank } from "./runRankService.js";
  * never ran).
  */
 async function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint & { idx: number })[]) {
-  let inserted = await insertRun(db, userId, run);
+  // Finite input can still overflow into a non-finite summary.
+  let inserted = await insertRun(db, userId, {
+    ...run,
+    avgPaceSPerKm: finiteOrNull(run.avgPaceSPerKm),
+    avgHr: finiteOrNull(run.avgHr),
+    elevationGainM: finiteOrNull(run.elevationGainM),
+  });
   await insertRunPoints(db, inserted.id, points);
   const dateStr = run.startedAt.toISOString().slice(0, 10);
   await creditStreak(db, userId, dateStr, "run");

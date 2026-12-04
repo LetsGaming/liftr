@@ -161,6 +161,30 @@ describe("importNewHealthConnectWorkouts", () => {
     );
   });
 
+  it("sends null for an altitude or heart rate that the server would reject", async () => {
+    const at = (second: number) => `2026-09-20T08:0${second}:00.000Z`;
+    queryWorkoutsMock.mockResolvedValue({
+      workouts: [
+        {
+          ...workout({
+            route: [20_000, -3000, 34].map((alt, i) => ({ timestamp: at(i), lat: 52.5, lng: 13.4, alt })),
+          }),
+          heartRate: [301, -1, 140].map((bpm, i) => ({ timestamp: at(i), bpm })),
+        },
+      ],
+    });
+    apiPostMock.mockResolvedValue({ id: "run-1" });
+    const { importNewHealthConnectWorkouts } = await import("~client/health/healthConnect");
+
+    await importNewHealthConnectWorkouts();
+
+    expect(apiPostMock.mock.calls[0]![1].points).toMatchObject([
+      { ele: null, hr: null },
+      { ele: null, hr: null },
+      { ele: 34, hr: 140 },
+    ]);
+  });
+
   it("routeStatus 'consent_required' with no fallback aggregate: skipped with reason route_consent_required", async () => {
     queryWorkoutsMock.mockResolvedValue({
       workouts: [workout({ route: [], distance: undefined, duration: undefined, routeStatus: "consent_required" })],

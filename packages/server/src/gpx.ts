@@ -6,6 +6,7 @@
  */
 import { XMLParser } from "fast-xml-parser";
 import type { RunPoint } from "@liftr/shared";
+import { finiteOrNull } from "./lib/finite.js";
 
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_" });
 
@@ -48,9 +49,9 @@ export function parseGpx(xml: string): RunPoint[] {
         const t = timeStr ? new Date(timeStr).getTime() : NaN;
         if (!Number.isFinite(t)) continue;
 
-        const ele = pt.ele != null ? Number(pt.ele) : undefined;
-        const hr = findExtension(pt.extensions, "hr");
-        const cadence = findExtension(pt.extensions, "cad");
+        const ele = finiteOrNull(pt.ele != null ? Number(pt.ele) : undefined) ?? undefined;
+        const hr = finiteOrNull(findExtension(pt.extensions, "hr")) ?? undefined;
+        const cadence = finiteOrNull(findExtension(pt.extensions, "cad")) ?? undefined;
 
         points.push({ t, lat, lon, ele, hr, cadence });
       }

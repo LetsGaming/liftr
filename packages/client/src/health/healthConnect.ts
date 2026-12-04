@@ -15,6 +15,7 @@
  * no trace anywhere. `syncLog.ts` persists these reports client-side (a skipped workout never
  * reaches the server, so there's nothing for a server-side log to show).
  */
+import { RUN_LIMITS } from "@liftr/shared";
 import { Health } from "capacitor-health";
 import { ApiError, api } from "../lib/api";
 import { serverErrorMessage } from "../lib/errorMessages";
@@ -141,6 +142,12 @@ function isValidPoint(r: { timestamp: string; lat: number; lng: number }): boole
   );
 }
 
+/** The server rejects the whole workout for one value outside its limits, so such a value is sent as
+ *  unknown instead. */
+function withinOrNull(value: number | null | undefined, min: number, max: number): number | null {
+  return value != null && value >= min && value <= max ? value : null;
+}
+
 /** The plugin's own `.d.ts` under-declares this shape (see this file's header comment): `title`
  *  and `routeStatus` are both real fields the patched Kotlin side emits but the types don't know
  *  about yet. `routeStatus` is `undefined` only if the app is running against an unpatched build
@@ -256,8 +263,8 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
       t: r.timestamp,
       lat: r.lat,
       lon: r.lng,
-      ele: r.alt != null && Number.isFinite(Number(r.alt)) ? Number(r.alt) : null,
-      hr: nearestHr(heartRate, new Date(r.timestamp).getTime()) ?? null,
+      ele: withinOrNull(r.alt != null ? Number(r.alt) : null, RUN_LIMITS.elevationMinM, RUN_LIMITS.elevationMaxM),
+      hr: withinOrNull(nearestHr(heartRate, new Date(r.timestamp).getTime()), 0, RUN_LIMITS.heartRateMaxBpm),
     }));
 
     const routeStatus = workout.routeStatus ?? (rawRoute.length > 0 ? "data" : "no_data");

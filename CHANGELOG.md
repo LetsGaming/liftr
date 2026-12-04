@@ -12,6 +12,8 @@ cut.
 ### Fixed
 
 - Security: a run with an impossible value could freeze the whole server, also again after every restart. The server now rejects such a run from Health Connect, and at startup it corrects impossible values that are already stored, after it saves a backup in a `backups` folder next to the database.
+- A run with a broken altitude, heart rate or pace value no longer stops the run list from loading, and a watch workout with such a value is now imported without it.
+- A run shorter than 1 m is now rejected.
 
 ## [1.10.0] - 2026-12-04
 
