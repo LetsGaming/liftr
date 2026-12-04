@@ -23,12 +23,16 @@ doc_block() {
   ' "$DOC"
 }
 
+container_id() {
+  docker compose ps -a -q liftr
+}
+
 # The first seed downloads images and can outlast the healthcheck's start period, so an early
 # "unhealthy" is not final.
 wait_healthy() {
   local deadline=$((SECONDS + 600)) status
   while true; do
-    status=$(docker inspect --format='{{.State.Health.Status}}' "$(docker compose ps -a -q liftr)") || status=unknown
+    status=$(docker inspect --format='{{.State.Health.Status}}' "$(container_id)") || status=unknown
     if [[ "$status" == healthy ]]; then
       echo "Container is healthy."
       return
@@ -90,6 +94,9 @@ trap 'rm -rf "$work"' EXIT
 
 echo "--- first start"
 wait_healthy
+# The restart policy would otherwise hide a first start that crashed.
+restarts=$(docker inspect --format='{{.RestartCount}}' "$(container_id)")
+[[ "$restarts" == 0 ]] || fail "The container restarted during the first start (RestartCount: $restarts)"
 assert_seeded
 
 echo "--- back up"
@@ -101,18 +108,32 @@ backups=("$HOME"/liftr-backups/liftr-*.db)
 [[ ${#backups[@]} -eq 1 && -s "${backups[0]}" ]] || fail "Expected exactly one non-empty backup file"
 set_marker changed
 
-echo "--- restore from an empty file must fail"
-export EMPTY_BACKUP="$work/empty.db"
-: >"$EMPTY_BACKUP"
 # The guide says to set backup to another path to restore a different file.
-empty_restore=$(sed 's|^backup=.*|backup="$EMPTY_BACKUP"|' <<<"$restore_commands")
-[[ "$empty_restore" == *'backup="$EMPTY_BACKUP"'* ]] || fail "The restore commands have no backup= line"
-if bash -c "$empty_restore"; then
-  fail "A restore from an empty file succeeded"
-fi
-assert_marker changed
-[[ -z "$(pre_restore_dirs)" ]] || fail "A restore from an empty file replaced the database"
-wait_healthy
+bad_restore=$(sed 's|^backup=.*|backup="$BAD_BACKUP"|' <<<"$restore_commands")
+[[ "$bad_restore" == *'backup="$BAD_BACKUP"'* ]] || fail "The restore commands have no backup= line"
+export BAD_BACKUP
+
+assert_restore_rejects() {
+  BAD_BACKUP=$1
+  if bash -c "$bad_restore" 2>&1 | tee "$work/rejected.log"; then
+    fail "A restore from $2 succeeded"
+  fi
+  ! grep -q "previous database kept in " "$work/rejected.log" || fail "A restore from $2 replaced the database"
+  # A rejection inside the container leaves the service stopped.
+  docker compose up -d --wait liftr
+  assert_marker changed
+  [[ -z "$(pre_restore_dirs)" ]] || fail "A restore from $2 left a pre-restore directory"
+}
+
+echo "--- restore from an empty file must fail"
+: >"$work/empty.db"
+assert_restore_rejects "$work/empty.db" "an empty file"
+
+# Not empty, so it passes the host check and reaches the validation inside the container.
+echo "--- restore from a truncated file must fail"
+head -c 4096 "${backups[0]}" >"$work/truncated.db"
+[[ -s "$work/truncated.db" ]] || fail "The truncated backup is empty"
+assert_restore_rejects "$work/truncated.db" "a truncated file"
 
 echo "--- restore the backup"
 bash -c "$restore_commands" 2>&1 | tee "$work/restore.log" || fail "The restore commands failed"

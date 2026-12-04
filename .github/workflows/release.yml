@@ -104,13 +104,14 @@ jobs:
         run: docker compose down -v
 
   build-apk:
-    needs: [check-ci, test]
+    needs: [check-ci, test, docker-build]
     # `test` is legitimately skipped (not failed) when check-ci found this commit already green —
     # `needs.test.result` is 'skipped' in that case, not 'success', so it has to be allowed here too.
     if: |
       always() &&
       needs.check-ci.result == 'success' &&
-      (needs.test.result == 'success' || needs.test.result == 'skipped')
+      (needs.test.result == 'success' || needs.test.result == 'skipped') &&
+      needs.docker-build.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
