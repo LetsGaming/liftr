@@ -94,7 +94,7 @@ describe("idb", () => {
 
   it("saveActiveWorkout puts the state under the fixed 'current' key", async () => {
     const state = { workoutId: "w1" };
-    await saveActiveWorkout(state);
+    await saveActiveWorkout(state, "");
     expect(putMock).toHaveBeenCalledWith("activeWorkout", state, "current");
   });
 
@@ -102,25 +102,25 @@ describe("idb", () => {
 
   it("loadActiveWorkout reads the fixed 'current' key", async () => {
     getMock.mockResolvedValueOnce({ workoutId: "w1" });
-    const result = await loadActiveWorkout(alwaysValid);
+    const result = await loadActiveWorkout(alwaysValid, "");
     expect(getMock).toHaveBeenCalledWith("activeWorkout", "current");
     expect(result).toEqual({ workoutId: "w1" });
   });
 
   it("loadActiveWorkout resolves undefined when nothing was saved", async () => {
     getMock.mockResolvedValueOnce(undefined);
-    const result = await loadActiveWorkout(alwaysValid);
+    const result = await loadActiveWorkout(alwaysValid, "");
     expect(result).toBeUndefined();
   });
 
   it("loadActiveWorkout resolves undefined when the saved value fails the shape guard", async () => {
     getMock.mockResolvedValueOnce({ notWhatWeExpect: true });
-    const result = await loadActiveWorkout((value): value is unknown => typeof value === "string");
+    const result = await loadActiveWorkout((value): value is unknown => typeof value === "string", "");
     expect(result).toBeUndefined();
   });
 
   it("clearActiveWorkout deletes the fixed 'current' key", async () => {
-    await clearActiveWorkout();
+    await clearActiveWorkout("");
     expect(deleteMock).toHaveBeenCalledWith("activeWorkout", "current");
   });
 

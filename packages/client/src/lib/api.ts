@@ -1,6 +1,6 @@
 /**
- * Thin fetch wrapper. The bearer token lives in localStorage, entered once via AuthGate.vue on
- * the first 401 the app sees.
+ * Thin fetch wrapper. The bearer token lives in localStorage, together with the id of the user it
+ * belongs to (lib/ownerScope.ts). A 401 for the current session ends it and tells AuthGate.vue.
  *
  * `apiBase()` matters once the client runs inside a Capacitor WebView: there's no dev-server
  * proxy and no same-origin server to fall back to on-device, so every request needs an absolute
@@ -12,6 +12,7 @@
 import { isNative } from "./platform";
 
 const TOKEN_KEY = "liftr.token";
+const USER_ID_KEY = "liftr.userId";
 const SERVER_URL_KEY = "liftr.serverUrl";
 const SERVER_VERSION_KEY = "liftr.serverVersion";
 
@@ -43,7 +44,25 @@ export function getToken(): string {
 }
 
 export function setToken(token: string) {
+  // A new token can belong to another user.
+  if (token !== getToken()) localStorage.removeItem(USER_ID_KEY);
   localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function getUserId(): string {
+  return localStorage.getItem(USER_ID_KEY) ?? "";
+}
+
+export function setUserId(userId: string) {
+  localStorage.setItem(USER_ID_KEY, userId);
+}
+
+const sessionExpiredListeners = new Set<() => void>();
+
+/** Returns the function that removes the listener again. */
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => void sessionExpiredListeners.delete(listener);
 }
 
 export class ApiError extends Error {
@@ -116,6 +135,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       }
     } catch {
       // Non-JSON or empty error body (e.g. a 429 with no body): no detail/code available.
+    }
+    // "invalid_credentials" is a 401 too, but means a wrong password, not a dead session. The token
+    // check ignores a late answer to a request of an earlier session.
+    if (res.status === 401 && code === "unauthorized" && token === getToken()) {
+      setToken("");
+      for (const listener of sessionExpiredListeners) listener();
     }
     throw new ApiError(`${init?.method ?? "GET"} ${path} failed: ${res.status}`, res.status, detail, code);
   }

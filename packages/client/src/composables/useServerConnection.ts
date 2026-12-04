@@ -1,5 +1,6 @@
 import { ref } from "vue";
 import { getServerUrl, getServerVersion, setServerUrl, setServerVersion } from "../lib/api";
+import { clearSession } from "../lib/ownerScope";
 import { isNative } from "../lib/platform";
 import { t } from "../i18n";
 import { resolveCurrentVersion } from "./useAppUpdate";
@@ -118,6 +119,8 @@ export function useServerConnection() {
         error.value = result.error;
         return false;
       }
+      // The token of the old server must never reach the new one.
+      if (normalized !== getServerUrl()) clearSession();
       setServerUrl(normalized);
       serverUrl.value = normalized;
       if (result.version) {

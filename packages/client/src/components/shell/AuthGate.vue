@@ -2,11 +2,14 @@
 /**
  * Auth entry screen. Blocks the app behind one of three states depending on server/URL state:
  * setup (fresh install, no owner password yet), join (URL carries `?invite=CODE`), or login
- * (default). All three exchange credentials for a bearer token via `setToken`, then re-check.
+ * (default). All three exchange credentials for a bearer token via `startSession`, then flush the
+ * offline queue. A session that ends during use brings the login form back.
  */
-import { onMounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { ApiError, api, setToken } from "../../lib/api";
+import { ApiError, api, getToken, onSessionExpired } from "../../lib/api";
+import { currentScope, refreshOwner, startSession } from "../../lib/ownerScope";
+import { useSyncStore } from "../../stores/syncStore";
 import AppIcon from "../base/AppIcon.vue";
 import Button from "../base/Button.vue";
 
@@ -47,6 +50,35 @@ function describeAuthError(err: unknown, fallback: string): string {
   return fallback;
 }
 
+const sync = useSyncStore();
+/** The scope whose data the app can hold in memory. */
+let shownScope = currentScope();
+
+function showLogin() {
+  inviteCode.value = getInviteCodeFromUrl() ?? "";
+  status.value = inviteCode.value ? "join" : "login";
+}
+
+/** False if the page reloads instead. */
+function enterApp(): boolean {
+  const scope = currentScope();
+  // Another user: only a reload surely drops the previous user's data from memory.
+  if (shownScope && scope && scope !== shownScope) {
+    window.location.reload();
+    return false;
+  }
+  shownScope = scope || shownScope;
+  status.value = "ok";
+  void sync.flush();
+  return true;
+}
+
+onUnmounted(
+  onSessionExpired(() => {
+    if (status.value === "checking" || status.value === "ok" || status.value === "offline") status.value = "login";
+  }),
+);
+
 async function check() {
   status.value = "checking";
   try {
@@ -57,15 +89,14 @@ async function check() {
     }
     // /api/health is intentionally public (see app.ts) and would succeed with no token: check an
     // authenticated route instead, so an owner already existing on the server doesn't skip login.
-    await api.get("/api/auth/me");
-    status.value = "ok";
+    await refreshOwner();
+    enterApp();
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) {
-      inviteCode.value = getInviteCodeFromUrl() ?? "";
-      status.value = inviteCode.value ? "join" : "login";
+    if ((err instanceof ApiError && err.status === 401) || !getToken()) {
+      showLogin();
     } else {
-      // Offline on first load with no cached auth state: let the app through; the PWA shell +
-      // cached catalog still work, and API calls retry once online.
+      // Offline with a session: let the app through; the PWA shell + cached catalog still work,
+      // and API calls retry once online.
       status.value = "offline";
     }
   }
@@ -73,56 +104,49 @@ async function check() {
 
 onMounted(check);
 
-async function submitSetup() {
+async function signIn(path: string, body: unknown, fallbackKey: string) {
   submitting.value = true;
   error.value = null;
   try {
-    const { token } = await api.post<{ token: string }>("/api/auth/setup", { password: password.value });
-    setToken(token);
-    status.value = "ok";
-    emit("authenticated");
-  } catch (err) {
-    error.value = describeAuthError(err, t("shell.authGate.setupFailed"));
+    let token: string;
+    try {
+      ({ token } = await api.post<{ token: string }>(path, body));
+    } catch (err) {
+      error.value = describeAuthError(err, t(fallbackKey));
+      return;
+    }
+    try {
+      await startSession(token);
+    } catch {
+      // The account exists now, so setup and join cannot be repeated: only a login can.
+      status.value = "login";
+      error.value = t("shell.authGate.loginFailed");
+      return;
+    }
+    if (enterApp()) emit("authenticated");
   } finally {
     submitting.value = false;
   }
 }
 
-async function submitLogin() {
-  submitting.value = true;
-  error.value = null;
-  try {
-    const { token } = await api.post<{ token: string }>("/api/auth/login", {
-      username: username.value.trim().toLowerCase(),
-      password: password.value,
-    });
-    setToken(token);
-    status.value = "ok";
-    emit("authenticated");
-  } catch (err) {
-    error.value = describeAuthError(err, t("shell.authGate.loginFailed"));
-  } finally {
-    submitting.value = false;
-  }
+function submitSetup() {
+  return signIn("/api/auth/setup", { password: password.value }, "shell.authGate.setupFailed");
 }
 
-async function submitJoin() {
-  submitting.value = true;
-  error.value = null;
-  try {
-    const { token } = await api.post<{ token: string }>("/api/auth/register", {
-      code: inviteCode.value.trim().toUpperCase(),
-      username: username.value.trim().toLowerCase(),
-      password: password.value,
-    });
-    setToken(token);
-    status.value = "ok";
-    emit("authenticated");
-  } catch (err) {
-    error.value = describeAuthError(err, t("shell.authGate.joinFailed"));
-  } finally {
-    submitting.value = false;
-  }
+function submitLogin() {
+  return signIn(
+    "/api/auth/login",
+    { username: username.value.trim().toLowerCase(), password: password.value },
+    "shell.authGate.loginFailed",
+  );
+}
+
+function submitJoin() {
+  return signIn(
+    "/api/auth/register",
+    { code: inviteCode.value.trim().toUpperCase(), username: username.value.trim().toLowerCase(), password: password.value },
+    "shell.authGate.joinFailed",
+  );
 }
 
 function submit() {

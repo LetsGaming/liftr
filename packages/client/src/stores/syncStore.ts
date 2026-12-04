@@ -4,6 +4,9 @@
  * to /api/sync and removes only the items the server confirms; anything that errors stays
  * queued for the next flush. This is what makes the logging loop survive a dead connection:
  * flush is best-effort and never blocks the UI.
+ *
+ * An item is sent only in the session of the scope that queued it (lib/ownerScope.ts). Items of
+ * other scopes stay queued and are not counted.
  */
 import { App as CapacitorApp } from "@capacitor/app";
 import { Network } from "@capacitor/network";
@@ -14,6 +17,7 @@ import { useToast } from "../composables/useToast";
 import { importNewHealthConnectWorkouts } from "../health/healthConnect";
 import { t } from "../i18n";
 import { enqueueOutboxItem, enqueueWithActiveWorkout, listOutboxItems, removeOutboxItem, type OutboxItem } from "../lib/idb";
+import { currentScope, learnScope } from "../lib/ownerScope";
 import { isNative } from "../lib/platform";
 import { router } from "../router";
 import { postSyncBatch, type SyncResult } from "../services/syncService";
@@ -56,8 +60,12 @@ function chunk<T>(items: T[], size: number): T[][] {
  *  records its result here: that can be one that was already running. */
 const awaitedResults = new Map<string, SyncResult | null>();
 
-function queueItem(item: SyncItem, activeWorkout: unknown): Promise<void> {
-  const queued: OutboxItem = { ...item, queuedAt: Date.now() };
+async function listOwnItems(scope: string): Promise<OutboxItem[]> {
+  return (await listOutboxItems()).filter((item) => (item.scope ?? "") === scope);
+}
+
+function queueItem(item: SyncItem, activeWorkout: unknown, scope: string): Promise<void> {
+  const queued: OutboxItem = { ...item, queuedAt: Date.now(), ...(scope ? { scope } : {}) };
   return activeWorkout === undefined ? enqueueOutboxItem(queued) : enqueueWithActiveWorkout(queued, activeWorkout);
 }
 
@@ -72,10 +80,11 @@ export const useSyncStore = defineStore("sync", {
     lastError: null as string | null,
   }),
   actions: {
-    /** `activeWorkout`, when given, is stored in the same transaction as the item. */
-    async enqueue(item: SyncItem, activeWorkout?: unknown) {
-      await queueItem(item, activeWorkout);
-      this.pendingCount = (await listOutboxItems()).length;
+    /** `activeWorkout`, when given, is stored in the same transaction as the item. Rejects only if
+     *  that write failed, so a caller can safely undo its change. */
+    async enqueue(item: SyncItem, activeWorkout?: unknown, scope: string = currentScope()) {
+      await queueItem(item, activeWorkout, scope);
+      await this.refreshPendingCount().catch(() => {});
       // fire-and-forget: don't make the caller (a set-log tap) wait on the network
       void this.flush();
     },
@@ -89,11 +98,11 @@ export const useSyncStore = defineStore("sync", {
      * this item: the caller falls back to showing no rank-ups for that session rather than
      * blocking; a later background flush still lands the workout itself either way.
      */
-    async enqueueAndAwaitFlush(item: SyncItem, activeWorkout?: unknown): Promise<SyncResult | null> {
+    async enqueueAndAwaitFlush(item: SyncItem, activeWorkout?: unknown, scope: string = currentScope()): Promise<SyncResult | null> {
       awaitedResults.set(item.clientId, null);
       try {
-        await queueItem(item, activeWorkout);
-        this.pendingCount = (await listOutboxItems()).length;
+        await queueItem(item, activeWorkout, scope);
+        await this.refreshPendingCount().catch(() => {});
         if (!navigator.onLine) return null;
         // An already-running flush (e.g. one triggered by a "focus" event) can send this item
         // itself. Wait for it, and run another round only if the item still has no success.
@@ -107,7 +116,7 @@ export const useSyncStore = defineStore("sync", {
     },
 
     async refreshPendingCount() {
-      this.pendingCount = (await listOutboxItems()).length;
+      this.pendingCount = (await listOwnItems(currentScope())).length;
     },
 
     async flush(): Promise<SyncResult[] | undefined> {
@@ -115,12 +124,14 @@ export const useSyncStore = defineStore("sync", {
       this.flushing = true;
       this.lastError = null;
       try {
+        const scope = currentScope() || (await learnScope());
+        if (!scope) return undefined;
         const allResults: SyncResult[] = [];
         const attempted = new Set<string>();
         // Reads the queue again after each round, so an item queued during this flush is sent now.
         // `attempted` limits a rejected item to one try per flush.
         for (;;) {
-          const items = await listOutboxItems();
+          const items = await listOwnItems(scope);
           this.pendingCount = items.length;
           const now = Date.now();
           const retryable = items.filter((item) => item.firstRejectedAt === undefined || now - item.firstRejectedAt <= STUCK_AFTER_MS);
@@ -132,6 +143,8 @@ export const useSyncStore = defineStore("sync", {
           if (sendable.length === 0) return allResults;
 
           for (const batch of chunk(sendable, SYNC_CHUNK_SIZE)) {
+            // The request takes the token of now: stop if the session changed since the filter.
+            if (currentScope() !== scope) return allResults;
             for (const item of batch) attempted.add(item.clientId);
             const results = await postSyncBatch(batch.map(({ clientId, type, payload }) => ({ clientId, type, payload }) as SyncItem));
 
@@ -153,7 +166,7 @@ export const useSyncStore = defineStore("sync", {
               }
             }
             allResults.push(...results);
-            this.pendingCount = (await listOutboxItems()).length;
+            this.pendingCount = (await listOwnItems(scope)).length;
           }
         }
       } catch (err) {

@@ -185,7 +185,7 @@ export function useWorkoutFinish(
 
   async function finishWorkout() {
     // A second tap would replace the summary with the empty result of an ignored finish.
-    if (store.finishing) return;
+    if (store.finishing || store.isHeldElsewhere()) return;
     // store.finish() resets the store's state, so snapshot everything the summary/share panel
     // needs first.
     const routineId = store.routineId;

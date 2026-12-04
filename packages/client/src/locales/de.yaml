@@ -64,6 +64,9 @@ workout:
     expired: "Dieses Workout wurde vor über 24 Stunden gestartet. Es nimmt keine neuen Sätze mehr an. Beende es oder verwirf es."
     discard: Verwerfen
   cancelAriaLabel: Workout abbrechen
+  otherTab:
+    message: "Dieses Workout ist in einem anderen Tab geöffnet. Schließe den anderen Tab und prüfe dann erneut."
+    retry: Erneut prüfen
   cancelConfirm:
     message: "Workout wirklich abbrechen? Der gesamte Fortschritt geht verloren."
     no: Nein
@@ -117,6 +120,10 @@ profile:
     dark: Dunkel
     light: Hell
   logoutLabel: Abmelden
+  logoutUnsent:
+    warning: "{n} Eintrag ist noch nicht synchronisiert. Er bleibt auf diesem Gerät und wird erst gesendet, wenn du dich wieder mit diesem Konto anmeldest. | {n} Einträge sind noch nicht synchronisiert. Sie bleiben auf diesem Gerät und werden erst gesendet, wenn du dich wieder mit diesem Konto anmeldest."
+    confirm: Trotzdem abmelden
+    stay: Angemeldet bleiben
   checkingEllipsis: "Prüfe…"
   update:
     upToDate: "Du bist auf dem neuesten Stand."
@@ -224,6 +231,7 @@ profile:
       versionPrefix: "Server-Version: v"
       appVersionSuffix: " · App-Version: v{version}"
       versionMismatch: "Server- und App-Version stimmen nicht überein. Das kann zu Fehlern führen."
+      changeUnsent: "{n} Eintrag ist noch nicht synchronisiert. Ein Wechsel der Adresse meldet dich ab, und er wird nur an die bisherige Adresse gesendet. | {n} Einträge sind noch nicht synchronisiert. Ein Wechsel der Adresse meldet dich ab, und sie werden nur an die bisherige Adresse gesendet."
     version:
       title: Version
     update:

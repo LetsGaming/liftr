@@ -100,10 +100,6 @@ export function endMesocycle(routineId: string): Promise<void> {
   return api.del(`/api/routines/${routineId}/mesocycle`);
 }
 
-export function advanceMesocycle(routineId: string): Promise<Mesocycle> {
-  return api.post(`/api/routines/${routineId}/mesocycle/advance`, {});
-}
-
 /** Server analyzes the user's stats (or falls back to entry-level standards for a brand-new
  *  lifter) and returns a draft exercise list plus recommended sets/reps/weight for the wizard to
  *  prefill. Nothing is saved until the user reviews and taps save. */

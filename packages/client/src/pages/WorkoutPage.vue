@@ -499,13 +499,18 @@ const WORKOUT_RUNS_TABS = computed(() => [
 
     <RoutineList v-else-if="!store.isActive" />
 
+    <div v-else-if="store.otherTab" class="other-tab panel">
+      <p>{{ t("workout.otherTab.message") }}</p>
+      <Button block @click="store.restore()">{{ t("workout.otherTab.retry") }}</Button>
+    </div>
+
     <div v-else class="active-workout">
       <div v-if="showStalePrompt || expired" ref="staleBannerRef" class="stale-banner panel">
         <p>
           {{ expired ? t("workout.stale.expired") : t("workout.stale.banner", { hours: Math.floor(store.elapsedSeconds / 3600) }) }}
         </p>
         <div class="stale-actions">
-          <Button v-if="expired" variant="secondary" @click="showCancelConfirm = true">{{ t("workout.stale.discard") }}</Button>
+          <Button v-if="expired" variant="secondary" :disabled="store.finishing" @click="showCancelConfirm = true">{{ t("workout.stale.discard") }}</Button>
           <Button v-else variant="secondary" @click="showStalePrompt = false">{{ t("workout.stale.stillRunning") }}</Button>
           <Button :disabled="store.finishing" @click="showStalePrompt = false; finishWorkout()">{{ t("workout.stale.finishNow") }}</Button>
         </div>
@@ -516,14 +521,14 @@ const WORKOUT_RUNS_TABS = computed(() => [
         <WorkoutClock>
           <template #actions>
             <span class="cancel-divider" aria-hidden="true" />
-            <button class="cancel-btn" :aria-label="t('workout.cancelAriaLabel')" @click="showCancelConfirm = true">✕</button>
+            <button class="cancel-btn" :aria-label="t('workout.cancelAriaLabel')" :disabled="store.finishing" @click="showCancelConfirm = true">✕</button>
           </template>
         </WorkoutClock>
         <div v-if="showCancelConfirm" class="cancel-confirm panel">
           <p>{{ t("workout.cancelConfirm.message") }}</p>
           <div class="cancel-confirm-actions">
             <Button variant="secondary" @click="showCancelConfirm = false">{{ t("workout.cancelConfirm.no") }}</Button>
-            <button class="btn-cancel-confirm" @click="confirmCancelWorkout">{{ t("workout.cancelConfirm.yes") }}</button>
+            <button class="btn-cancel-confirm" :disabled="store.finishing" @click="confirmCancelWorkout">{{ t("workout.cancelConfirm.yes") }}</button>
           </div>
         </div>
         <div class="progress-row">
@@ -1355,6 +1360,17 @@ button.sn:active {
   height: 24px;
   background: var(--line-2);
   flex: none;
+}
+.cancel-btn:disabled,
+.btn-cancel-confirm:disabled {
+  opacity: 0.4;
+}
+.other-tab {
+  padding: var(--sp4);
+  text-align: center;
+}
+.other-tab p {
+  margin-bottom: var(--sp3);
 }
 /* Visible, explicit cancel-workout confirmation: replaces the old silent tap-twice-within-3s
    pattern (useConfirmTap). .panel (tokens.css) supplies background/border/radius. */

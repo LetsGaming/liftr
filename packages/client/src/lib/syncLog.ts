@@ -9,8 +9,8 @@
  * site data, quota) and this log is a diagnostic nicety, never something a sync should fail over.
  */
 import type { HealthConnectImportResult } from "../health/healthConnect";
+import { currentScope, scopedKey, SYNC_LOG_KEY } from "./ownerScope";
 
-const SYNC_LOG_KEY = "liftr.healthconnect.syncLog";
 /** Ring buffer size: enough sync history to spot a pattern (e.g. "every walk from this watch
  *  gets skipped") without the log growing unbounded across months of daily resumes. */
 const MAX_ENTRIES = 20;
@@ -29,9 +29,9 @@ export interface SyncLogEntry {
   result: HealthConnectImportResult;
 }
 
-function readRaw(): SyncLogEntry[] {
+function readRaw(scope: string): SyncLogEntry[] {
   try {
-    const raw = localStorage.getItem(SYNC_LOG_KEY);
+    const raw = localStorage.getItem(scopedKey(SYNC_LOG_KEY, scope));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as SyncLogEntry[]) : [];
@@ -40,9 +40,9 @@ function readRaw(): SyncLogEntry[] {
   }
 }
 
-/** Every past sync report, most recent first. */
+/** Every past sync report of the current scope, most recent first. */
 export function readSyncLog(): SyncLogEntry[] {
-  return readRaw();
+  return readRaw(currentScope());
 }
 
 /** Appends one sync report to the ring buffer, evicting the oldest entry past `MAX_ENTRIES`.
@@ -54,6 +54,7 @@ export function recordSyncReport(
   windowStart: string,
   windowEnd: string,
   result: HealthConnectImportResult,
+  scope: string = currentScope(),
 ): void {
   try {
     const workouts =
@@ -65,8 +66,8 @@ export function recordSyncReport(
       windowEnd,
       result: { ...result, workouts },
     };
-    const next = [entry, ...readRaw()].slice(0, MAX_ENTRIES);
-    localStorage.setItem(SYNC_LOG_KEY, JSON.stringify(next));
+    const next = [entry, ...readRaw(scope)].slice(0, MAX_ENTRIES);
+    localStorage.setItem(scopedKey(SYNC_LOG_KEY, scope), JSON.stringify(next));
   } catch (err) {
     // the sync itself already succeeded or failed independently of this: but a silently
     // swallowed quota failure here would leave no trace anywhere that the log stopped updating
@@ -76,7 +77,7 @@ export function recordSyncReport(
 
 export function clearSyncLog(): void {
   try {
-    localStorage.removeItem(SYNC_LOG_KEY);
+    localStorage.removeItem(scopedKey(SYNC_LOG_KEY, currentScope()));
   } catch {
     // nothing to do if storage is unavailable
   }

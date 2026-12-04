@@ -3,6 +3,8 @@
  *  - `outbox`: queued mutations, flushed to POST /api/sync on reconnect.
  *  - `activeWorkout`: the in-progress workout, written on every mutation so a crash or a
  *    locked phone mid-set loses nothing.
+ * Every record belongs to one scope (lib/ownerScope.ts): outbox items carry it, and each scope has
+ * its own active workout. Records without a scope come from older versions.
  * This is the only place raw IndexedDB access happens: everything else goes through the
  * Pinia stores in ./stores/.
  */
@@ -10,8 +12,8 @@ import type { SyncItem } from "@liftr/shared";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 
 /** `firstRejectedAt` is set on the first per-item error from the server. Items stored by older
- *  versions do not have it. */
-export type OutboxItem = SyncItem & { queuedAt: number; firstRejectedAt?: number };
+ *  versions have neither it nor `scope`. */
+export type OutboxItem = SyncItem & { queuedAt: number; scope?: string; firstRejectedAt?: number };
 
 interface LiftrIDB extends DBSchema {
   outbox: {
@@ -19,7 +21,7 @@ interface LiftrIDB extends DBSchema {
     value: OutboxItem;
   };
   activeWorkout: {
-    key: "current";
+    key: string; // activeWorkoutKey()
     value: unknown; // ActiveWorkoutState, typed in the store: kept loose here to avoid a cycle
   };
 }
@@ -36,20 +38,27 @@ function getDb() {
   return dbPromise;
 }
 
+const UNSCOPED_WORKOUT_KEY = "current";
+
+function activeWorkoutKey(scope: string): string {
+  return scope ? `${UNSCOPED_WORKOUT_KEY}|${scope}` : UNSCOPED_WORKOUT_KEY;
+}
+
 export async function enqueueOutboxItem(item: OutboxItem) {
   const db = await getDb();
   await db.put("outbox", item);
 }
 
 /** Queues `item` and stores the active workout that already reflects it, in one transaction, so a
- *  crash keeps both or neither. `null` removes the active workout. */
+ *  crash keeps both or neither. `null` removes the active workout. Both belong to the item's scope. */
 export async function enqueueWithActiveWorkout(item: OutboxItem, activeWorkout: unknown) {
   const db = await getDb();
   const tx = db.transaction(["outbox", "activeWorkout"], "readwrite");
   const workouts = tx.objectStore("activeWorkout");
+  const key = activeWorkoutKey(item.scope ?? "");
   await Promise.all([
     tx.objectStore("outbox").put(item),
-    activeWorkout === null ? workouts.delete("current") : workouts.put(activeWorkout, "current"),
+    activeWorkout === null ? workouts.delete(key) : workouts.put(activeWorkout, key),
     tx.done,
   ]);
 }
@@ -67,9 +76,9 @@ export async function removeOutboxItem(clientId: string) {
   await db.delete("outbox", clientId);
 }
 
-export async function saveActiveWorkout(state: unknown) {
+export async function saveActiveWorkout(state: unknown, scope: string) {
   const db = await getDb();
-  await db.put("activeWorkout", state, "current");
+  await db.put("activeWorkout", state, activeWorkoutKey(scope));
 }
 
 /**
@@ -78,13 +87,31 @@ export async function saveActiveWorkout(state: unknown) {
  * The store type (ActiveWorkoutState) can't be imported here without a cycle, so the check lives
  * with the caller; a value that fails it is treated the same as "not cached" rather than crashing.
  */
-export async function loadActiveWorkout<T>(isValid: (value: unknown) => value is T): Promise<T | undefined> {
+export async function loadActiveWorkout<T>(isValid: (value: unknown) => value is T, scope: string): Promise<T | undefined> {
   const db = await getDb();
-  const value = await db.get("activeWorkout", "current");
+  const value = await db.get("activeWorkout", activeWorkoutKey(scope));
   return isValid(value) ? value : undefined;
 }
 
-export async function clearActiveWorkout() {
+export async function clearActiveWorkout(scope: string) {
   const db = await getDb();
-  await db.delete("activeWorkout", "current");
+  await db.delete("activeWorkout", activeWorkoutKey(scope));
+}
+
+/** Gives every record of an older version to `scope`. */
+export async function adoptUnscopedRecords(scope: string) {
+  const db = await getDb();
+  const tx = db.transaction(["outbox", "activeWorkout"], "readwrite");
+  const outbox = tx.objectStore("outbox");
+  for (const item of await outbox.getAll()) {
+    if (!item.scope) await outbox.put({ ...item, scope });
+  }
+  const workouts = tx.objectStore("activeWorkout");
+  const unscoped = (await workouts.get(UNSCOPED_WORKOUT_KEY)) as { workoutId?: string } | undefined;
+  if (unscoped) {
+    const own = (await workouts.get(activeWorkoutKey(scope))) as { workoutId?: string } | undefined;
+    if (!own) await workouts.put({ ...unscoped, scope }, activeWorkoutKey(scope));
+    if (!own || own.workoutId === unscoped.workoutId) await workouts.delete(UNSCOPED_WORKOUT_KEY);
+  }
+  await tx.done;
 }

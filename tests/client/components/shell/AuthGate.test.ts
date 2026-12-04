@@ -29,6 +29,7 @@ beforeEach(() => {
   mockGet.mockReset();
   mockPost.mockReset();
   mockSetToken.mockReset();
+  localStorage.clear();
   window.history.pushState({}, "", "/");
 });
 
@@ -40,7 +41,7 @@ describe("AuthGate", () => {
   it("renders the slot immediately when status says setup is done and the session is valid", async () => {
     mockGet.mockImplementation((path: string) => {
       if (path === "/api/auth/status") return Promise.resolve({ needsSetup: false });
-      if (path === "/api/auth/me") return Promise.resolve({ id: "u1", username: "owner", name: "Owner", role: "owner" });
+      if (path.startsWith("/api/auth/me")) return Promise.resolve({ id: "u1", username: "owner", name: "Owner", role: "owner" });
       return Promise.reject(new Error(`unexpected path ${path}`));
     });
 
@@ -52,6 +53,7 @@ describe("AuthGate", () => {
   });
 
   it("renders the slot content (lets the app through) when the initial check fails offline, not with a 401", async () => {
+    localStorage.setItem("liftr.token", "stored-token");
     mockGet.mockRejectedValue(new TypeError("Failed to fetch"));
 
     const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
@@ -123,7 +125,9 @@ describe("AuthGate", () => {
   });
 
   it("submitting setup stores the returned token and reveals the slot", async () => {
-    mockGet.mockResolvedValue({ needsSetup: true });
+    mockGet.mockImplementation((path: string) =>
+      Promise.resolve(path.startsWith("/api/auth/me") ? { id: "u1" } : { needsSetup: true }),
+    );
     mockPost.mockResolvedValue({ token: "owner-token" });
 
     const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
@@ -148,7 +152,10 @@ describe("AuthGate", () => {
       if (path === "/api/auth/status") return Promise.resolve({ needsSetup: false });
       return Promise.reject(new ApiError("unauthorized", 401));
     });
-    mockPost.mockResolvedValue({ token: "new-token" });
+    mockPost.mockImplementation(() => {
+      mockGet.mockResolvedValue({ id: "u1" });
+      return Promise.resolve({ token: "new-token" });
+    });
 
     const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
     await flushPromises();
@@ -169,7 +176,10 @@ describe("AuthGate", () => {
       if (path === "/api/auth/status") return Promise.resolve({ needsSetup: false });
       return Promise.reject(new ApiError("unauthorized", 401));
     });
-    mockPost.mockResolvedValue({ token: "member-token" });
+    mockPost.mockImplementation(() => {
+      mockGet.mockResolvedValue({ id: "u2" });
+      return Promise.resolve({ token: "member-token" });
+    });
 
     const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
     await flushPromises();

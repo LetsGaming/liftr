@@ -18,11 +18,10 @@
 import { Health } from "capacitor-health";
 import { ApiError, api } from "../lib/api";
 import { serverErrorMessage } from "../lib/errorMessages";
+import { currentScope, LAST_CHECK_KEY, scopedKey } from "../lib/ownerScope";
 import { isAndroid } from "../lib/platform";
 import { recordSyncReport, type SyncTrigger } from "../lib/syncLog";
 import { t } from "../i18n";
-
-const LAST_CHECK_KEY = "liftr.healthconnect.lastCheck";
 
 /** Only meaningful on Android: Health Connect doesn't exist on iOS/web. Also initializes the
  *  plugin's native `healthConnectClient` (a Kotlin `lateinit`), which nothing else in this file
@@ -90,12 +89,12 @@ export async function checkHealthConnectPermissions(): Promise<HealthConnectPerm
   return toPermissionResult(await Health.checkHealthPermissions({ permissions: [...HEALTH_CONNECT_PERMISSIONS] }));
 }
 
-function getLastCheck(): string {
-  return localStorage.getItem(LAST_CHECK_KEY) ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+function getLastCheck(scope: string): string {
+  return localStorage.getItem(scopedKey(LAST_CHECK_KEY, scope)) ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 }
 
-function setLastCheck(iso: string) {
-  localStorage.setItem(LAST_CHECK_KEY, iso);
+function setLastCheck(scope: string, iso: string) {
+  localStorage.setItem(scopedKey(LAST_CHECK_KEY, scope), iso);
 }
 
 /** Re-scan control for the Diagnostics page: winds `lastCheck` back so a workout skipped once
@@ -103,7 +102,7 @@ function setLastCheck(iso: string) {
  *  window instead of staying permanently excluded: without this, nothing short of reinstalling
  *  the app would ever let it be reconsidered. */
 export function resetHealthConnectScanWindow(daysBack: 30 | 90): void {
-  setLastCheck(new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString());
+  setLastCheck(currentScope(), new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString());
 }
 
 /**
@@ -227,9 +226,10 @@ export async function waitForInFlightHealthConnectImport(): Promise<void> {
 
 async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResult> {
   const empty: HealthConnectImportResult = { imported: 0, skipped: 0, failed: 0, workouts: [] };
-  if (!(await isHealthConnectAvailable())) return empty;
+  const scope = currentScope();
+  if (!scope || !(await isHealthConnectAvailable())) return empty;
 
-  const startDate = getLastCheck();
+  const startDate = getLastCheck(scope);
   const endDate = new Date().toISOString();
   const { workouts } = (await Health.queryWorkouts({
     startDate,
@@ -245,6 +245,8 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
   const reports: HealthConnectWorkoutReport[] = [];
 
   for (const workout of workouts) {
+    // A logout or user switch during the run: the rest belongs to the next run of this user.
+    if (currentScope() !== scope) return { imported, skipped, failed, workouts: reports };
     const heartRate = workout.heartRate ?? [];
     const rawRoute = workout.route ?? [];
     const validPoints = rawRoute.filter(isValidPoint);
@@ -327,8 +329,8 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
     }
   }
 
-  setLastCheck(endDate);
+  setLastCheck(scope, endDate);
   const result: HealthConnectImportResult = { imported, skipped, failed, workouts: reports };
-  recordSyncReport(trigger, startDate, endDate, result);
+  recordSyncReport(trigger, startDate, endDate, result, scope);
   return result;
 }

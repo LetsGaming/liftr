@@ -2,6 +2,9 @@
  * The active workout's state machine. Every mutation (log a set, pause, advance) writes to
  * IndexedDB immediately via persist(), so a crashed tab or a locked phone mid-set loses
  * nothing: on next load, restore() picks the workout back up exactly where it left off.
+ *
+ * A workout belongs to the scope that started it (lib/ownerScope.ts), and only one tab writes it
+ * (lib/tabLock.ts). `otherTab` is true while this tab must not.
  */
 import { LocalNotifications } from "@capacitor/local-notifications";
 import {
@@ -17,9 +20,11 @@ import {
 import { defineStore } from "pinia";
 import { t } from "../i18n";
 import { clearActiveWorkout, loadActiveWorkout, saveActiveWorkout } from "../lib/idb";
+import { currentScope, scopedKey } from "../lib/ownerScope";
 import { isNative } from "../lib/platform";
 import { setKindLabel } from "../lib/setKindLabels";
 import { computeAdvanceAfterLog } from "../lib/supersetAdvance";
+import { claimWriter, lostWriter, releaseWriter } from "../lib/tabLock";
 import { useSyncStore, type RankVerdict } from "./syncStore";
 
 // Re-exported for existing call sites (SetKindPicker.vue, WorkoutPage.vue): the `SetKind` type
@@ -83,6 +88,9 @@ interface ActiveWorkoutState {
   /** True while finish() runs. The finish item is queued by then, so nothing may add to the
    *  session or store it again. */
   finishing: boolean;
+  /** "" while unknown: records of an older version, before the user is known. */
+  scope: string;
+  otherTab: boolean;
 }
 
 export interface StartSetTarget {
@@ -121,9 +129,23 @@ function snapshot(state: ActiveWorkoutState): ActiveWorkoutState {
   return JSON.parse(JSON.stringify(state)) as ActiveWorkoutState;
 }
 
+const lockName = (scope: string) => scopedKey("liftr.activeWorkout", scope);
+
+/** The scope of the workout in `state`, set here if it was unknown until now. */
+function ownScope(state: ActiveWorkoutState): string {
+  state.scope ||= currentScope();
+  return state.scope;
+}
+
+function writesElsewhere(state: ActiveWorkoutState): boolean {
+  if (!state.otherTab && lostWriter(lockName(state.scope))) state.otherTab = true;
+  return state.otherTab;
+}
+
 function persist(state: ActiveWorkoutState) {
-  if (state.finishing) return;
-  void saveActiveWorkout(snapshot(state));
+  if (state.finishing || writesElsewhere(state)) return;
+  const scope = ownScope(state);
+  void saveActiveWorkout(snapshot(state), scope);
 }
 
 /** Lightweight structural guard for loadActiveWorkout(): catches a persisted value from an
@@ -184,6 +206,8 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
     exercises: [],
     workoutNotes: null,
     finishing: false,
+    scope: "",
+    otherTab: false,
   }),
 
   getters: {
@@ -243,10 +267,28 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       return this.startedAt !== null && Date.now() - this.startedAt > SYNC_MAX_WORKOUT_SPAN_MS;
     },
 
+    /** True if another tab took over the writing. Check before showing the result of an action. */
+    isHeldElsewhere(): boolean {
+      return writesElsewhere(this.$state);
+    },
+
     /** Crash/lock recovery: call once on app boot before rendering the workout page. */
     async restore() {
-      const saved = await loadActiveWorkout<ActiveWorkoutState>(isActiveWorkoutState);
+      const scope = currentScope();
+      if (this.scope && scope && this.scope !== scope) this.$reset();
+      const load = () => loadActiveWorkout<ActiveWorkoutState>(isActiveWorkoutState, scope);
+      let saved = await load();
+      let writer = false;
       if (saved?.workoutId) {
+        writer = await claimWriter(lockName(scope));
+        // Read again: the previous writer can have changed or ended it before the claim.
+        if (writer) saved = await load();
+      }
+      if (!saved?.workoutId) {
+        if (writer) releaseWriter();
+        // The workout that this tab only watched is gone.
+        if (this.otherTab) this.$reset();
+      } else {
         // Sets persisted before `kind` existed (an in-progress workout saved pre-upgrade) load
         // back with kind === undefined, which crashed WorkoutPage.vue's kind badge/label lookup
         // (setKindLabel(undefined)) the moment restore() resumed one. Backfill from the field
@@ -267,7 +309,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         }
         // Workout-level notes: same undefined-backfill reasoning as above.
         if (saved.workoutNotes === undefined) saved.workoutNotes = null;
-        this.$patch({ ...saved, finishing: false });
+        this.$patch({ ...saved, finishing: false, scope, otherTab: !writer });
       }
     },
 
@@ -281,10 +323,21 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         void Notification.requestPermission();
       }
 
+      const scope = currentScope();
+      const writer = await claimWriter(lockName(scope));
+      const saved = await loadActiveWorkout<ActiveWorkoutState>(isActiveWorkoutState, scope);
+      // Never replace a workout that another tab runs, or one that this tab has not seen.
+      if (!writer || (saved?.workoutId && saved.workoutId !== this.workoutId)) {
+        await this.restore();
+        return;
+      }
+
       const workoutId = crypto.randomUUID();
       const startedAt = Date.now();
 
       this.$patch({
+        scope,
+        otherTab: false,
         workoutId,
         routineId,
         routineName,
@@ -325,6 +378,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
           },
         },
         snapshot(this.$state),
+        scope,
       );
     },
 
@@ -428,7 +482,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
     async logCurrentSet(): Promise<number | null> {
       const ex = this.currentExercise;
       const set = this.currentSet;
-      if (!ex || !set || this.finishing || this.isExpired()) return null;
+      if (!ex || !set || this.finishing || this.isExpired() || writesElsewhere(this.$state)) return null;
       // A set with 0 reps isn't a completed set (and reps now defaults to last-time/target:
       // see the seeding logic in start()/addExercise() above: so this is no longer "was the
       // stepper ever touched", just a sanity floor). The UI already disables "Satz speichern"
@@ -436,14 +490,16 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       // other path.
       if (set.reps <= 0) return null;
 
+      const clientId = crypto.randomUUID();
       set.logged = true;
       set.loggedAt = Date.now();
-      set.clientId = crypto.randomUUID();
+      set.clientId = clientId;
 
       const sync = useSyncStore();
-      await sync.enqueue(
+      const scope = ownScope(this.$state);
+      const queued = sync.enqueue(
         {
-          clientId: set.clientId,
+          clientId,
           type: "log_set",
           payload: {
             workoutExerciseId: ex.workoutExerciseId,
@@ -457,7 +513,17 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
           },
         },
         snapshot(this.$state),
+        scope,
       );
+      try {
+        await queued;
+      } catch (err) {
+        // Found again by clientId: an edit during the write can have replaced the set objects.
+        const failed = this.exercises.flatMap((e) => e.sets).find((s) => s.clientId === clientId);
+        if (failed) Object.assign(failed, { logged: false, loggedAt: null, clientId: null });
+        persist(this.$state);
+        throw err;
+      }
 
       const { nextIndex, restSeconds } = computeAdvanceAfterLog(this.exercises, this.currentExerciseIndex);
       if (nextIndex !== this.currentExerciseIndex) {
@@ -510,7 +576,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
      * the server's syncService.ts).
      */
     async addExercise(input: StartExerciseInput) {
-      if (this.finishing) return;
+      if (this.finishing || writesElsewhere(this.$state)) return;
       const workoutExerciseId = crypto.randomUUID();
       const orderIndex = this.exercises.length;
       const exercise: ActiveExercise = {
@@ -526,14 +592,23 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       this.exercises.push(exercise);
 
       const sync = useSyncStore();
-      await sync.enqueue(
-        {
-          clientId: crypto.randomUUID(),
-          type: "add_exercise",
-          payload: { id: workoutExerciseId, workoutId: this.workoutId!, exerciseId: input.exerciseId, orderIndex },
-        },
-        snapshot(this.$state),
-      );
+      const scope = ownScope(this.$state);
+      try {
+        await sync.enqueue(
+          {
+            clientId: crypto.randomUUID(),
+            type: "add_exercise",
+            payload: { id: workoutExerciseId, workoutId: this.workoutId!, exerciseId: input.exerciseId, orderIndex },
+          },
+          snapshot(this.$state),
+          scope,
+        );
+      } catch (err) {
+        this.exercises = this.exercises.filter((e) => e.workoutExerciseId !== workoutExerciseId);
+        this.currentExerciseIndex = Math.min(this.currentExerciseIndex, Math.max(0, this.exercises.length - 1));
+        persist(this.$state);
+        throw err;
+      }
     },
 
     /**
@@ -572,8 +647,10 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
      * "I'm not finishing this session," not "undo everything I already did."
      */
     async cancelWorkout() {
-      await clearActiveWorkout();
+      if (this.finishing || writesElsewhere(this.$state)) return;
+      await clearActiveWorkout(ownScope(this.$state));
       this.$reset();
+      releaseWriter();
     },
 
     /**
@@ -594,7 +671,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       newMuscleSlugs: string[];
     }> {
       const empty = { ranks: [], consistencyBonusXp: 0, varietyBonusXp: 0, newMuscleSlugs: [] };
-      if (!this.workoutId || this.finishing) return empty;
+      if (!this.workoutId || this.finishing || writesElsewhere(this.$state)) return empty;
       // Below 0 when the device clock moved back during a pause.
       const pausedSeconds = Math.min(SYNC_MAX_PAUSED_SECONDS, Math.max(0, Math.floor(this.totalPausedMs / 1000)));
       const workoutId = this.workoutId;
@@ -610,6 +687,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
             payload: { workoutId, endedAt: new Date().toISOString(), pausedSeconds, notes: this.workoutNotes },
           },
           null,
+          ownScope(this.$state),
         );
       } catch (err) {
         this.finishing = false;
@@ -617,7 +695,10 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       }
 
       // A cancel and a new start can happen during the wait: that session is not this one.
-      if (this.workoutId === workoutId) this.$reset();
+      if (this.workoutId === workoutId) {
+        this.$reset();
+        releaseWriter();
+      }
 
       if (!result) return empty;
       return {

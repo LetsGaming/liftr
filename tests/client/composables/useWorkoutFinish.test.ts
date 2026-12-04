@@ -101,7 +101,7 @@ function makeStores(activeWorkoutOverrides: Partial<ActiveWorkoutFixture> = {}) 
     exercises: [],
     ...activeWorkoutOverrides,
   };
-  const activeWorkoutStore = reactive({ ...activeWorkoutFixture, finish: finishMock });
+  const activeWorkoutStore = reactive({ ...activeWorkoutFixture, finish: finishMock, isHeldElsewhere: () => false });
   const routineStore = {
     routines: [] as Routine[],
     update: vi.fn().mockResolvedValue(undefined),
@@ -403,6 +403,19 @@ describe("useWorkoutFinish: finishWorkout", () => {
   it("ignores a second finish while the first is still in flight", async () => {
     const { stores, activeWorkoutStore } = makeStores();
     Object.assign(activeWorkoutStore, { finishing: true });
+
+    const result = useWorkoutFinish(stores, noMuscles, nameFn);
+    await result.finishWorkout();
+
+    expect(activeWorkoutStore.finish).not.toHaveBeenCalled();
+    expect(result.finishedSummary.value).toBeNull();
+  });
+});
+
+describe("useWorkoutFinish: second tab", () => {
+  it("shows no summary when another tab now writes this workout", async () => {
+    const { stores, activeWorkoutStore } = makeStores();
+    Object.assign(activeWorkoutStore, { isHeldElsewhere: () => true });
 
     const result = useWorkoutFinish(stores, noMuscles, nameFn);
     await result.finishWorkout();

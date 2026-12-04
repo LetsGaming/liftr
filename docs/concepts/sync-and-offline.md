@@ -22,9 +22,9 @@ directly) true even with a dead connection.
 else goes through the Pinia stores that wrap it. Two object stores, one database (`liftr`):
 
 - **`outbox`**: queued mutations, keyed by client-generated `clientId`. Each `OutboxItem` is
-  `{ clientId, type, payload, queuedAt, firstRejectedAt? }`, where `type` is one of
+  `{ clientId, type, payload, queuedAt, scope?, firstRejectedAt? }`, where `type` is one of
   `"start_workout" | "log_set" | "finish_workout" | "add_exercise"`.
-- **`activeWorkout`**: a single-row snapshot of the in-progress workout, overwritten on every
+- **`activeWorkout`**: one snapshot of the in-progress workout per scope, overwritten on every
   mutation. This is crash recovery: a reload mid-workout (dead battery, app killed, browser
   crash) resumes at the exact same exercise/set/elapsed time rather than losing the session.
 
@@ -34,6 +34,25 @@ its queued item.
 
 A workout that started more than `SYNC_MAX_WORKOUT_SPAN_MS` ago accepts no new set on the client,
 because the server would reject it. The workout screen then offers only finish or discard.
+
+## Who owns local data
+
+`packages/client/src/lib/ownerScope.ts` defines the scope `<server origin>|<userId>`. Outbox items,
+the active workout, the Health Connect scan time and the sync log each belong to one scope:
+
+- A flush sends only items of the current scope, and nothing while the scope is unknown.
+- Logout, a server change and a rejected session remove the token, never the local data. Its owner
+  finds it again at the next login. A server address with another origin is another scope.
+- Records without a scope, written by older versions, go to the first user who is known after the
+  update.
+- The user id is stored with the token. It is read with a unique URL, so the service worker cannot
+  answer with the cached response of another user.
+
+## One writer for the active workout
+
+`packages/client/src/lib/tabLock.ts` lets one tab write. With Web Locks the first tab keeps the
+workout until it ends or the tab closes; other tabs show a notice. Web Locks need a secure context,
+so over plain HTTP the tab that opened the workout last takes over and the older one stops writing.
 
 ## Client-generated IDs: why sync doesn't need a round trip to start
 

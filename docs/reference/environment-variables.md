@@ -54,7 +54,7 @@ web, and on native reads whatever server URL the user entered and verified at ru
 `ServerGate.vue`/`useServerConnection.ts`, never baked in at build time (a previous
 `VITE_API_BASE` build-time variable served this purpose; removed since a native build no longer
 needs to know its backend in advance). Both the session token and the server URL live in
-`localStorage` (`liftr.token`, `liftr.serverUrl`): the token obtained by logging in (or
+`localStorage` (`liftr.token`, `liftr.serverUrl`, next to the token's user in `liftr.userId`): the token obtained by logging in (or
 completing first-run owner setup) via `AuthGate.vue`, the server URL by `ServerGate.vue`'s
 first-launch connection screen (native only; the web build has no such screen, same-origin is
 always correct there).

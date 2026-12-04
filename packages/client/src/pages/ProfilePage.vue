@@ -28,6 +28,7 @@ import { useToast } from "../composables/useToast";
 import { equipmentLabel, EQUIPMENT_SLUGS, supportEquipmentLabel } from "../lib/equipmentIcons";
 import { ApiError } from "../lib/api";
 import { isAndroid, isNative } from "../lib/platform";
+import { useSyncStore } from "../stores/syncStore";
 import {
   changeDisplayName,
   changePassword,
@@ -97,9 +98,24 @@ const { serverVersion, versionMismatch } = useServerVersionInfo();
 const editingServer = ref(false);
 const serverInput = ref("");
 
-function startEditingServer() {
+const sync = useSyncStore();
+
+/** Entries of this account that only this device holds. 0 if the queue cannot be read. */
+async function countUnsent(): Promise<number> {
+  try {
+    await sync.refreshPendingCount();
+    return sync.pendingCount;
+  } catch {
+    return 0;
+  }
+}
+
+const unsentOnServerChange = ref(0);
+
+async function startEditingServer() {
   serverInput.value = serverUrl.value;
   editingServer.value = true;
+  unsentOnServerChange.value = await countUnsent();
 }
 
 async function saveServer() {
@@ -299,7 +315,14 @@ const { trigger: triggerRevokeOthers, isArmed: isRevokeOthersArmed } = useConfir
   }
 });
 
+/** Set by the first tap if entries are unsent: the second tap logs out. */
+const unsentOnLogout = ref(0);
+
 async function handleLogout() {
+  if (!unsentOnLogout.value) {
+    unsentOnLogout.value = await countUnsent();
+    if (unsentOnLogout.value) return;
+  }
   await logout();
   window.location.reload();
 }
@@ -642,6 +665,9 @@ async function saveWeight() {
               autocorrect="off"
               spellcheck="false"
             />
+            <p v-if="unsentOnServerChange" class="error">
+              {{ t("profile.accountApp.server.changeUnsent", unsentOnServerChange) }}
+            </p>
             <p v-if="serverError" class="error">{{ serverError }}</p>
             <div class="server-actions">
               <Button variant="secondary" @click="editingServer = false">{{ t("profile.accountApp.server.cancel") }}</Button>
@@ -678,7 +704,13 @@ async function saveWeight() {
         </p>
         <Button as="router-link" to="/diagnostics" variant="secondary" block>{{ t("profile.diagnostics.open") }}</Button>
 
-        <Button variant="secondary" block class="logout-btn" @click="handleLogout">{{ t("profile.logoutLabel") }}</Button>
+        <template v-if="unsentOnLogout">
+          <p class="error" role="alert">{{ t("profile.logoutUnsent.warning", unsentOnLogout) }}</p>
+          <Button variant="secondary" block @click="unsentOnLogout = 0">{{ t("profile.logoutUnsent.stay") }}</Button>
+        </template>
+        <Button variant="secondary" block class="logout-btn" @click="handleLogout">
+          {{ unsentOnLogout ? t("profile.logoutUnsent.confirm") : t("profile.logoutLabel") }}
+        </Button>
       </CollapsibleCard>
     </section>
 

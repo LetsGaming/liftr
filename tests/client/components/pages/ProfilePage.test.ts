@@ -27,6 +27,7 @@ vi.mock("capacitor-health", () => ({
 }));
 
 import ProfilePage from "~client/pages/ProfilePage.vue";
+import { useSyncStore } from "~client/stores/syncStore";
 import { useAppUpdate } from "~client/composables/useAppUpdate";
 import { useServerVersionInfo } from "~client/composables/useServerConnection";
 import { ApiError } from "~client/lib/api";
@@ -396,10 +397,32 @@ describe("ProfilePage", () => {
 
     const logoutBtn = wrapper.findAll("button").find((b) => b.text() === "Abmelden")!;
     await logoutBtn.trigger("click");
-    await flushAsync();
+    await flushPromises();
 
     expect(authService.logout).toHaveBeenCalledOnce();
     expect(reloadSpy).toHaveBeenCalledOnce();
+  });
+
+  it("warns before logging out while entries are unsent, and logs out on the second tap", async () => {
+    vi.stubGlobal("location", { ...window.location, reload: vi.fn() });
+    const wrapper = mountWithProviders(ProfilePage);
+    await flushAsync();
+    const sync = useSyncStore();
+    vi.spyOn(sync, "refreshPendingCount").mockImplementation(async () => {
+      sync.pendingCount = 2;
+    });
+    const button = (label: string) => wrapper.findAll("button").find((b) => b.text() === label)!;
+
+    await button("Abmelden").trigger("click");
+    await flushAsync();
+
+    expect(authService.logout).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("2 Einträge sind noch nicht synchronisiert.");
+
+    await button("Trotzdem abmelden").trigger("click");
+    await flushAsync();
+
+    expect(authService.logout).toHaveBeenCalledOnce();
   });
 
   function findCard(wrapper: VueWrapper, title: string) {

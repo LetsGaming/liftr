@@ -21,6 +21,11 @@ vi.mock("capacitor-health", () => ({
   },
 }));
 
+vi.mock("~client/lib/ownerScope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~client/lib/ownerScope")>()),
+  currentScope: () => "scope-1",
+}));
+
 vi.mock("~client/lib/platform", () => ({
   isAndroid: () => true,
 }));
@@ -135,7 +140,7 @@ describe("importNewHealthConnectWorkouts", () => {
         points: [expect.objectContaining({ lat: 52.5, lon: 13.4 })],
       }),
     );
-    expect(localStorage.getItem("liftr.healthconnect.lastCheck")).toBeTruthy();
+    expect(localStorage.getItem("liftr.healthconnect.lastCheck|scope-1")).toBeTruthy();
   });
 
   it("coerces a stringified altitude from the native bridge to a number", async () => {
@@ -264,7 +269,7 @@ describe("importNewHealthConnectWorkouts", () => {
     expect(result.failed).toBe(1);
     expect(result.workouts.find((w) => w.workoutId === "hc-bad")?.outcome).toMatchObject({ kind: "failed" });
     expect(result.workouts.find((w) => w.workoutId === "hc-good")?.outcome).toEqual({ kind: "imported", runId: "run-good" });
-    expect(localStorage.getItem("liftr.healthconnect.lastCheck")).toBeTruthy();
+    expect(localStorage.getItem("liftr.healthconnect.lastCheck|scope-1")).toBeTruthy();
   });
 
   it("records every check in the sync log, even a run with only skips", async () => {
@@ -342,7 +347,7 @@ describe("resetHealthConnectScanWindow", () => {
     const { resetHealthConnectScanWindow } = await import("~client/health/healthConnect");
     const before = Date.now();
     resetHealthConnectScanWindow(90);
-    const stored = new Date(localStorage.getItem("liftr.healthconnect.lastCheck")!).getTime();
+    const stored = new Date(localStorage.getItem("liftr.healthconnect.lastCheck|scope-1")!).getTime();
     const expectedMs = before - 90 * 24 * 60 * 60 * 1000;
     expect(Math.abs(stored - expectedMs)).toBeLessThan(5000);
   });

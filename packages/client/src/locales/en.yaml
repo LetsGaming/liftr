@@ -61,6 +61,9 @@ workout:
     expired: "This workout started more than 24 hours ago. It accepts no new sets. End it or discard it."
     discard: Discard
   cancelAriaLabel: Cancel workout
+  otherTab:
+    message: "This workout is open in another tab. Close the other tab, then check again."
+    retry: Check again
   cancelConfirm:
     message: "Really cancel the workout? All progress will be lost."
     no: No
@@ -113,6 +116,10 @@ profile:
     dark: Dark
     light: Light
   logoutLabel: Log out
+  logoutUnsent:
+    warning: "{n} entry is not synced yet. It stays on this device and is sent only after you log in with this account again. | {n} entries are not synced yet. They stay on this device and are sent only after you log in with this account again."
+    confirm: Log out anyway
+    stay: Stay logged in
   checkingEllipsis: "Checking…"
   update:
     upToDate: "You're all caught up."
@@ -220,6 +227,7 @@ profile:
       versionPrefix: "Server version: v"
       appVersionSuffix: " · App version: v{version}"
       versionMismatch: "Server and app versions don't match. This can cause errors."
+      changeUnsent: "{n} entry is not synced yet. A new address logs you out, and the entry is sent only to the old address. | {n} entries are not synced yet. A new address logs you out, and they are sent only to the old address."
     version:
       title: Version
     update:

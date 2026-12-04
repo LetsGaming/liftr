@@ -1,4 +1,5 @@
-import { api, setToken } from "../lib/api";
+import { api } from "../lib/api";
+import { clearSession } from "../lib/ownerScope";
 
 export interface Me {
   id: string;
@@ -19,9 +20,15 @@ export function getMe(): Promise<Me> {
   return api.get<Me>("/api/auth/me");
 }
 
+/** Never fails: without a connection the server session stays until it expires. */
 export async function logout(): Promise<void> {
-  await api.post("/api/auth/logout", {});
-  setToken("");
+  try {
+    await api.post("/api/auth/logout", {});
+  } catch (err) {
+    console.warn("logout request failed", err);
+  } finally {
+    clearSession();
+  }
 }
 
 export function createInvite(): Promise<{ code: string; expiresAt: string }> {
@@ -54,7 +61,7 @@ export function getRecentErrors(): Promise<ErrorLogEntry[]> {
 
 export async function deleteMyAccount(): Promise<void> {
   await api.del("/api/auth/me");
-  setToken("");
+  clearSession();
 }
 
 export function changeDisplayName(name: string): Promise<Me> {
