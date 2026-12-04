@@ -17,7 +17,7 @@ cut.
 
 ### Removed
 
-- Runs that an earlier version saved without their GPS track are deleted when the server starts, so import those files or watch workouts again. The server first saves a backup in a `backups` folder next to the database and logs one line for each deleted run. Manual runs and watch workouts without a route stay. For a watch workout of the last 90 days, use the recheck buttons on the Diagnostics page in the app.
+- Runs that an earlier version saved without their GPS track are deleted when the server starts, so import those files or watch workouts again. The server first saves a backup in a `backups` folder next to the database and logs one line for each deleted run. Manual runs and watch workouts without a route stay. For a watch workout of the last 90 days, use the recheck buttons on the Diagnostics page in the app. A failed watch workout with a route but without altitude and heart rate stays without its track, so delete it on its run page before a recheck can import it again.
 
 ### Fixed
 

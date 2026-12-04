@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDb, OWNER_USER_ID, runMigrations, runPoints, runs, type LiftrDb } from "@liftr/db";
+import { createDb, OWNER_USER_ID, runMigrations, runPoints, runPrs, runs, streaks, type LiftrDb } from "@liftr/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { repairStoredRuns } from "~server/services/startupRepair.js";
@@ -199,6 +199,47 @@ describe("repairStoredRuns", () => {
       expect(await runIds()).toEqual(["gpx", "indistinct", "manual", "manual-hr", "routeless", "watch"]);
       expect(backups()).toEqual([]);
       expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    // The multiplier is written after the points, so such a run had them once.
+    it.each([
+      ["a GPX import", { source: "gpx" as const }],
+      ["a watch run", { avgHr: 130 }],
+    ])("keeps %s without points that has a plausibility multiplier", async (_label, values) => {
+      await seedRun("checked", { ...values, plausibilityMultiplier: 1 }, lost);
+      const before = await findRun("checked");
+
+      repairStoredRuns(db, dbPath, log);
+
+      expect(await findRun("checked")).toEqual(before);
+      expect(backups()).toEqual([]);
+    });
+
+    it("does not clamp the measured values of a kept run with a plausibility multiplier", async () => {
+      const values = { distanceM: 330_000, durationS: 200_000, elevationGainM: 24_000, plausibilityMultiplier: 0.5 };
+      await seedRun("checked", values, lost);
+      const before = await findRun("checked");
+
+      repairStoredRuns(db, dbPath, log);
+
+      expect(await findRun("checked")).toEqual(before);
+      expect(backups()).toEqual([]);
+    });
+
+    it("removes the records of a deleted run and keeps the streak days", async () => {
+      await seedRun("lost", { source: "gpx" }, lost);
+      await seedRun("kept", { source: "gpx" });
+      const pr = { userId: OWNER_USER_ID, category: "5k" as const, kind: "speed" as const, value: 3, achievedAt: new Date(0) };
+      await db.insert(runPrs).values([
+        { ...pr, runId: "lost" },
+        { ...pr, runId: "kept" },
+      ]);
+      await db.insert(streaks).values({ userId: OWNER_USER_ID, date: "2026-01-01", kind: "run" });
+
+      repairStoredRuns(db, dbPath, log);
+
+      expect((await db.select().from(runPrs)).map((row) => row.runId)).toEqual(["kept"]);
+      expect(await db.select().from(streaks)).toHaveLength(1);
     });
 
     it("saves the deleted run in the backup and logs one line per run", async () => {

@@ -18,12 +18,17 @@ type RunValues = Pick<RunRow, "distanceM" | "durationS" | "elevationGainM" | "av
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** Whether a run without points must have had them. An earlier version stored the run row before
- *  the points, so a failed point insert left such a row. A file import always has points. A Health
+/** The plausibility multiplier is written only after the points, so it proves that they were
+ *  stored. */
+const hadStoredTrack = (run: RunRow) => run.plausibilityMultiplier != null;
+
+/** Whether a run without points lost them to a failed import. An earlier version stored the run row
+ *  before the points. A run that had its points stored lost them in some other way (a damaged
+ *  restore, manual SQL) and is not this repair's to delete. A file import always has points. A Health
  *  Connect run without a route stores neither climb nor heart rate, so either one proves a route.
  *  A routed run with neither looks like a route-less one and is kept. */
 function hasLostTrack(run: RunRow): boolean {
-  if (run.source === "manual") return false;
+  if (run.source === "manual" || hadStoredTrack(run)) return false;
   if (run.source === "healthconnect") return run.elevationGainM != null || run.avgHr != null;
   return true;
 }
@@ -67,7 +72,7 @@ function findRunRepairs(db: LiftrDb) {
       lostTracks.push(run);
       continue;
     }
-    const after = repairedRunValues(run, hasPoints);
+    const after = repairedRunValues(run, hasPoints || hadStoredTrack(run));
     if (after) valueRepairs.push({ run, after });
   }
   return { lostTracks, valueRepairs };
