@@ -9,4 +9,5 @@ export const RUN_LIMITS = {
   elevationMaxM: 10_000,
   heartRateMaxBpm: 300,
   pointsMax: 100_000,
+  importFileMaxMiB: 10,
 } as const;

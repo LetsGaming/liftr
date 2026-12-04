@@ -119,6 +119,8 @@ export function registerRunRoutes(app: ZodFastifyInstance, db: AppDb) {
     const file = await req.file();
     if (!file) return reply.code(400).send({ error: "no_file" });
     const buffer = await file.toBuffer();
+    // toBuffer() returns a cut file without an error when a chunk ends exactly at the size limit.
+    if (file.file.truncated) throw new req.server.multipartErrors.RequestFileTooLargeError();
 
     try {
       const run = await importRunFile(db, req.userId, file.filename, buffer);
@@ -129,6 +131,7 @@ export function registerRunRoutes(app: ZodFastifyInstance, db: AppDb) {
         return reply.code(400).send({ error: "unsupported_format", detail: err.message });
       }
       if (err instanceof RunParseError) {
+        req.log.warn({ detail: err.message, fileBytes: buffer.length }, "run file rejected");
         return reply.code(400).send({ error: "parse_failed", detail: err.message });
       }
       throw err;

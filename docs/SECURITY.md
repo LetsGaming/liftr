@@ -125,13 +125,17 @@ them by hand and don't worry that a locked-down allow-list will lock the app out
 ## File upload handling
 
 Run imports (GPX/FIT) come in via `@fastify/multipart`, registered in `app.ts` with
-`MULTIPART_LIMITS`: 5 MiB per file, one file and 10 fields per request. A file over the size limit
-gets a `413`, and a further file or field is ignored. The parsers stop at `RUN_LIMITS.pointsMax` (100000) track points, and the route
-answers `400`. These limits do not make parsing cheap: a crafted file within them can still use
-several hundred MB of memory and keep the server busy for many seconds.
+`MULTIPART_LIMITS`: 10 MiB per file, one file, and 10 fields of 1024 bytes per request. A file over
+the size limit gets a `413`, and a further file or field is ignored. The parsers stop at
+`RUN_LIMITS.pointsMax` (100000) track points.
 
-A client error (any `4xx`, also from a plugin) is answered with its status and is not written to the
-error log or the Diagnostics page.
+Each file is parsed in a worker thread (`packages/server/src/lib/parseRunFile.ts`) with the heap and
+time limits in `PARSE_LIMITS`. One worker runs at a time and a few requests wait; further ones get
+`429 server_busy`. A file over a worker limit gets `400`. This does not contain every file: a worker
+thread shares the server process, and a single large allocation in it can still end that process.
+
+A client error (any `4xx`, also from a plugin) is answered with its status and logged as a warning.
+It is not written to the error log or the Diagnostics page.
 
 Format validation (`packages/server/src/services/runImportService.ts`, `importRunFile`) is by
 filename extension (`.gpx` / `.fit`): anything else is rejected as
@@ -140,8 +144,8 @@ filename extension (`.gpx` / `.fit`): anything else is rejected as
 boundary: malformed content throws `RunParseError`, which the route handler
 (`packages/server/src/routes/runs.ts`) maps to a `400` rather than a `500` or an unhandled crash.
 There's no separate magic-byte/MIME sniff ahead of the parser: the parser itself is what decides
-whether the bytes are a valid file. This is proportionate for a single-user, self-hosted upload
-path (you're importing your own workout files), not a multi-tenant file-ingestion service.
+whether the bytes are a valid file. Every member of the instance can upload, so the parsers treat
+each file as untrusted input.
 
 The `/api/export.zip` route (`packages/server/src/routes/export.ts`) is a read-only backup
 export, not an upload path: see `packages/server/src/services/exportService.ts` for what it

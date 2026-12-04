@@ -14,6 +14,7 @@ import TabSwitcher from "../components/patterns/TabSwitcher.vue";
 import { useManualRunEntry } from "../composables/useManualRunEntry";
 import { useStartPlannedRoute } from "../composables/useStartPlannedRoute";
 import { useToast } from "../composables/useToast";
+import { runUploadErrorMessage } from "../lib/errorMessages";
 import { getRunDetail } from "../services/runService";
 import type { PlannedRoute } from "../services/plannedRouteService";
 import { usePlannedRouteStore } from "../stores/plannedRouteStore";
@@ -93,7 +94,8 @@ async function onFileChosen(e: Event) {
     await runsStore.importFile(file);
     toast(t("runsPage.toast.runImported"));
   } catch (err) {
-    importError.value = (err as Error).message;
+    const { message } = err as Error;
+    importError.value = runUploadErrorMessage(message, message);
   } finally {
     importing.value = false;
     (e.target as HTMLInputElement).value = "";

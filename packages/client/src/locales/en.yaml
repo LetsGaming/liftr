@@ -1027,6 +1027,8 @@ syncQueuePage:
     warning: "These entries are filed under the account {account} and sent. Whoever used this phone at that time recorded them. That may not have been you."
     accountUnknown: Your account could not be confirmed. Connect to the server and try again.
 serverErrors:
+  runFileTooLarge: "The file is larger than {maxMiB} MiB. Export the activity as a FIT file, which is much smaller."
+  runFileTooComplex: "The file is too complex to read (limit {maxMiB} MiB). Export the activity as a FIT file."
   generic: "An error occurred."
 setKind:
   warmup: Warm-up

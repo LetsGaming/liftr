@@ -1,3 +1,5 @@
+import { request } from "node:http";
+import type { AddressInfo } from "node:net";
 import { beforeEach, describe, expect, it } from "vitest";
 import multipart from "@fastify/multipart";
 import { plannedRoutes, runPoints, runs, type LiftrDb } from "@liftr/db";
@@ -6,20 +8,22 @@ import { MULTIPART_LIMITS } from "~server/app.js";
 import { healthConnectRunInput, registerRunRoutes } from "~server/routes/runs.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestUser } from "../helpers/testDb.js";
+import { emptyRecordsFit } from "../helpers/fitFile.js";
 
 /** Hand-builds a `multipart/form-data` body: the runs.ts import route parses the file inline
  *  via `req.file()` (no `schema.body`, see the route's own comment), so there's no JSON shortcut
  *  for exercising it; `app.inject` needs a real multipart payload + matching boundary header. */
-function buildMultipart(parts: { name: string; value: string; filename?: string; contentType?: string }[]) {
+function buildMultipart(parts: { name: string; value: string | Buffer; filename?: string; contentType?: string }[]) {
   const boundary = "----liftrTestBoundary";
   const chunks = parts.map((p) => {
     const disposition = p.filename
       ? `Content-Disposition: form-data; name="${p.name}"; filename="${p.filename}"`
       : `Content-Disposition: form-data; name="${p.name}"`;
     const contentType = p.contentType ? `\r\nContent-Type: ${p.contentType}` : "";
-    return `--${boundary}\r\n${disposition}${contentType}\r\n\r\n${p.value}\r\n`;
+    const head = `--${boundary}\r\n${disposition}${contentType}\r\n\r\n`;
+    return Buffer.concat([Buffer.from(head), Buffer.from(p.value), Buffer.from("\r\n")]);
   });
-  const body = chunks.join("") + `--${boundary}--\r\n`;
+  const body = Buffer.concat([...chunks, Buffer.from(`--${boundary}--\r\n`)]);
   return { body, headers: { "content-type": `multipart/form-data; boundary=${boundary}` } };
 }
 
@@ -466,6 +470,58 @@ describe("run routes", () => {
       expect(res.statusCode).toBe(400);
       expect(res.json()).toEqual({ error: "parse_failed", detail: "more than 100000 track points" });
     });
+
+    it("rejects a file that exceeds the parser limits with 400 and serves other requests meanwhile", async () => {
+      const { body, headers } = buildMultipart([{ name: "file", value: emptyRecordsFit(9_000_000), filename: "bomb.fit" }]);
+      let finished = false;
+      const upload = app.inject({ method: "POST", url: "/api/runs/import", payload: body, headers }).then((res) => {
+        finished = true;
+        return res;
+      });
+
+      const other = await app.inject({ method: "GET", url: "/api/runs" });
+      expect(other.statusCode).toBe(200);
+      expect(finished).toBe(false);
+      const res = await upload;
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: "parse_failed", detail: "file_too_complex" });
+    }, 60_000);
+
+    it("returns 413 for a file cut off exactly where a chunk ends", async () => {
+      const limit = 4096;
+      const { app, db } = await createTestApp();
+      await app.register(multipart, { limits: { ...MULTIPART_LIMITS, fileSize: limit } });
+      registerRunRoutes(app, db);
+      const point = '<trkpt lat="52.0" lon="13.0"><time>2026-01-01T10:00:00Z</time></trkpt>';
+      const content = `<gpx><trk><trkseg>${point}`.padEnd(limit, " ");
+      const boundary = "----liftrSplitBoundary";
+      await app.listen({ port: 0, host: "127.0.0.1" });
+      const { port } = app.server.address() as AddressInfo;
+
+      const res = await new Promise<{ status?: number; body: unknown }>((resolve, reject) => {
+        const req = request(
+          {
+            host: "127.0.0.1",
+            port,
+            method: "POST",
+            path: "/api/runs/import",
+            headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+          },
+          (response) => {
+            let text = "";
+            response.on("data", (chunk) => (text += chunk));
+            response.on("end", () => resolve({ status: response.statusCode, body: JSON.parse(text) }));
+          },
+        );
+        req.on("error", reject);
+        req.write(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="cut.gpx"\r\n\r\n${content}`);
+        // The pause lets the server take exactly `limit` file bytes before more arrive.
+        setTimeout(() => req.end(`${point}</trkseg></trk></gpx>\r\n--${boundary}--\r\n`), 500);
+      });
+      await app.close();
+
+      expect(res).toEqual({ status: 413, body: { error: "payload_too_large" } });
+    }, 30_000);
 
     it("returns 400 no_file when the multipart body carries no file part", async () => {
       const { body, headers } = buildMultipart([{ name: "note", value: "no file here" }]);

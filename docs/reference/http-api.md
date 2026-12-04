@@ -862,18 +862,23 @@ Notable statuses: `404 { error: "not_found" }` if the run doesn't exist.
 Multipart GPX/FIT file upload. **No `schema.body`**: this route is multipart, not JSON, so
 validation happens inline in the handler rather than via a declared Zod schema.
 
-Request: `multipart/form-data` with a `file` part. Limits: 5 MiB per file, one file, 10 fields,
-and 100000 track points in the file. The server ignores a second file and any field over the limit.
+Request: `multipart/form-data` with a `file` part. Limits: 10 MiB per file, one file, 10 fields of
+1024 bytes, and 100000 track points in the file. The server ignores a second file and any field
+over the limit. A very detailed GPX export can reach the size limit after several hours of activity;
+a FIT export of the same activity is much smaller.
 
 Response `201`: `runResponse` (source `"gpx"` or `"fit"` depending on the file).
 
 Notable statuses (all inline, not the generic `invalid_request` shape):
 - `400 { "error": "no_file" }`: no file part in the multipart body
-- `413 { "error": "payload_too_large" }`: the file is over 5 MiB
+- `413 { "error": "payload_too_large" }`: the file is over 10 MiB
 - `406 { "error": "bad_request" }`: the request is not multipart
 - `400 { "error": "unsupported_format", "detail": string }`: unrecognized file extension
 - `400 { "error": "parse_failed", "detail": string }`: recognized extension, but the file
   couldn't be parsed or holds more than 100000 track points (thrown as `RunParseError`)
+- `400 { "error": "parse_failed", "detail": "file_too_complex" }`: reading the file needs more
+  memory or time than the parser gets
+- `429 { "error": "server_busy" }`: too many files wait to be read
 
 ### `POST /api/runs/healthconnect`
 Native in-app import via `capacitor-health`. `platformId` (Health Connect's own record id) is the

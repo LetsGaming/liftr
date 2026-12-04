@@ -19,3 +19,11 @@ export class ConflictError extends Error {
     this.name = "ConflictError";
   }
 }
+
+/** An uploaded run file that cannot be turned into points. The route answers 400. */
+export class RunParseError extends Error {}
+
+/** A bounded queue is full. Unlike a spent rate limit this clears in seconds. */
+export class ServerBusyError extends Error {
+  readonly statusCode = 429;
+}

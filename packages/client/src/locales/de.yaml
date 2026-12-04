@@ -1031,6 +1031,8 @@ syncQueuePage:
     warning: "Diese Einträge werden dem Konto {account} zugeordnet und gesendet. Erfasst hat sie, wer damals dieses Gerät benutzt hat. Das musst nicht du gewesen sein."
     accountUnknown: Dein Konto konnte nicht bestätigt werden. Verbinde dich mit dem Server und versuch es noch einmal.
 serverErrors:
+  runFileTooLarge: "Die Datei ist größer als {maxMiB} MiB. Exportiere die Aktivität als FIT-Datei. Diese ist viel kleiner."
+  runFileTooComplex: "Die Datei ist zu komplex zum Einlesen (Limit {maxMiB} MiB). Exportiere die Aktivität als FIT-Datei."
   generic: "Ein Fehler ist aufgetreten."
 setKind:
   warmup: Aufwärmen

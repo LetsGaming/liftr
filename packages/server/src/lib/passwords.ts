@@ -1,5 +1,7 @@
 import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { promisify } from "node:util";
+import { ServerBusyError } from "./errors.js";
+import { createLimiter } from "./limiter.js";
 
 // `scrypt`'s overloads don't include a (password, salt, keylen, options) => Buffer signature that
 // `promisify` picks up automatically, so the wrapper is typed explicitly here.
@@ -35,31 +37,17 @@ const ALGO_TAG = "scrypt";
  *  fast 429 instead of requests that wait longer than a client does. */
 const MAX_CONCURRENT_HASHES = 2;
 const MAX_QUEUED_HASHES = 8;
-let runningHashes = 0;
-const queuedHashes: Array<() => void> = [];
 
-export class HashQueueFullError extends Error {
-  readonly statusCode = 429;
+export class HashQueueFullError extends ServerBusyError {
   constructor() {
     super("too many password hashes in progress");
   }
 }
 
-async function deriveKey(password: string, salt: Buffer, keylen: number, options: ScryptOptions): Promise<Buffer> {
-  if (runningHashes < MAX_CONCURRENT_HASHES) {
-    runningHashes++;
-  } else {
-    if (queuedHashes.length >= MAX_QUEUED_HASHES) throw new HashQueueFullError();
-    await new Promise<void>((resolve) => queuedHashes.push(resolve));
-  }
-  try {
-    return await scryptAsync(password, salt, keylen, options);
-  } finally {
-    // A finished run hands its slot straight to the next waiter, so the count does not change.
-    const next = queuedHashes.shift();
-    if (next) next();
-    else runningHashes--;
-  }
+const limitHashes = createLimiter(MAX_CONCURRENT_HASHES, MAX_QUEUED_HASHES, () => new HashQueueFullError());
+
+function deriveKey(password: string, salt: Buffer, keylen: number, options: ScryptOptions): Promise<Buffer> {
+  return limitHashes(() => scryptAsync(password, salt, keylen, options));
 }
 
 /** Hashes a password with a fresh random salt. Stored format is self-describing so future

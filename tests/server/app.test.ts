@@ -153,6 +153,18 @@ describe("client errors", () => {
     }
   });
 
+  it("logs a client error as a warning with its code and message", async () => {
+    const lines: string[] = [];
+    const app = configureApp(Fastify({ logger: { level: "warn", stream: { write: (line: string) => void lines.push(line) } } }));
+    app.post("/echo", async (req) => req.body);
+    await app.inject({ method: "POST", url: "/echo", payload: "{", headers: { "content-type": "application/json" } });
+
+    const entries = lines.map((line) => JSON.parse(line));
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ level: 40, code: "FST_ERR_CTP_INVALID_JSON_BODY", statusCode: 400 });
+    expect(entries[0].message).toBeTruthy();
+  });
+
   it("still reports an unexpected error as a 500", async () => {
     const { app, errorLogRows } = await appWithErrorLog();
     app.get("/boom", async () => {
@@ -188,13 +200,13 @@ describe("client errors", () => {
       return res;
     }
 
-    it("accepts a file of 5 MiB", async () => {
-      const res = await upload([file("a".repeat(5 * 1024 * 1024))]);
-      expect(res.json()).toEqual({ size: 5 * 1024 * 1024 });
+    it("accepts a file of 10 MiB", async () => {
+      const res = await upload([file("a".repeat(10 * 1024 * 1024))]);
+      expect(res.json()).toEqual({ size: 10 * 1024 * 1024 });
     });
 
-    it("rejects a file over 5 MiB with 413", async () => {
-      const res = await upload([file("a".repeat(5 * 1024 * 1024 + 1))]);
+    it("rejects a file over 10 MiB with 413", async () => {
+      const res = await upload([file("a".repeat(10 * 1024 * 1024 + 1))]);
       expect(res.statusCode).toBe(413);
       expect(res.json()).toEqual({ error: "payload_too_large" });
     });
@@ -207,6 +219,10 @@ describe("client errors", () => {
     it("reads only the first of two files", async () => {
       const res = await upload([file("a"), file("bb")]);
       expect(res.json()).toEqual({ size: 1 });
+    });
+
+    it("limits a field to 1024 bytes", () => {
+      expect(MULTIPART_LIMITS.fieldSize).toBe(1024);
     });
 
     it("answers a request that is not multipart with 406", async () => {

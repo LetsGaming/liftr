@@ -15,6 +15,7 @@ import Button from "../base/Button.vue";
 import IconButton from "../patterns/IconButton.vue";
 import { useLiveRun } from "../../composables/useLiveRun";
 import { useRunsStore } from "../../stores/runsStore";
+import { runUploadErrorMessage } from "../../lib/errorMessages";
 import { useToast } from "../../composables/useToast";
 import { formatClockLong, formatDistanceKm, formatPace } from "../../lib/format";
 import type { PlannedRoute } from "../../services/plannedRouteService";
@@ -66,6 +67,7 @@ function handleNativeClose() {
 }
 
 const submitting = ref(false);
+const submitError = ref<string | null>(null);
 async function finishRun() {
   const result = await live.finish();
   if (result.points.length === 0) {
@@ -74,6 +76,7 @@ async function finishRun() {
     return;
   }
   submitting.value = true;
+  submitError.value = null;
   try {
     const run = await runsStore.submitLiveRun({
       clientId: crypto.randomUUID(),
@@ -82,8 +85,9 @@ async function finishRun() {
     });
     toast(t("runsPage.toast.runSaved"));
     emit("finished", run);
-  } catch {
-    toast(t("run.liveRunScreen.saveFailed"));
+  } catch (err) {
+    // Stays on screen: a toast is gone before a message of this length is read.
+    submitError.value = runUploadErrorMessage((err as Error).message, t("run.liveRunScreen.saveFailed"));
   } finally {
     submitting.value = false;
   }
@@ -113,6 +117,7 @@ const distanceKm = computed(() => formatDistanceKm(live.distanceM.value));
     </div>
 
     <p v-if="live.error.value" class="gps-error">{{ live.error.value }}</p>
+    <p v-if="submitError" class="gps-error" role="alert">{{ submitError }}</p>
 
     <LiveRunMap class="live-map" :points="live.points.value" :initial-center="initialCenter" />
 

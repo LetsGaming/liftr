@@ -11,10 +11,9 @@ import {
   type RunPoint,
 } from "@liftr/shared";
 import type { LiftrDb } from "@liftr/db";
-import { parseFit } from "../fit.js";
-import { parseGpx } from "../gpx.js";
-import { NotFoundError } from "../lib/errors.js";
+import { NotFoundError, RunParseError } from "../lib/errors.js";
 import { finiteOrNull } from "../lib/finite.js";
+import { parseRunFile } from "../lib/parseRunFile.js";
 import { findPlannedRouteById } from "../repositories/plannedRouteRepository.js";
 import {
   findRunByClientId,
@@ -97,7 +96,7 @@ function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint 
 }
 
 export class UnsupportedFileFormatError extends Error {}
-export class RunParseError extends Error {}
+export { RunParseError };
 
 /** POST /api/runs/import: GPX or FIT file bytes in, a stored run + full point array out. */
 export async function importRunFile(db: LiftrDb, userId: string, filename: string, buffer: Buffer) {
@@ -106,13 +105,7 @@ export async function importRunFile(db: LiftrDb, userId: string, filename: strin
   const isFit = lower.endsWith(".fit");
   if (!isGpx && !isFit) throw new UnsupportedFileFormatError("only .gpx and .fit are supported");
 
-  let points: RunPoint[];
-  try {
-    points = isGpx ? parseGpx(buffer.toString("utf-8")) : parseFit(buffer);
-  } catch (err) {
-    throw new RunParseError((err as Error).message);
-  }
-
+  const points = await parseRunFile(isGpx ? "gpx" : "fit", buffer);
   const summary = summarizeRun(points);
   const startedAt = new Date(points[0]!.t);
 

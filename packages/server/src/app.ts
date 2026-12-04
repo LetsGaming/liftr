@@ -9,14 +9,14 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { z, ZodError } from "zod";
 import { syncCardioStandards } from "@liftr/db";
+import { RUN_LIMITS } from "@liftr/shared";
 import { registerAuthGate } from "./auth.js";
 import { db } from "./db.js";
 import { env } from "./env.js";
 import { dbErrorReporter, fileErrorReporter } from "./lib/errorReporters.js";
 import { reportError, type ErrorReporter } from "./lib/errorReporting.js";
 import { COMMON_PASSWORD_MESSAGE } from "./lib/commonPasswords.js";
-import { ConflictError, NotFoundError } from "./lib/errors.js";
-import { HashQueueFullError } from "./lib/passwords.js";
+import { ConflictError, NotFoundError, ServerBusyError } from "./lib/errors.js";
 import { recomputeAllCardioRanks } from "./services/runRankService.js";
 import { repairStoredRuns } from "./services/startupRepair.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -45,8 +45,13 @@ import { registerSyncRoutes } from "./routes/sync.js";
 import { registerWorkoutRoutes } from "./routes/workouts.js";
 import { registerXpRoutes } from "./routes/xp.js";
 
-/** Parsing an upload costs many times its size in memory, so the size limit bounds the heap. */
-export const MULTIPART_LIMITS = { fileSize: 5 * 1024 * 1024, files: 1, fields: 10 };
+/** The client sends one file and no fields, so the field limits are tight. */
+export const MULTIPART_LIMITS = {
+  fileSize: RUN_LIMITS.importFileMaxMiB * 1024 * 1024,
+  files: 1,
+  fields: 10,
+  fieldSize: 1024,
+};
 
 /**
  * Validation/serialization + the one error handler: typed failures map to responses here,
@@ -143,7 +148,7 @@ export function configureApp(
     if (error instanceof ConflictError) {
       return reply.code(409).send({ error: "conflict", detail: error.message });
     }
-    if (error instanceof HashQueueFullError) {
+    if (error instanceof ServerBusyError) {
       // Its own code: this clears in seconds, unlike a spent rate limit.
       return reply.code(429).send({ error: "server_busy" });
     }
@@ -156,6 +161,7 @@ export function configureApp(
     // statusCode. Reporting those would let anyone fill the error log.
     const status = error.statusCode;
     if (status !== undefined && status >= 400 && status < 500) {
+      request.log.warn({ code: error.code, statusCode: status, message: error.message }, "client error");
       return reply.code(status).send({ error: status === 413 ? "payload_too_large" : "bad_request" });
     }
     request.log.error(error);
