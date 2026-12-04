@@ -3,6 +3,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LiftrDb } from "./client.js";
+import { copyBeforeMigrating } from "./preMigrationBackup.js";
 import { upgradePre13Database } from "./upgradePre13.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -14,6 +15,8 @@ const MIGRATIONS_FOLDER = path.join(__dirname, "../drizzle");
  *  already applied and no-ops the rest, so this is how both the CLI (`pnpm db:migrate`) and the
  *  server's own boot sequence stay on a schema that actually exists (feedback: a fresh clone or
  *  a wiped data/ dir 500'd on "no such table" instead of just working).
+ *
+ *  An existing database file with pending migrations is copied first (see preMigrationBackup.ts).
  *
  *  `migrate()` runs every pending migration file inside ONE `session.transaction(...)` (verified
  *  directly in drizzle-orm's sqlite dialect). SQLite ignores `PRAGMA foreign_keys` *inside* a
@@ -27,9 +30,18 @@ const MIGRATIONS_FOLDER = path.join(__dirname, "../drizzle");
 export function runMigrations(db: LiftrDb) {
   db.$client.pragma("foreign_keys = OFF");
   try {
-    const [baseline] = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
-    upgradePre13Database(db, baseline!);
-    migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+    // The upgrade from before 1.3.0 saves its own copy of the untouched database.
+    const upgraded = upgradePre13Database(db, migrations[0]!);
+    const copy = upgraded ? undefined : copyBeforeMigrating(db.$client, migrations);
+    try {
+      migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    } catch (err) {
+      // Without this, a restart loop fills the disk with copies and pushes out the older ones.
+      copy?.discard();
+      throw err;
+    }
+    copy?.prune();
   } finally {
     db.$client.pragma("foreign_keys = ON");
   }

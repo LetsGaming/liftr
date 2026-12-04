@@ -85,12 +85,12 @@ function rebuildSessions(sqlite: Sqlite, baseline: MigrationMeta, hasExpiresAt: 
 }
 
 /** Brings a database from a release before 1.3.0 to the current baseline and records the baseline as
- *  applied, so that the migrator continues from there. Does nothing for any other database. The
- *  caller must have foreign key enforcement off. */
-export function upgradePre13Database(db: LiftrDb, baseline: MigrationMeta): void {
+ *  applied, so that the migrator continues from there. Does nothing for any other database, and
+ *  returns whether it was one from before 1.3.0. The caller must have foreign key enforcement off. */
+export function upgradePre13Database(db: LiftrDb, baseline: MigrationMeta): boolean {
   const sqlite = db.$client;
   const found = findPre13Journal(sqlite);
-  if (!found) return;
+  if (!found) return false;
   assertReleasedTables(sqlite, baseline, found.hasExpiresAt);
 
   const backupPath = backUp(sqlite);
@@ -114,4 +114,5 @@ export function upgradePre13Database(db: LiftrDb, baseline: MigrationMeta): void
     if (backupPath) rmSync(backupPath, { force: true });
     throw err;
   }
+  return true;
 }

@@ -101,6 +101,32 @@ The copy gets its `.db` name only when it is complete, so a restore never picks 
 last command removes the copy in the volume, so backups do not accumulate there. A backup contains
 password hashes and sessions: keep the directory private, and keep a copy on another machine.
 
+### Copies before a database change
+
+When an update changes the database schema, the first start saves a copy before it changes anything:
+`/data/backups/pre-migration-<timestamp>.db` in the volume (without Docker: `backups/` next to the
+database file). The server keeps the last 3 of these copies and removes no other file there. A
+fresh install and a start without a schema change save nothing. An upgrade from a version before
+1.3.0 saves `liftr-before-upgrade-<timestamp>.db` in the same folder instead.
+
+These copies contain password hashes and sessions, like every backup. Protect the volume
+accordingly.
+
+A copy needs about as much disk space as the database, and the change itself needs more. Keep free
+space of at least twice the database size, plus room for the copies. If a copy cannot be saved, the
+log shows a `WARNING` line and the server updates anyway. So these copies do not replace your own
+backups.
+
+To use one, copy it to the host and run the [restore](#restore) block with `backup` set to its path:
+
+```bash
+docker compose exec -T liftr ls -l /data/backups
+docker compose cp liftr:/data/backups/pre-migration-<timestamp>.db "$HOME/liftr-backups/"
+```
+
+The restore block starts the installed version, which changes the restored database again. To stay on
+the old schema, install the old version before you start the server.
+
 ### Restore
 
 The restore replaces the current database. All changes made after the backup are lost. The previous

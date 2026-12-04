@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -322,6 +322,8 @@ describe("upgrading a released database", () => {
 
   const backups = () => (existsSync(path.join(dir, "backups")) ? readdirSync(path.join(dir, "backups")) : []);
 
+  const journalLength = () => readJson<Journal>(path.join(MIGRATIONS, "meta/_journal.json")).entries.length;
+
   it.each(Object.entries(releases))("upgrades a database from each released tag: %s", (_tag, release) => {
     const database = releasedDb(release);
     insertRows(database);
@@ -335,7 +337,9 @@ describe("upgrading a released database", () => {
     expectRowsKept(database, before);
     expect(database.$client.pragma("foreign_key_check")).toEqual([]);
     expect(database.$client.pragma("integrity_check", { simple: true })).toBe("ok");
-    expect(backups()).toHaveLength(release.line === "pre-1.3" ? 1 : 0);
+    const pending = release.line === "pre-1.3" || release.migrations < journalLength();
+    const prefix = release.line === "pre-1.3" ? "liftr-before-upgrade-" : "pre-migration-";
+    expect(backups().map((name) => name.startsWith(prefix))).toEqual(pending ? [true] : []);
   });
 
   it.each([
@@ -413,6 +417,151 @@ describe("upgrading a released database", () => {
   });
 });
 
+describe("the copy before a migration", () => {
+  let dir: string;
+  let opened: LiftrDb[];
+
+  const backupDir = () => path.join(dir, "backups");
+  const backups = () => (existsSync(backupDir()) ? readdirSync(backupDir()).sort() : []);
+  const copies = () => backups().filter((name) => /^pre-migration-\d{4}-.*Z\.db$/.test(name));
+  const oldCopy = (year: number) => `pre-migration-${year}-01-01T00-00-00.000Z.db`;
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "liftr-copy-"));
+    opened = [];
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    for (const database of opened) database.$client.close();
+    rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  function open(file: string): LiftrDb {
+    const database = createDb(file);
+    opened.push(database);
+    return database;
+  }
+
+  /** An existing database with exactly the migrations before the newest one. */
+  function outdatedDb(): LiftrDb {
+    const folder = path.join(dir, "migrations");
+    cpSync(MIGRATIONS, folder, { recursive: true });
+    const journalPath = path.join(folder, "meta/_journal.json");
+    const journal = readJson<Journal>(journalPath);
+    writeFileSync(journalPath, JSON.stringify({ ...journal, entries: journal.entries.slice(0, -1) }));
+    const database = open(path.join(dir, "liftr.db"));
+    migrate(database, { migrationsFolder: folder });
+    database.$client.exec("INSERT INTO settings (user_id, key, value) VALUES ('00000000-0000-4000-8000-000000000001', 'units', 'metric')");
+    return database;
+  }
+
+  const applied = (database: LiftrDb) =>
+    database.$client.prepare("SELECT COUNT(*) FROM __drizzle_migrations").pluck().get() as number;
+  const latest = () => readJson<Journal>(path.join(MIGRATIONS, "meta/_journal.json")).entries.length;
+
+  function seedBackups(...names: string[]) {
+    mkdirSync(backupDir(), { recursive: true });
+    for (const name of names) writeFileSync(path.join(backupDir(), name), name);
+  }
+
+  it("saves the database as it was, and says where", () => {
+    const database = outdatedDb();
+
+    runMigrations(database);
+
+    expect(copies()).toHaveLength(1);
+    expect(backups()).toEqual(copies());
+    const copy = open(path.join(backupDir(), copies()[0]!));
+    expect(applied(copy)).toBe(latest() - 1);
+    expect(copy.$client.prepare("SELECT value FROM settings").pluck().get()).toBe("metric");
+    expect(applied(database)).toBe(latest());
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(copies()[0]!));
+  });
+
+  it("saves nothing for a fresh database or when nothing is pending", () => {
+    const database = open(path.join(dir, "liftr.db"));
+
+    runMigrations(database);
+    runMigrations(database);
+
+    expect(backups()).toEqual([]);
+  });
+
+  it("keeps the last 3 copies and no other file in the folder is removed", () => {
+    const others = [
+      "liftr-2020-01-01T00-00-00.000Z.db",
+      "liftr-before-repair-2020-01-01T00-00-00.000Z.db",
+      "liftr-before-upgrade-2020-01-01T00-00-00.000Z.db",
+      "pre-migration-mine.db",
+    ];
+    seedBackups(oldCopy(2020), oldCopy(2021), oldCopy(2022), ...others);
+
+    runMigrations(outdatedDb());
+
+    expect(copies()).toHaveLength(3);
+    expect(copies().slice(0, 2)).toEqual([oldCopy(2021), oldCopy(2022)]);
+    expect(backups()).toEqual(expect.arrayContaining(others));
+    expect(backups()).toHaveLength(3 + others.length);
+  });
+
+  it("removes what an interrupted copy left behind", () => {
+    seedBackups(`${oldCopy(2020)}.part`, `${oldCopy(2020)}.part-journal`);
+
+    runMigrations(outdatedDb());
+
+    expect(backups()).toEqual(copies());
+    expect(copies()).toHaveLength(1);
+  });
+
+  it("migrates anyway and leaves no half copy when the copy fails", () => {
+    const old = [oldCopy(2020), oldCopy(2021), oldCopy(2022)];
+    seedBackups(...old);
+    const database = outdatedDb();
+    const prepare = database.$client.prepare.bind(database.$client);
+    vi.spyOn(database.$client, "prepare").mockImplementation((source: string) => {
+      if (!source.startsWith("VACUUM INTO")) return prepare(source);
+      return {
+        run: (target: string) => {
+          writeFileSync(target, "half");
+          throw new Error("database or disk is full");
+        },
+      } as never;
+    });
+
+    runMigrations(database);
+
+    expect(applied(database)).toBe(latest());
+    expect(backups()).toEqual(old);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/WARNING.*database or disk is full/s));
+  });
+
+  it("migrates anyway when the backups folder cannot be created", () => {
+    const database = outdatedDb();
+    writeFileSync(backupDir(), "not a folder");
+
+    runMigrations(database);
+
+    expect(applied(database)).toBe(latest());
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("WARNING"));
+  });
+
+  it("removes its copy and keeps the older ones when the migration fails", () => {
+    const old = [oldCopy(2020), oldCopy(2021), oldCopy(2022)];
+    seedBackups(...old);
+    const database = outdatedDb();
+    database.$client.exec(
+      "CREATE TRIGGER fail_late BEFORE INSERT ON __drizzle_migrations BEGIN SELECT RAISE(ABORT, 'late failure'); END",
+    );
+
+    expect(() => runMigrations(database)).toThrow();
+
+    expect(applied(database)).toBe(latest() - 1);
+    expect(backups()).toEqual(old);
+  });
+});
+
 describe("released migrations", () => {
   it("fails when a released migration file changes", () => {
     const released = readJson<{ tag: string; when: number; sha256: string }[]>(
@@ -426,11 +575,16 @@ describe("released migrations", () => {
       return { tag, when, sha256: createHash("sha256").update(sql).digest("hex") };
     });
 
-    // The list holds released migrations only: add an entry when a release ships it. Never edit or
-    // remove one, because installed databases already ran that file.
+    // The list holds released migrations only, and bump-version.mjs adds to it. Never edit or
+    // remove an entry, because installed databases already ran that file.
     expect(current.slice(0, released.length)).toEqual(released);
+    const newestRelease = Math.max(...Object.values(releases).filter((r) => r.line === "current").map((r) => r.migrations));
+    expect(released).toHaveLength(newestRelease);
+  });
+
+  it("has strictly increasing journal timestamps", () => {
     // The migrator skips a migration that is not newer than the last one it applied.
-    const times = current.map((m) => m.when);
-    expect(times).toEqual([...times].sort((a, b) => a - b));
+    const { entries } = readJson<Journal>(path.join(MIGRATIONS, "meta/_journal.json"));
+    expect(entries.filter((entry, i) => i > 0 && entry.when <= entries[i - 1]!.when)).toEqual([]);
   });
 });
