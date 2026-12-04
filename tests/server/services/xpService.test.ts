@@ -22,6 +22,7 @@ describe("getXpSummary", () => {
     const [workout] = await db
       .insert(workouts)
       .values({
+        userId: OWNER_USER_ID,
         clientId: "w-bonus",
         startedAt: new Date("2026-09-01T10:00:00Z"),
         endedAt: new Date("2026-09-01T11:00:00Z"),
@@ -39,6 +40,7 @@ describe("getXpSummary", () => {
       .values({ workoutId: workout!.id, exerciseId: exercise.id, orderIndex: 0 })
       .returning();
     await db.insert(sets).values({
+      userId: OWNER_USER_ID,
       workoutExerciseId: we!.id,
       setIndex: 0,
       weightKg: 999999, // arbitrary/absurd weight: must not affect XP magnitude at all
@@ -62,6 +64,7 @@ describe("getXpSummary", () => {
     const [workout] = await db
       .insert(workouts)
       .values({
+        userId: OWNER_USER_ID,
         clientId: "w-unfinished",
         startedAt: new Date("2026-09-02T10:00:00Z"),
         pausedSeconds: 0,
@@ -72,6 +75,7 @@ describe("getXpSummary", () => {
       .values({ workoutId: workout!.id, exerciseId: exercise.id, orderIndex: 0 })
       .returning();
     await db.insert(sets).values({
+      userId: OWNER_USER_ID,
       workoutExerciseId: we!.id,
       setIndex: 0,
       weightKg: 50,

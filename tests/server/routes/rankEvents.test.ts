@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rankEvents } from "@liftr/db";
+import { OWNER_USER_ID, rankEvents } from "@liftr/db";
 import { registerRankEventsRoutes } from "~server/routes/rankEvents.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise } from "../helpers/testDb.js";
@@ -30,8 +30,8 @@ describe("GET /api/rank-events", () => {
     const exercise = await insertTestExercise(db);
     const today = new Date();
     await db.insert(rankEvents).values([
-      { exerciseId: exercise.id, tier: "apprentice", division: 3, occurredAt: today, plausibilityReason: null },
-      { exerciseId: exercise.id, tier: "athlete", division: 3, occurredAt: today, plausibilityReason: "pace" },
+      { userId: OWNER_USER_ID, exerciseId: exercise.id, tier: "apprentice", division: 3, occurredAt: today, plausibilityReason: null },
+      { userId: OWNER_USER_ID, exerciseId: exercise.id, tier: "athlete", division: 3, occurredAt: today, plausibilityReason: "pace" },
     ]);
 
     const res = await app.inject({ method: "GET", url: "/api/rank-events" });

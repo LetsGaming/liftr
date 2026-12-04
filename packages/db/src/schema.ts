@@ -130,17 +130,11 @@ export const errorLogs = sqliteTable(
   (t) => [index("error_logs_occurred_at_idx").on(t.occurredAt)],
 );
 
-/** Every per-user table's owner column. Defaults to `OWNER_USER_ID` so a caller that doesn't
- *  (yet) resolve a real user (a direct `db.insert(...)` in a test fixture, a maintenance script)
- *  attributes to the one identity that actually exists today, rather than needing to pass it
- *  explicitly everywhere. Every repository/service/route that serves a real request already
- *  threads a resolved `userId` through explicitly instead of relying on this default; real
- *  per-user login replaces `resolveCurrentUserId`'s constant with a session lookup and this
- *  default stops mattering in practice, without needing a schema change. */
+/** Every per-user table's owner column. It has no default on purpose: an insert that does not name
+ *  its owner must fail instead of writing into somebody's account. */
 const userId = () =>
   text("user_id")
     .notNull()
-    .default(OWNER_USER_ID)
     .references(() => users.id, { onDelete: "cascade" });
 
 // ---------------------------------------------------------------------------

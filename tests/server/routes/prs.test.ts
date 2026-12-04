@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prs, sets, workoutExercises, workouts } from "@liftr/db";
+import { OWNER_USER_ID, prs, sets, workoutExercises, workouts } from "@liftr/db";
 import { registerPrRoutes } from "~server/routes/prs.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise } from "../helpers/testDb.js";
@@ -21,7 +21,7 @@ describe("GET /api/prs", () => {
     const exercise = await insertTestExercise(db, { slug: "bench-press" });
     const [workout] = await db
       .insert(workouts)
-      .values({ clientId: "w-1", startedAt: new Date(), pausedSeconds: 0 })
+      .values({ userId: OWNER_USER_ID, clientId: "w-1", startedAt: new Date(), pausedSeconds: 0 })
       .returning();
     const [we] = await db
       .insert(workoutExercises)
@@ -30,6 +30,7 @@ describe("GET /api/prs", () => {
     const [set] = await db
       .insert(sets)
       .values({
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 0,
         weightKg: 100,
@@ -41,6 +42,7 @@ describe("GET /api/prs", () => {
       })
       .returning();
     await db.insert(prs).values({
+      userId: OWNER_USER_ID,
       exerciseId: exercise.id,
       kind: "weight",
       value: 100,

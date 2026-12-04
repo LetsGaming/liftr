@@ -17,8 +17,8 @@ describe("findAllStreakDates", () => {
 
   it("returns the distinct set of dates across both workout and run kinds", async () => {
     await db.insert(streaks).values([
-      { date: "2026-09-01", kind: "workout" },
-      { date: "2026-09-02", kind: "run" },
+      { userId: OWNER_USER_ID, date: "2026-09-01", kind: "workout" },
+      { userId: OWNER_USER_ID, date: "2026-09-02", kind: "run" },
     ]);
 
     const result = await findAllStreakDates(db, OWNER_USER_ID);

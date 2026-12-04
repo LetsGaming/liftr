@@ -20,9 +20,10 @@ async function seedStandards(exerciseId: string, trust: "real" | "synthetic" = "
 }
 
 async function logSet(exerciseId: string, weightKg: number, reps: number, loggedAt: Date = new Date()) {
-  const [workout] = await db.insert(workouts).values({ clientId: `w-${Math.random()}`, startedAt: new Date(), pausedSeconds: 0 }).returning();
+  const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: `w-${Math.random()}`, startedAt: new Date(), pausedSeconds: 0 }).returning();
   const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId, orderIndex: 0 }).returning();
   await db.insert(sets).values({
+    userId: OWNER_USER_ID,
     workoutExerciseId: we!.id,
     setIndex: 0,
     weightKg,

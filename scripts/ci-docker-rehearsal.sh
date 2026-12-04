@@ -64,7 +64,7 @@ set_marker() {
   node_in_container "
     const D = require('better-sqlite3');
     new D('/data/liftr.db')
-      .prepare(\"INSERT OR REPLACE INTO settings (key, value) VALUES ('ciRehearsal', ?)\")
+      .prepare(\"INSERT OR REPLACE INTO settings (user_id, key, value) VALUES ('00000000-0000-4000-8000-000000000001', 'ciRehearsal', ?)\")
       .run(JSON.stringify(process.argv[1]));
   " "$1"
 }

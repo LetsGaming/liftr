@@ -2,7 +2,7 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { beforeEach, describe, expect, it } from "vitest";
 import multipart from "@fastify/multipart";
-import { plannedRoutes, runPoints, runs, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, plannedRoutes, runPoints, runs, type LiftrDb } from "@liftr/db";
 import { RUN_LIMITS } from "@liftr/shared";
 import { MULTIPART_LIMITS } from "~server/app.js";
 import { healthConnectRunInput, registerRunRoutes } from "~server/routes/runs.js";
@@ -37,6 +37,7 @@ async function seedRun(db: LiftrDb, overrides: Partial<typeof runs.$inferInsert>
   const [row] = await db
     .insert(runs)
     .values({
+      userId: OWNER_USER_ID,
       source: "manual",
       name: "Evening run",
       startedAt: new Date("2026-01-01T10:00:00Z"),
@@ -540,6 +541,7 @@ describe("POST /api/runs: planned route handoff", () => {
     const [route] = await db
       .insert(plannedRoutes)
       .values({
+        userId: OWNER_USER_ID,
         name: "Tempelhof-Runde",
         waypoints: "[]",
         distanceM: 6400,

@@ -19,7 +19,7 @@ describe("getPrs", () => {
     const exercise = await insertTestExercise(db, { slug: "bench-press" });
     const [workout] = await db
       .insert(workouts)
-      .values({ clientId: "w-1", startedAt: new Date(), pausedSeconds: 0 })
+      .values({ userId: OWNER_USER_ID, clientId: "w-1", startedAt: new Date(), pausedSeconds: 0 })
       .returning();
     const [we] = await db
       .insert(workoutExercises)
@@ -28,6 +28,7 @@ describe("getPrs", () => {
     const [set] = await db
       .insert(sets)
       .values({
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 0,
         weightKg: 100,
@@ -39,6 +40,7 @@ describe("getPrs", () => {
       })
       .returning();
     await db.insert(prs).values({
+      userId: OWNER_USER_ID,
       exerciseId: exercise.id,
       kind: "weight",
       value: 100,
@@ -59,6 +61,7 @@ describe("getPrs", () => {
   it("returns workoutId null when the originating set was deleted", async () => {
     const exercise = await insertTestExercise(db);
     await db.insert(prs).values({
+      userId: OWNER_USER_ID,
       exerciseId: exercise.id,
       kind: "e1rm",
       value: 120,
@@ -73,8 +76,8 @@ describe("getPrs", () => {
   it("sorts newest-first", async () => {
     const exercise = await insertTestExercise(db);
     await db.insert(prs).values([
-      { exerciseId: exercise.id, kind: "weight", value: 80, setId: null, achievedAt: new Date("2026-08-01T00:00:00Z") },
-      { exerciseId: exercise.id, kind: "weight", value: 90, setId: null, achievedAt: new Date("2026-09-01T00:00:00Z") },
+      { userId: OWNER_USER_ID, exerciseId: exercise.id, kind: "weight", value: 80, setId: null, achievedAt: new Date("2026-08-01T00:00:00Z") },
+      { userId: OWNER_USER_ID, exerciseId: exercise.id, kind: "weight", value: 90, setId: null, achievedAt: new Date("2026-09-01T00:00:00Z") },
     ]);
 
     const result = await getPrs(db, OWNER_USER_ID);

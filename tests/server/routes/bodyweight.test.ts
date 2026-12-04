@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { bodyweightLogs, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, bodyweightLogs, type LiftrDb } from "@liftr/db";
 import type { FastifyInstance } from "fastify";
 import { registerBodyweightRoutes } from "~server/routes/bodyweight.js";
 import { createTestApp } from "../helpers/testApp.js";
@@ -14,7 +14,7 @@ beforeEach(async () => {
 });
 
 async function insertLog(date: string, weightKg: number) {
-  const [row] = await db.insert(bodyweightLogs).values({ date, weightKg }).returning();
+  const [row] = await db.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date, weightKg }).returning();
   return row!;
 }
 

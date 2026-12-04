@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { bodyweightLogs, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, bodyweightLogs, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import type { FastifyInstance } from "fastify";
 import { registerExportRoutes } from "~server/routes/export.js";
 import { createTestApp } from "../helpers/testApp.js";
@@ -36,13 +36,14 @@ describe("GET /api/export.zip", () => {
     const exercise = await insertTestExercise(db, { slug: "export-test-exercise" });
     const [workout] = await db
       .insert(workouts)
-      .values({ clientId: "export-workout-1", startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0 })
+      .values({ userId: OWNER_USER_ID, clientId: "export-workout-1", startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0 })
       .returning();
     const [we] = await db
       .insert(workoutExercises)
       .values({ workoutId: workout!.id, exerciseId: exercise.id, orderIndex: 0 })
       .returning();
     await db.insert(sets).values({
+      userId: OWNER_USER_ID,
       workoutExerciseId: we!.id,
       setIndex: 0,
       weightKg: 60,
@@ -53,6 +54,7 @@ describe("GET /api/export.zip", () => {
       clientId: "export-set-1",
     });
     await db.insert(runs).values({
+      userId: OWNER_USER_ID,
       source: "manual",
       name: "Export Test Run",
       startedAt: new Date("2026-09-02T08:00:00Z"),
@@ -60,7 +62,7 @@ describe("GET /api/export.zip", () => {
       durationS: 1800,
       clientId: "export-run-1",
     });
-    await db.insert(bodyweightLogs).values({ date: "2026-09-03", weightKg: 82.5 });
+    await db.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date: "2026-09-03", weightKg: 82.5 });
 
     const res = await app.inject({ method: "GET", url: "/api/export.zip" });
 

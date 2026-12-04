@@ -47,6 +47,69 @@ async function insertMuscle(slug: string) {
   return row!;
 }
 
+describe("row ownership", () => {
+  type Column = { name: string; notnull: number; dflt_value: string | null };
+
+  const ownedTables = () =>
+    db.$client
+      .prepare(
+        "SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) c ON c.name = 'user_id' WHERE m.type = 'table' ORDER BY m.name",
+      )
+      .pluck()
+      .all() as string[];
+
+  it("covers every table that has an owner column", () => {
+    expect(ownedTables()).toEqual([
+      "bodyweight_logs",
+      "planned_routes",
+      "prs",
+      "rank_events",
+      "ranks",
+      "routines",
+      "run_prs",
+      "run_rank_events",
+      "run_ranks",
+      "runs",
+      "sessions",
+      "sets",
+      "settings",
+      "streaks",
+      "workouts",
+    ]);
+  });
+
+  it("an insert without a user id throws, on every table that has an owner column", () => {
+    const accepted: string[] = [];
+    for (const table of ownedTables()) {
+      const required = (db.$client.pragma(`table_info(${table})`) as Column[])
+        .filter((c) => c.notnull === 1 && c.dflt_value === null && c.name !== "user_id")
+        .map((c) => c.name);
+      const insert = () =>
+        db.$client
+          .prepare(`INSERT INTO ${table} (${required.join()}) VALUES (${required.map(() => "1").join()})`)
+          .run();
+      try {
+        insert();
+        accepted.push(table);
+      } catch (err) {
+        const { message } = err as Error;
+        if (message !== `NOT NULL constraint failed: ${table}.user_id`) accepted.push(`${table}: ${message}`);
+      }
+    }
+    expect(accepted).toEqual([]);
+  });
+
+  it("rejects an ORM insert whose user id is undefined", async () => {
+    await expect(db.insert(routines).values({ userId: undefined as unknown as string, name: "Nobody's" })).rejects.toThrow(
+      /NOT NULL constraint failed: routines.user_id/,
+    );
+  });
+
+  it("rejects an empty user id", async () => {
+    await expect(db.insert(routines).values({ userId: "", name: "Nobody's" })).rejects.toThrow(/FOREIGN KEY/);
+  });
+});
+
 describe("uniqueness constraints", () => {
   it("rejects a second exercise with the same slug", async () => {
     await insertExercise({ slug: "bench-press" });
@@ -55,15 +118,15 @@ describe("uniqueness constraints", () => {
   });
 
   it("rejects a second streak row for the same date + kind (streaks_date_kind_idx)", async () => {
-    await db.insert(streaks).values({ date: "2026-09-07", kind: "workout" });
+    await db.insert(streaks).values({ userId: OWNER_USER_ID, date: "2026-09-07", kind: "workout" });
 
-    await expect(db.insert(streaks).values({ date: "2026-09-07", kind: "workout" })).rejects.toThrow();
+    await expect(db.insert(streaks).values({ userId: OWNER_USER_ID, date: "2026-09-07", kind: "workout" })).rejects.toThrow();
   });
 
   it("allows the same date with a different kind (the unique index is on the pair, not the date alone)", async () => {
-    await db.insert(streaks).values({ date: "2026-09-07", kind: "workout" });
+    await db.insert(streaks).values({ userId: OWNER_USER_ID, date: "2026-09-07", kind: "workout" });
 
-    await expect(db.insert(streaks).values({ date: "2026-09-07", kind: "run" })).resolves.not.toThrow();
+    await expect(db.insert(streaks).values({ userId: OWNER_USER_ID, date: "2026-09-07", kind: "run" })).resolves.not.toThrow();
   });
 
   it("enforces a unique username", async () => {
@@ -98,12 +161,13 @@ describe("foreign key cascade behavior", () => {
 
   it("cascades sets when their workout_exercise is deleted", async () => {
     const exercise = await insertExercise();
-    const [workout] = await db.insert(workouts).values({ startedAt: new Date(), clientId: "wk-1" }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, startedAt: new Date(), clientId: "wk-1" }).returning();
     const [workoutExercise] = await db
       .insert(workoutExercises)
       .values({ workoutId: workout!.id, exerciseId: exercise.id })
       .returning();
     await db.insert(sets).values({
+      userId: OWNER_USER_ID,
       workoutExerciseId: workoutExercise!.id,
       setIndex: 0,
       reps: 5,
@@ -120,10 +184,10 @@ describe("foreign key cascade behavior", () => {
   });
 
   it("sets workouts.routineId to null (not a delete) when the referenced routine is removed", async () => {
-    const [routine] = await db.insert(routines).values({ name: "Push Day" }).returning();
+    const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Push Day" }).returning();
     const [workout] = await db
       .insert(workouts)
-      .values({ routineId: routine!.id, startedAt: new Date(), clientId: "wk-set-null" })
+      .values({ userId: OWNER_USER_ID, routineId: routine!.id, startedAt: new Date(), clientId: "wk-set-null" })
       .returning();
 
     await db.delete(routines).where(eq(routines.id, routine!.id));
@@ -135,7 +199,7 @@ describe("foreign key cascade behavior", () => {
 
   it("restricts deleting an exercise that's still referenced by a routine_exercises row", async () => {
     const exercise = await insertExercise();
-    const [routine] = await db.insert(routines).values({ name: "Pull Day" }).returning();
+    const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Pull Day" }).returning();
     await db.insert(routineExercises).values({ routineId: routine!.id, exerciseId: exercise.id });
 
     await expect(db.delete(exercises).where(eq(exercises.id, exercise.id))).rejects.toThrow();
@@ -185,34 +249,34 @@ describe("running rank engine tables", () => {
   });
 
   it("rejects a second run_ranks row for the same (userId, category) composite primary key", async () => {
-    await db.insert(runRanks).values({ category: "10k", tier: "trainee", division: 3, lp: 50, computedAt: new Date() });
+    await db.insert(runRanks).values({ userId: OWNER_USER_ID, category: "10k", tier: "trainee", division: 3, lp: 50, computedAt: new Date() });
 
     await expect(
-      db.insert(runRanks).values({ category: "10k", tier: "trainee", division: 2, lp: 60, computedAt: new Date() }),
+      db.insert(runRanks).values({ userId: OWNER_USER_ID, category: "10k", tier: "trainee", division: 2, lp: 60, computedAt: new Date() }),
     ).rejects.toThrow();
   });
 
   it("allows a run_prs row referencing a real run, and does not reject a second row for the same (userId, category, kind)", async () => {
     const [run] = await db
       .insert(runs)
-      .values({ source: "manual", startedAt: new Date(), distanceM: 5000, durationS: 1500, clientId: "run-1" })
+      .values({ userId: OWNER_USER_ID, source: "manual", startedAt: new Date(), distanceM: 5000, durationS: 1500, clientId: "run-1" })
       .returning();
 
-    await db.insert(runPrs).values({ category: "5k", kind: "time", value: 1500, runId: run!.id, achievedAt: new Date() });
+    await db.insert(runPrs).values({ userId: OWNER_USER_ID, category: "5k", kind: "time", value: 1500, runId: run!.id, achievedAt: new Date() });
 
     // "best" is an application-level concept (findBestRunPrByKind, Task 9): the DB allows
     // multiple historical rows per (userId, category, kind), same as the existing `prs` table.
     await expect(
-      db.insert(runPrs).values({ category: "5k", kind: "time", value: 1400, runId: run!.id, achievedAt: new Date() }),
+      db.insert(runPrs).values({ userId: OWNER_USER_ID, category: "5k", kind: "time", value: 1400, runId: run!.id, achievedAt: new Date() }),
     ).resolves.not.toThrow();
   });
 
   it("cascades run_prs rows when the run they reference is deleted", async () => {
     const [run] = await db
       .insert(runs)
-      .values({ source: "manual", startedAt: new Date(), distanceM: 5000, durationS: 1500, clientId: "run-2" })
+      .values({ userId: OWNER_USER_ID, source: "manual", startedAt: new Date(), distanceM: 5000, durationS: 1500, clientId: "run-2" })
       .returning();
-    await db.insert(runPrs).values({ category: "5k", kind: "time", value: 1500, runId: run!.id, achievedAt: new Date() });
+    await db.insert(runPrs).values({ userId: OWNER_USER_ID, category: "5k", kind: "time", value: 1500, runId: run!.id, achievedAt: new Date() });
 
     await db.delete(runs).where(eq(runs.id, run!.id));
 

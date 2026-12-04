@@ -124,11 +124,11 @@ describe("findStandardsForExercise", () => {
 describe("findLoggedSetsForExercise", () => {
   it("excludes warmup sets", async () => {
     const ex = await insertTestExercise(db, { slug: "rr-ex-sets" });
-    const [workout] = await db.insert(workouts).values({ clientId: "w-rr", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-rr", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: ex.id, orderIndex: 0 }).returning();
     await db.insert(sets).values([
-      { workoutExerciseId: we!.id, setIndex: 0, weightKg: 20, reps: 10, kind: "warmup", isWarmup: true, loggedAt: new Date(), clientId: "s-warm" },
-      { workoutExerciseId: we!.id, setIndex: 1, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-work" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 20, reps: 10, kind: "warmup", isWarmup: true, loggedAt: new Date(), clientId: "s-warm" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 1, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-work" },
     ]);
 
     const result = await findLoggedSetsForExercise(db, OWNER_USER_ID, ex.id);
@@ -140,9 +140,9 @@ describe("findLoggedSetsForExercise", () => {
   it("does not return sets for a different exercise", async () => {
     const ex = await insertTestExercise(db, { slug: "rr-ex-sets2" });
     const other = await insertTestExercise(db, { slug: "rr-ex-sets3" });
-    const [workout] = await db.insert(workouts).values({ clientId: "w-rr2", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-rr2", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: other.id, orderIndex: 0 }).returning();
-    await db.insert(sets).values({ workoutExerciseId: we!.id, setIndex: 0, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-other-ex" });
+    await db.insert(sets).values({ userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-other-ex" });
 
     const result = await findLoggedSetsForExercise(db, OWNER_USER_ID, ex.id);
 

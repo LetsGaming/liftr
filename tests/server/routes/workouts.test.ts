@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { prs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, prs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import { registerWorkoutRoutes } from "~server/routes/workouts.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise, insertTestUser } from "../helpers/testDb.js";
@@ -130,7 +130,7 @@ describe("workout routes", () => {
       const exercise = await insertTestExercise(db);
       const [workout] = await db
         .insert(workouts)
-        .values({ clientId: "client-detail-1", startedAt: new Date("2026-01-01T10:00:00Z"), pausedSeconds: 0 })
+        .values({ userId: OWNER_USER_ID, clientId: "client-detail-1", startedAt: new Date("2026-01-01T10:00:00Z"), pausedSeconds: 0 })
         .returning();
       const [we] = await db
         .insert(workoutExercises)
@@ -139,6 +139,7 @@ describe("workout routes", () => {
       const [prSet] = await db
         .insert(sets)
         .values({
+          userId: OWNER_USER_ID,
           workoutExerciseId: we!.id,
           setIndex: 0,
           weightKg: 100,
@@ -150,6 +151,7 @@ describe("workout routes", () => {
       const [plainSet] = await db
         .insert(sets)
         .values({
+          userId: OWNER_USER_ID,
           workoutExerciseId: we!.id,
           setIndex: 1,
           weightKg: 80,
@@ -158,7 +160,7 @@ describe("workout routes", () => {
           clientId: "set-plain",
         })
         .returning();
-      await db.insert(prs).values({ exerciseId: exercise.id, kind: "weight", value: 100, setId: prSet!.id, achievedAt: new Date() });
+      await db.insert(prs).values({ userId: OWNER_USER_ID, exerciseId: exercise.id, kind: "weight", value: 100, setId: prSet!.id, achievedAt: new Date() });
 
       const res = await app.inject({ method: "GET", url: `/api/workouts/${workout!.id}` });
 
@@ -194,7 +196,7 @@ describe("workout routes", () => {
       const exercise = await insertTestExercise(db);
       const [workout] = await db
         .insert(workouts)
-        .values({ clientId: "client-delete-1", startedAt: new Date("2026-01-01T10:00:00Z"), pausedSeconds: 0 })
+        .values({ userId: OWNER_USER_ID, clientId: "client-delete-1", startedAt: new Date("2026-01-01T10:00:00Z"), pausedSeconds: 0 })
         .returning();
       await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: exercise.id, orderIndex: 0 });
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { mesocycles, routines, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, mesocycles, routines, type LiftrDb } from "@liftr/db";
 import type { FastifyInstance } from "fastify";
 import { registerMesocycleRoutes } from "~server/routes/mesocycles.js";
 import { createTestApp } from "../helpers/testApp.js";
@@ -12,7 +12,7 @@ let routineId: string;
 beforeEach(async () => {
   ({ app, db } = await createTestApp());
   registerMesocycleRoutes(app, db);
-  const [routine] = await db.insert(routines).values({ name: "Test Routine" }).returning();
+  const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Test Routine" }).returning();
   routineId = routine!.id;
 });
 

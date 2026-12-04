@@ -9,7 +9,7 @@ let workoutExerciseId: string;
 beforeEach(async () => {
   db = createTestDb();
   const ex = await insertTestExercise(db);
-  const [workout] = await db.insert(workouts).values({ clientId: "w1", startedAt: new Date(), pausedSeconds: 0 }).returning();
+  const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w1", startedAt: new Date(), pausedSeconds: 0 }).returning();
   const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: ex.id, orderIndex: 0 }).returning();
   workoutExerciseId = we!.id;
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ranks } from "@liftr/db";
+import { OWNER_USER_ID, ranks } from "@liftr/db";
 import { registerRankRoutes } from "~server/routes/ranks.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise } from "../helpers/testDb.js";
@@ -22,6 +22,7 @@ describe("GET /api/ranks", () => {
     const strong = await insertTestExercise(db, { slug: "strong-exercise", name: "Strong Custom" });
     await db.insert(ranks).values([
       {
+        userId: OWNER_USER_ID,
         exerciseId: weak.id,
         tier: "initiate",
         division: 3,
@@ -38,6 +39,7 @@ describe("GET /api/ranks", () => {
         peakAchievedAt: new Date(),
       },
       {
+        userId: OWNER_USER_ID,
         exerciseId: strong.id,
         tier: "athlete",
         division: 1,

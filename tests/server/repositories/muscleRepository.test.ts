@@ -45,11 +45,11 @@ describe("findMuscleTrainingLog", () => {
       { exerciseId: bench.id, muscleId: triceps.id, role: "secondary" },
     ]);
 
-    const [workout] = await db.insert(workouts).values({ clientId: "w-mr", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-mr", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: bench.id, orderIndex: 0 }).returning();
     await db.insert(sets).values([
-      { workoutExerciseId: we!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-01T10:00:00Z"), clientId: "s-mr-old" },
-      { workoutExerciseId: we!.id, setIndex: 1, weightKg: 65, reps: 6, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-02T10:00:00Z"), clientId: "s-mr-new" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-01T10:00:00Z"), clientId: "s-mr-old" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 1, weightKg: 65, reps: 6, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-02T10:00:00Z"), clientId: "s-mr-new" },
     ]);
 
     const result = await findMuscleTrainingLog(db, OWNER_USER_ID);
@@ -66,9 +66,9 @@ describe("findMuscleTrainingLog", () => {
 
   it("excludes sets for exercises with no muscle tags", async () => {
     const untagged = await insertTestExercise(db, { slug: "untagged-mr" });
-    const [workout] = await db.insert(workouts).values({ clientId: "w-mr2", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-mr2", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: untagged.id, orderIndex: 0 }).returning();
-    await db.insert(sets).values({ workoutExerciseId: we!.id, setIndex: 0, weightKg: 40, reps: 10, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-untagged" });
+    await db.insert(sets).values({ userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 40, reps: 10, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-untagged" });
 
     const result = await findMuscleTrainingLog(db, OWNER_USER_ID);
 

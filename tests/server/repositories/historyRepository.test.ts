@@ -17,7 +17,7 @@ beforeEach(() => {
 async function insertWorkout(overrides: { clientId: string; startedAt: Date; endedAt?: Date | null }) {
   const [row] = await db
     .insert(workouts)
-    .values({ clientId: overrides.clientId, startedAt: overrides.startedAt, endedAt: overrides.endedAt ?? null, pausedSeconds: 0 })
+    .values({ userId: OWNER_USER_ID, clientId: overrides.clientId, startedAt: overrides.startedAt, endedAt: overrides.endedAt ?? null, pausedSeconds: 0 })
     .returning();
   return row!;
 }
@@ -57,7 +57,7 @@ describe("findFinishedWorkoutsPage", () => {
     const ex = await insertTestExercise(db, { slug: "squat-hist" });
     const workout = await insertWorkout({ clientId: "w-nested", startedAt: new Date("2026-08-01T10:00:00Z"), endedAt: new Date("2026-08-01T11:00:00Z") });
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout.id, exerciseId: ex.id, orderIndex: 0 }).returning();
-    await db.insert(sets).values({ workoutExerciseId: we!.id, setIndex: 0, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-nested" });
+    await db.insert(sets).values({ userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-nested" });
 
     const result = await findFinishedWorkoutsPage(db, OWNER_USER_ID, new Date("2026-09-05T00:00:00Z"), 20);
 
@@ -70,7 +70,7 @@ describe("findRecentRunsPage", () => {
   async function insertRun(overrides: { clientId: string; startedAt: Date }) {
     const [row] = await db
       .insert(runs)
-      .values({ source: "manual", startedAt: overrides.startedAt, distanceM: 5000, durationS: 1800, clientId: overrides.clientId })
+      .values({ userId: OWNER_USER_ID, source: "manual", startedAt: overrides.startedAt, distanceM: 5000, durationS: 1800, clientId: overrides.clientId })
       .returning();
     return row!;
   }
@@ -106,9 +106,9 @@ describe("findRanksByExerciseIds", () => {
     const ex2 = await insertTestExercise(db, { slug: "rank-ex-2" });
     const ex3 = await insertTestExercise(db, { slug: "rank-ex-3" });
     await db.insert(ranks).values([
-      { exerciseId: ex1.id, tier: "initiate", division: 5, lp: 10, e1rm: 50, trust: "real", nextTargetWeightKg: null, nextTargetReps: null, computedAt: new Date() },
-      { exerciseId: ex2.id, tier: "apprentice", division: 4, lp: 20, e1rm: 60, trust: "real", nextTargetWeightKg: null, nextTargetReps: null, computedAt: new Date() },
-      { exerciseId: ex3.id, tier: "trainee", division: 3, lp: 30, e1rm: 70, trust: "real", nextTargetWeightKg: null, nextTargetReps: null, computedAt: new Date() },
+      { userId: OWNER_USER_ID, exerciseId: ex1.id, tier: "initiate", division: 5, lp: 10, e1rm: 50, trust: "real", nextTargetWeightKg: null, nextTargetReps: null, computedAt: new Date() },
+      { userId: OWNER_USER_ID, exerciseId: ex2.id, tier: "apprentice", division: 4, lp: 20, e1rm: 60, trust: "real", nextTargetWeightKg: null, nextTargetReps: null, computedAt: new Date() },
+      { userId: OWNER_USER_ID, exerciseId: ex3.id, tier: "trainee", division: 3, lp: 30, e1rm: 70, trust: "real", nextTargetWeightKg: null, nextTargetReps: null, computedAt: new Date() },
     ]);
 
     const result = await findRanksByExerciseIds(db, OWNER_USER_ID, [ex1.id, ex3.id]);
@@ -121,14 +121,14 @@ describe("findSetHistoryForExercise", () => {
   it("returns only sets for the given exercise, most-recently-logged first", async () => {
     const ex = await insertTestExercise(db, { slug: "history-ex" });
     const otherEx = await insertTestExercise(db, { slug: "other-ex" });
-    const [workout] = await db.insert(workouts).values({ clientId: "w-sh", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-sh", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: ex.id, orderIndex: 0 }).returning();
     const [otherWe] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: otherEx.id, orderIndex: 1 }).returning();
 
     await db.insert(sets).values([
-      { workoutExerciseId: we!.id, setIndex: 0, weightKg: 90, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-01T10:00:00Z"), clientId: "s-old" },
-      { workoutExerciseId: we!.id, setIndex: 1, weightKg: 95, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-02T10:00:00Z"), clientId: "s-new" },
-      { workoutExerciseId: otherWe!.id, setIndex: 0, weightKg: 50, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-03T10:00:00Z"), clientId: "s-other" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 90, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-01T10:00:00Z"), clientId: "s-old" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 1, weightKg: 95, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-02T10:00:00Z"), clientId: "s-new" },
+      { userId: OWNER_USER_ID, workoutExerciseId: otherWe!.id, setIndex: 0, weightKg: 50, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-03T10:00:00Z"), clientId: "s-other" },
     ]);
 
     const result = await findSetHistoryForExercise(db, OWNER_USER_ID, ex.id);
@@ -138,11 +138,11 @@ describe("findSetHistoryForExercise", () => {
 
   it("respects the given limit", async () => {
     const ex = await insertTestExercise(db, { slug: "history-ex-limit" });
-    const [workout] = await db.insert(workouts).values({ clientId: "w-sh2", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-sh2", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: ex.id, orderIndex: 0 }).returning();
     await db.insert(sets).values([
-      { workoutExerciseId: we!.id, setIndex: 0, weightKg: 80, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-01T10:00:00Z"), clientId: "s1" },
-      { workoutExerciseId: we!.id, setIndex: 1, weightKg: 82, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-02T10:00:00Z"), clientId: "s2" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 80, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-01T10:00:00Z"), clientId: "s1" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 1, weightKg: 82, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-02T10:00:00Z"), clientId: "s2" },
     ]);
 
     const result = await findSetHistoryForExercise(db, OWNER_USER_ID, ex.id, 1);

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { routines, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, routines, type LiftrDb } from "@liftr/db";
 import {
   deleteMesocycleForRoutine,
   findMesocycleByRoutineId,
@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 
 async function insertRoutine(name = "Push Day") {
-  const [row] = await db.insert(routines).values({ name }).returning();
+  const [row] = await db.insert(routines).values({ userId: OWNER_USER_ID, name }).returning();
   return row!;
 }
 

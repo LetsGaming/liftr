@@ -22,13 +22,14 @@ async function seedStandards(exerciseId: string) {
 async function insertWorkoutWithSet(exerciseId: string, weightKg: number, reps: number) {
   const [workout] = await db
     .insert(workouts)
-    .values({ clientId: `w-${Math.random()}`, startedAt: new Date(), pausedSeconds: 0 })
+    .values({ userId: OWNER_USER_ID, clientId: `w-${Math.random()}`, startedAt: new Date(), pausedSeconds: 0 })
     .returning();
   const [we] = await db
     .insert(workoutExercises)
     .values({ workoutId: workout!.id, exerciseId, orderIndex: 0 })
     .returning();
   await db.insert(sets).values({
+    userId: OWNER_USER_ID,
     workoutExerciseId: we!.id,
     setIndex: 0,
     weightKg,
@@ -98,7 +99,7 @@ describe("deleteWorkoutAndRecomputeRanks", () => {
     await seedStandards(exerciseA.id);
     await seedStandards(exerciseB.id);
 
-    const [workout] = await db.insert(workouts).values({ clientId: "w-multi", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-multi", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [weA] = await db
       .insert(workoutExercises)
       .values({ workoutId: workout!.id, exerciseId: exerciseA.id, orderIndex: 0 })
@@ -108,8 +109,8 @@ describe("deleteWorkoutAndRecomputeRanks", () => {
       .values({ workoutId: workout!.id, exerciseId: exerciseB.id, orderIndex: 1 })
       .returning();
     await db.insert(sets).values([
-      { workoutExerciseId: weA!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-a1" },
-      { workoutExerciseId: weB!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-b1" },
+      { userId: OWNER_USER_ID, workoutExerciseId: weA!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-a1" },
+      { userId: OWNER_USER_ID, workoutExerciseId: weB!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-b1" },
     ]);
     // one more workout per exercise, kept, so each still has history to recompute a rank from
     // after the shared workout above is deleted.
@@ -127,14 +128,14 @@ describe("deleteWorkoutAndRecomputeRanks", () => {
   it("only recomputes each distinct exercise once even when multiple sets in the deleted workout touched it", async () => {
     const exercise = await insertTestExercise(db);
     await seedStandards(exercise.id);
-    const [workout] = await db.insert(workouts).values({ clientId: "w-dup", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-dup", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db
       .insert(workoutExercises)
       .values({ workoutId: workout!.id, exerciseId: exercise.id, orderIndex: 0 })
       .returning();
     await db.insert(sets).values([
-      { workoutExerciseId: we!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-dup1" },
-      { workoutExerciseId: we!.id, setIndex: 1, weightKg: 65, reps: 6, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-dup2" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-dup1" },
+      { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 1, weightKg: 65, reps: 6, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-dup2" },
     ]);
     await insertWorkoutWithSet(exercise.id, 60, 8); // kept, so a rank recompute has something to work with
 

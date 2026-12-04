@@ -21,9 +21,10 @@ async function seedStandards(exerciseId: string, sex: "male" | "female" = "male"
 }
 
 async function logSet(exerciseId: string, weightKg: number, reps: number, loggedAt: Date = new Date()) {
-  const [workout] = await db.insert(workouts).values({ clientId: `w-${Math.random()}`, startedAt: new Date(), pausedSeconds: 0 }).returning();
+  const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: `w-${Math.random()}`, startedAt: new Date(), pausedSeconds: 0 }).returning();
   const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId, orderIndex: 0 }).returning();
   await db.insert(sets).values({
+    userId: OWNER_USER_ID,
     workoutExerciseId: we!.id,
     setIndex: 0,
     weightKg,
@@ -193,7 +194,7 @@ describe("recomputeRankForExercise", () => {
     // Bodyweight 75kg (fallback): 60kg x 8 -> e1rm ~76 -> ratio ~1.01 -> apprentice/II.
     // Bump the set weight so the ratio clears athlete (>1.1) to exercise the peak-ratchet path.
     // Two corroborating days establish the peak.
-    await db.insert(bodyweightLogs).values({ date: "2026-01-01", weightKg: 75 });
+    await db.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date: "2026-01-01", weightKg: 75 });
     await establishCorroboratedPeak(ex.id, 85, 8, new Date(Date.now() - 2 * 24 * 60 * 60 * 1000));
     const first = await recomputeRankForExercise(db, OWNER_USER_ID, ex.id);
     expect(first!.rankedUp).toBe(true);
@@ -208,7 +209,7 @@ describe("recomputeRankForExercise", () => {
     // Peak must not regress: and (once R2's floor-protected current band is wired in below)
     // the *displayed* current rank doesn't regress either, since it's peak-derived and this
     // recompute happens with zero days since last trained (no decay yet).
-    await db.insert(bodyweightLogs).values({ date: "2026-02-01", weightKg: 130 });
+    await db.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date: "2026-02-01", weightKg: 130 });
     const second = await recomputeRankForExercise(db, OWNER_USER_ID, ex.id);
     expect(second!.tier).toBe(firstRow!.tier); // fixed: no longer regresses
     const secondRow = await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, ex.id) });

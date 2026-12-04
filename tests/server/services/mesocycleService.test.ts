@@ -9,7 +9,7 @@ let routineId: string;
 
 beforeEach(async () => {
   db = createTestDb();
-  const [routine] = await db.insert(routines).values({ name: "Test Routine" }).returning();
+  const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Test Routine" }).returning();
   routineId = routine!.id;
 });
 

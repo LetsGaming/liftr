@@ -20,8 +20,8 @@ beforeEach(() => {
 describe("findActiveRoutinesWithExercises", () => {
   it("returns non-archived routines ordered by orderIndex, with each exercise's targetSets parsed from JSON", async () => {
     const ex = await insertTestExercise(db);
-    await db.insert(routines).values({ name: "Routine B", orderIndex: 1 });
-    const [routineA] = await db.insert(routines).values({ name: "Routine A", orderIndex: 0 }).returning();
+    await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Routine B", orderIndex: 1 });
+    const [routineA] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Routine A", orderIndex: 0 }).returning();
     await db.insert(routineExercises).values({
       routineId: routineA!.id,
       exerciseId: ex.id,
@@ -39,8 +39,8 @@ describe("findActiveRoutinesWithExercises", () => {
   });
 
   it("excludes archived routines", async () => {
-    await db.insert(routines).values({ name: "Archived", orderIndex: 0, archivedAt: new Date() });
-    const [active] = await db.insert(routines).values({ name: "Active", orderIndex: 1 }).returning();
+    await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Archived", orderIndex: 0, archivedAt: new Date() });
+    const [active] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Active", orderIndex: 1 }).returning();
 
     const result = await findActiveRoutinesWithExercises(db, OWNER_USER_ID);
 
@@ -60,8 +60,8 @@ describe("findMesocyclesByRoutineIds", () => {
   });
 
   it("returns matching mesocycles with weekPercents parsed from JSON", async () => {
-    const [routine] = await db.insert(routines).values({ name: "R1", orderIndex: 0 }).returning();
-    const [otherRoutine] = await db.insert(routines).values({ name: "R2", orderIndex: 1 }).returning();
+    const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "R1", orderIndex: 0 }).returning();
+    const [otherRoutine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "R2", orderIndex: 1 }).returning();
     await db.insert(mesocycles).values({
       routineId: routine!.id,
       totalWeeks: 4,

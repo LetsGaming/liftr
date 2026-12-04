@@ -89,10 +89,11 @@ describe("findLastPerformedSet", () => {
 
   it("returns the most recently logged non-warmup set's weight and reps", async () => {
     const ex = await insertTestExercise(db);
-    const [workout] = await db.insert(workouts).values({ clientId: "w1", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w1", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: ex.id, orderIndex: 0 }).returning();
     await db.insert(sets).values([
       {
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 0,
         weightKg: 80,
@@ -103,6 +104,7 @@ describe("findLastPerformedSet", () => {
         clientId: "s-old",
       },
       {
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 1,
         weightKg: 100,
@@ -121,10 +123,11 @@ describe("findLastPerformedSet", () => {
 
   it("excludes warmup sets even if they're the most recent", async () => {
     const ex = await insertTestExercise(db);
-    const [workout] = await db.insert(workouts).values({ clientId: "w2", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w2", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: ex.id, orderIndex: 0 }).returning();
     await db.insert(sets).values([
       {
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 0,
         weightKg: 60,
@@ -135,6 +138,7 @@ describe("findLastPerformedSet", () => {
         clientId: "s-working",
       },
       {
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 1,
         weightKg: 20,

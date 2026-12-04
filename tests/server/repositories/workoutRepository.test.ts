@@ -12,17 +12,17 @@ beforeEach(() => {
 describe("findWorkoutWithExercisesAndSets", () => {
   it("joins each set's own pr rows, not every pr for the exercise", async () => {
     const ex = await insertTestExercise(db);
-    const [workout] = await db.insert(workouts).values({ clientId: "w1", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w1", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: ex.id, orderIndex: 0 }).returning();
     const [prSet, plainSet] = await db
       .insert(sets)
       .values([
-        { workoutExerciseId: we!.id, setIndex: 0, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s1" },
-        { workoutExerciseId: we!.id, setIndex: 1, weightKg: 90, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s2" },
+        { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s1" },
+        { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 1, weightKg: 90, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s2" },
       ])
       .returning();
 
-    await db.insert(prs).values({ exerciseId: ex.id, kind: "weight", value: 100, setId: prSet!.id, achievedAt: new Date() });
+    await db.insert(prs).values({ userId: OWNER_USER_ID, exerciseId: ex.id, kind: "weight", value: 100, setId: prSet!.id, achievedAt: new Date() });
 
     const result = await findWorkoutWithExercisesAndSets(db, OWNER_USER_ID, workout!.id);
 
@@ -35,9 +35,9 @@ describe("findWorkoutWithExercisesAndSets", () => {
 
   it("returns an empty prs array for a set with no PR", async () => {
     const ex = await insertTestExercise(db);
-    const [workout] = await db.insert(workouts).values({ clientId: "w2", startedAt: new Date(), pausedSeconds: 0 }).returning();
+    const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w2", startedAt: new Date(), pausedSeconds: 0 }).returning();
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: ex.id, orderIndex: 0 }).returning();
-    await db.insert(sets).values({ workoutExerciseId: we!.id, setIndex: 0, weightKg: 50, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s3" });
+    await db.insert(sets).values({ userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 50, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s3" });
 
     const result = await findWorkoutWithExercisesAndSets(db, OWNER_USER_ID, workout!.id);
 
@@ -48,7 +48,7 @@ describe("findWorkoutWithExercisesAndSets", () => {
 async function insertWorkout(overrides: { clientId: string; startedAt: Date; endedAt?: Date | null }) {
   const [row] = await db
     .insert(workouts)
-    .values({ clientId: overrides.clientId, startedAt: overrides.startedAt, endedAt: overrides.endedAt ?? null, pausedSeconds: 0 })
+    .values({ userId: OWNER_USER_ID, clientId: overrides.clientId, startedAt: overrides.startedAt, endedAt: overrides.endedAt ?? null, pausedSeconds: 0 })
     .returning();
   return row!;
 }
@@ -100,11 +100,11 @@ describe("findPrimaryMuscleSlugsForWorkout", () => {
     const otherWorkout = await insertWorkout({ clientId: "w-other", startedAt: new Date(), endedAt: new Date() });
 
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout.id, exerciseId: bench.id, orderIndex: 0 }).returning();
-    await db.insert(sets).values({ workoutExerciseId: we!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-wr-1" });
+    await db.insert(sets).values({ userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 60, reps: 8, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-wr-1" });
 
     // Squat set logged in a *different* workout: must not leak into this workout's result.
     const [weOther] = await db.insert(workoutExercises).values({ workoutId: otherWorkout.id, exerciseId: squat.id, orderIndex: 0 }).returning();
-    await db.insert(sets).values({ workoutExerciseId: weOther!.id, setIndex: 0, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-wr-2" });
+    await db.insert(sets).values({ userId: OWNER_USER_ID, workoutExerciseId: weOther!.id, setIndex: 0, weightKg: 100, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-wr-2" });
 
     const result = await findPrimaryMuscleSlugsForWorkout(db, workout.id);
 

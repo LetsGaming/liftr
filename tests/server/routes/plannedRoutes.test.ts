@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plannedRoutes } from "@liftr/db";
+import { OWNER_USER_ID, plannedRoutes } from "@liftr/db";
 import { registerPlannedRouteRoutes } from "~server/routes/plannedRoutes.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestUser } from "../helpers/testDb.js";
@@ -23,6 +23,7 @@ describe("GET /api/planned-routes", () => {
     const { app, db } = await createTestApp();
     registerPlannedRouteRoutes(app, db);
     await db.insert(plannedRoutes).values({
+      userId: OWNER_USER_ID,
       name: "Archived",
       waypoints: JSON.stringify(waypoints()),
       distanceM: 100,

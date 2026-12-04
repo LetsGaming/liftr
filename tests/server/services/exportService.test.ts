@@ -42,6 +42,7 @@ describe("buildExportZip", () => {
     const startedAt = new Date("2026-09-01T10:00:00.000Z");
     const endedAt = new Date("2026-09-01T11:00:00.000Z");
     await db.insert(workouts).values({
+      userId: OWNER_USER_ID,
       clientId: "w-export",
       startedAt,
       endedAt,
@@ -58,6 +59,7 @@ describe("buildExportZip", () => {
 
   it("writes an empty endedAt as a blank field rather than the literal string 'null'", async () => {
     await db.insert(workouts).values({
+      userId: OWNER_USER_ID,
       clientId: "w-unfinished",
       startedAt: new Date("2026-09-01T10:00:00.000Z"),
       pausedSeconds: 0,
@@ -73,13 +75,14 @@ describe("buildExportZip", () => {
     const exercise = await insertTestExercise(db, { slug: "bench-press" });
     const [workout] = await db
       .insert(workouts)
-      .values({ clientId: "w-set-export", startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0 })
+      .values({ userId: OWNER_USER_ID, clientId: "w-set-export", startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0 })
       .returning();
     const [we] = await db
       .insert(workoutExercises)
       .values({ workoutId: workout!.id, exerciseId: exercise.id, orderIndex: 0 })
       .returning();
     await db.insert(sets).values({
+      userId: OWNER_USER_ID,
       workoutExerciseId: we!.id,
       setIndex: 0,
       weightKg: 82.5,
@@ -103,6 +106,7 @@ describe("buildExportZip", () => {
 
   it("includes a logged run's fields", async () => {
     await db.insert(runs).values({
+      userId: OWNER_USER_ID,
       source: "gpx",
       name: "Morning run",
       startedAt: new Date("2026-09-01T06:00:00Z"),
@@ -122,7 +126,7 @@ describe("buildExportZip", () => {
   });
 
   it("includes a logged bodyweight entry", async () => {
-    await db.insert(bodyweightLogs).values({ date: "2026-09-01", weightKg: 78.4 });
+    await db.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date: "2026-09-01", weightKg: 78.4 });
 
     const zip = await buildExportZip(db, OWNER_USER_ID);
 

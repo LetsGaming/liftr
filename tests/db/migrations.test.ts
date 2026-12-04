@@ -92,7 +92,7 @@ describe("runMigrations", () => {
       .returning();
     const [workout] = await db
       .insert(workouts)
-      .values({ startedAt: new Date(), clientId: "client-1" })
+      .values({ userId: OWNER_USER_ID, startedAt: new Date(), clientId: "client-1" })
       .returning();
     const [workoutExercise] = await db
       .insert(workoutExercises)
@@ -101,6 +101,7 @@ describe("runMigrations", () => {
 
     await expect(
       db.insert(sets).values({
+        userId: OWNER_USER_ID,
         workoutExerciseId: "not-a-real-id",
         setIndex: 0,
         reps: 5,
@@ -113,6 +114,7 @@ describe("runMigrations", () => {
     // (not some unrelated column error).
     await expect(
       db.insert(sets).values({
+        userId: OWNER_USER_ID,
         workoutExerciseId: workoutExercise!.id,
         setIndex: 0,
         reps: 5,
@@ -133,7 +135,7 @@ describe("runMigrations", () => {
     expect(allUsers[0]).toMatchObject({ id: OWNER_USER_ID, role: "owner", username: "owner", passwordHash: null });
   });
 
-  it("defaults per-user rows onto the owner user and enforces composite primary keys (multi-user hardening)", async () => {
+  it("enforces per-user composite primary keys (multi-user hardening)", async () => {
     runMigrations(db);
 
     const [exercise] = await db
@@ -141,9 +143,10 @@ describe("runMigrations", () => {
       .values({ slug: "front-squat", movementPattern: "squat" })
       .returning();
 
-    const [rank] = await db
+    await db
       .insert(ranks)
       .values({
+        userId: OWNER_USER_ID,
         exerciseId: exercise!.id,
         tier: "initiate",
         division: 1,
@@ -151,13 +154,12 @@ describe("runMigrations", () => {
         e1rm: 0,
         trust: "synthetic",
         computedAt: new Date(),
-      })
-      .returning();
-    expect(rank?.userId).toBe(OWNER_USER_ID);
+      });
 
     // Composite PK (userId, exerciseId) must reject a duplicate for the same owner user.
     await expect(
       db.insert(ranks).values({
+        userId: OWNER_USER_ID,
         exerciseId: exercise!.id,
         tier: "initiate",
         division: 1,
@@ -168,10 +170,9 @@ describe("runMigrations", () => {
       }),
     ).rejects.toThrow();
 
-    const [setting] = await db.insert(settings).values({ key: "units", value: "metric" }).returning();
-    expect(setting?.userId).toBe(OWNER_USER_ID);
+    await db.insert(settings).values({ userId: OWNER_USER_ID, key: "units", value: "metric" });
 
-    await expect(db.insert(settings).values({ key: "units", value: "imperial" })).rejects.toThrow();
+    await expect(db.insert(settings).values({ userId: OWNER_USER_ID, key: "units", value: "imperial" })).rejects.toThrow();
   });
 
   it("cascades a deleted user onto their own rows without touching the shared exercise catalog (multi-user hardening)", async () => {
@@ -258,6 +259,26 @@ describe("upgrading a released database", () => {
       INSERT INTO runs (id, user_id, source, started_at, distance_m, duration_s, client_id)
         VALUES ('r1', 'u2', 'manual', 4000, 5000, 1500, 'c3');
       INSERT INTO run_points (run_id, idx, t, lat, lon) VALUES ('r1', 0, 0, 52.5, 13.4);
+      INSERT INTO routines (id, user_id, name) VALUES ('ro1', 'u2', 'Push');
+      INSERT INTO routine_exercises (id, routine_id, exercise_id) VALUES ('rx1', 'ro1', 'e1');
+      INSERT INTO mesocycles (id, routine_id, total_weeks, week_percents) VALUES ('m1', 'ro1', 4, '[]');
+      UPDATE workouts SET routine_id = 'ro1' WHERE id = 'w1';
+      INSERT INTO planned_routes (id, user_id, name, waypoints_json, distance_m, geometry_source, computed_at)
+        VALUES ('pr1', 'u2', 'Loop', '[]', 5000, 'straight', 4000);
+      INSERT INTO planned_route_points (route_id, idx, lat, lon) VALUES ('pr1', 0, 52.5, 13.4);
+      UPDATE runs SET planned_route_id = 'pr1' WHERE id = 'r1';
+      INSERT INTO ranks (user_id, exercise_id, tier, division, lp, e1rm, trust, computed_at)
+        VALUES ('u2', 'e1', 'trainee', 2, 10, 93, 'real', 3000);
+      INSERT INTO prs (id, user_id, exercise_id, kind, value, set_id, achieved_at)
+        VALUES ('p1', 'u2', 'e1', 'weight', 80, 's1', 3000);
+      INSERT INTO rank_events (id, user_id, exercise_id, tier, division, occurred_at)
+        VALUES ('re1', 'u2', 'e1', 'trainee', 2, 3000);
+      INSERT INTO run_ranks (user_id, category, tier, division, lp, computed_at) VALUES ('u2', '5k', 'trainee', 2, 10, 4000);
+      INSERT INTO run_rank_events (id, user_id, category, tier, division, occurred_at)
+        VALUES ('rre1', 'u2', '5k', 'trainee', 2, 4000);
+      INSERT INTO run_prs (id, user_id, category, kind, value, run_id, achieved_at)
+        VALUES ('rp1', 'u2', '5k', 'time', 1500, 'r1', 4000);
+      INSERT INTO streaks (user_id, date, kind) VALUES ('u2', '2026-09-01', 'run');
     `);
     const expires = columns(database, "sessions").includes("expires_at");
     sqlite.exec(`
@@ -405,8 +426,11 @@ describe("released migrations", () => {
       return { tag, when, sha256: createHash("sha256").update(sql).digest("hex") };
     });
 
-    // Add a new migration to released-migrations.json. Never edit or remove an existing entry:
-    // installed databases already ran that file.
-    expect(current).toEqual(released);
+    // The list holds released migrations only: add an entry when a release ships it. Never edit or
+    // remove one, because installed databases already ran that file.
+    expect(current.slice(0, released.length)).toEqual(released);
+    // The migrator skips a migration that is not newer than the last one it applied.
+    const times = current.map((m) => m.when);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
   });
 });

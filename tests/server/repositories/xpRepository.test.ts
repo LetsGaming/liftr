@@ -18,6 +18,7 @@ describe("findTotalSessionBonusXp", () => {
   it("sums bonus columns only across finished workouts, treating null bonuses as 0", async () => {
     // Finished workout with real, non-null bonus values.
     await db.insert(workouts).values({
+      userId: OWNER_USER_ID,
       clientId: "w-finished-with-bonus",
       startedAt: new Date("2026-09-01T10:00:00Z"),
       endedAt: new Date("2026-09-01T11:00:00Z"),
@@ -30,6 +31,7 @@ describe("findTotalSessionBonusXp", () => {
     // even though the real finish-workout write path always sets them; this exercises that
     // type-level null case directly.
     await db.insert(workouts).values({
+      userId: OWNER_USER_ID,
       clientId: "w-finished-no-bonus",
       startedAt: new Date("2026-09-02T10:00:00Z"),
       endedAt: new Date("2026-09-02T11:00:00Z"),
@@ -40,6 +42,7 @@ describe("findTotalSessionBonusXp", () => {
 
     // Unfinished workout (never ended): must be excluded even though it has no bonus values.
     await db.insert(workouts).values({
+      userId: OWNER_USER_ID,
       clientId: "w-unfinished",
       startedAt: new Date("2026-09-03T10:00:00Z"),
       pausedSeconds: 0,

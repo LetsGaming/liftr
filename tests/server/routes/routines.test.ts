@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mesocycles, routineExercises, routines } from "@liftr/db";
+import { OWNER_USER_ID, mesocycles, routineExercises, routines } from "@liftr/db";
 import { registerRoutineRoutes } from "~server/routes/routines.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise, insertTestUser } from "../helpers/testDb.js";
@@ -18,8 +18,8 @@ describe("GET /api/routines", () => {
   it("returns active routines with their exercises and active mesocycle, excluding archived ones", async () => {
     const { app, db } = await createTestApp();
     registerRoutineRoutes(app, db);
-    const [active] = await db.insert(routines).values({ name: "Push Day", orderIndex: 0 }).returning();
-    await db.insert(routines).values({ name: "Archived Day", orderIndex: 1, archivedAt: new Date() });
+    const [active] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Push Day", orderIndex: 0 }).returning();
+    await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Archived Day", orderIndex: 1, archivedAt: new Date() });
     await db.insert(mesocycles).values({
       routineId: active!.id,
       totalWeeks: 4,
@@ -39,7 +39,7 @@ describe("GET /api/routines", () => {
   it("reports mesocycle null for a routine with no active cycle", async () => {
     const { app, db } = await createTestApp();
     registerRoutineRoutes(app, db);
-    await db.insert(routines).values({ name: "No Cycle", orderIndex: 0 });
+    await db.insert(routines).values({ userId: OWNER_USER_ID, name: "No Cycle", orderIndex: 0 });
 
     const res = await app.inject({ method: "GET", url: "/api/routines" });
 
@@ -198,7 +198,7 @@ describe("PATCH /api/routines/:id", () => {
   it("updates name and orderIndex", async () => {
     const { app, db } = await createTestApp();
     registerRoutineRoutes(app, db);
-    const [routine] = await db.insert(routines).values({ name: "Old Name", orderIndex: 0 }).returning();
+    const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Old Name", orderIndex: 0 }).returning();
 
     const res = await app.inject({
       method: "PATCH",
@@ -259,7 +259,7 @@ describe("PATCH /api/routines/:id", () => {
   it("leaves orderIndex untouched when it is omitted", async () => {
     const { app, db } = await createTestApp();
     registerRoutineRoutes(app, db);
-    const [routine] = await db.insert(routines).values({ name: "R", orderIndex: 3 }).returning();
+    const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "R", orderIndex: 3 }).returning();
 
     const res = await app.inject({
       method: "PATCH",
@@ -275,7 +275,7 @@ describe("PATCH /api/routines/:id", () => {
   it("rejects a malformed body (wrong type for name)", async () => {
     const { app, db } = await createTestApp();
     registerRoutineRoutes(app, db);
-    const [routine] = await db.insert(routines).values({ name: "R", orderIndex: 0 }).returning();
+    const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "R", orderIndex: 0 }).returning();
 
     const res = await app.inject({ method: "PATCH", url: `/api/routines/${routine!.id}`, payload: { name: 123 } });
 
@@ -308,7 +308,7 @@ describe("DELETE /api/routines/:id", () => {
   it("archives the routine so it drops out of the active list", async () => {
     const { app, db } = await createTestApp();
     registerRoutineRoutes(app, db);
-    const [routine] = await db.insert(routines).values({ name: "To Delete", orderIndex: 0 }).returning();
+    const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "To Delete", orderIndex: 0 }).returning();
 
     const res = await app.inject({ method: "DELETE", url: `/api/routines/${routine!.id}` });
 
@@ -351,7 +351,7 @@ describe("routine target limits", () => {
     const { app, db } = await createTestApp();
     registerRoutineRoutes(app, db);
     const exercise = await insertTestExercise(db);
-    const [routine] = await db.insert(routines).values({ name: "Push Day", orderIndex: 0 }).returning();
+    const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Push Day", orderIndex: 0 }).returning();
     const exercises = [{ exerciseId: exercise.id, orderIndex: 0, targetSets: [target] }];
 
     const created = await app.inject({ method: "POST", url: "/api/routines", payload: { name: "New", exercises } });
@@ -379,7 +379,7 @@ describe("routine target limits", () => {
     const { app, db } = await createTestApp();
     registerRoutineRoutes(app, db);
     const exercise = await insertTestExercise(db);
-    const [routine] = await db.insert(routines).values({ name: "Old", orderIndex: 0 }).returning();
+    const [routine] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Old", orderIndex: 0 }).returning();
     await db
       .insert(routineExercises)
       .values({ routineId: routine!.id, exerciseId: exercise.id, orderIndex: 0, targetSets: JSON.stringify([{ reps: 5000, weightKg: 9000 }]) });

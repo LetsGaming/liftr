@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exerciseMuscles, muscles, sets, workoutExercises, workouts } from "@liftr/db";
+import { OWNER_USER_ID, exerciseMuscles, muscles, sets, workoutExercises, workouts } from "@liftr/db";
 import { registerReadinessRoutes } from "~server/routes/readiness.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise } from "../helpers/testDb.js";
@@ -24,7 +24,7 @@ describe("GET /api/readiness", () => {
     await db.insert(exerciseMuscles).values({ exerciseId: exercise.id, muscleId: chest!.id, role: "primary" });
     const [workout] = await db
       .insert(workouts)
-      .values({ clientId: "w-1", startedAt: new Date(), pausedSeconds: 0 })
+      .values({ userId: OWNER_USER_ID, clientId: "w-1", startedAt: new Date(), pausedSeconds: 0 })
       .returning();
     const [we] = await db
       .insert(workoutExercises)
@@ -32,6 +32,7 @@ describe("GET /api/readiness", () => {
       .returning();
     const loggedAt = new Date("2026-09-01T10:00:00Z");
     await db.insert(sets).values({
+      userId: OWNER_USER_ID,
       workoutExerciseId: we!.id,
       setIndex: 0,
       weightKg: 60,

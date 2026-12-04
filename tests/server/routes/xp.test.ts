@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import { registerXpRoutes } from "~server/routes/xp.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise } from "../helpers/testDb.js";
@@ -29,7 +29,7 @@ describe("GET /api/xp", () => {
     const exercise = await insertTestExercise(db);
     const [workout] = await db
       .insert(workouts)
-      .values({ clientId: "w-1", startedAt: new Date("2026-01-01T10:00:00Z"), pausedSeconds: 0 })
+      .values({ userId: OWNER_USER_ID, clientId: "w-1", startedAt: new Date("2026-01-01T10:00:00Z"), pausedSeconds: 0 })
       .returning();
     const [we] = await db
       .insert(workoutExercises)
@@ -37,6 +37,7 @@ describe("GET /api/xp", () => {
       .returning();
     await db.insert(sets).values([
       {
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 0,
         weightKg: 60,
@@ -48,6 +49,7 @@ describe("GET /api/xp", () => {
       },
       // Warmup sets never count toward XP.
       {
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 1,
         weightKg: 20,

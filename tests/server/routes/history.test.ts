@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import type { FastifyInstance } from "fastify";
 import { registerHistoryRoutes } from "~server/routes/history.js";
 import { createTestApp } from "../helpers/testApp.js";
@@ -26,6 +26,7 @@ describe("GET /api/history", () => {
     const [workout] = await db
       .insert(workouts)
       .values({
+        userId: OWNER_USER_ID,
         clientId: "history-workout-1",
         startedAt: new Date("2026-09-01T10:00:00Z"),
         endedAt: new Date("2026-09-01T11:00:00Z"),
@@ -37,6 +38,7 @@ describe("GET /api/history", () => {
       .values({ workoutId: workout!.id, exerciseId: exercise.id, orderIndex: 0 })
       .returning();
     await db.insert(sets).values({
+      userId: OWNER_USER_ID,
       workoutExerciseId: we!.id,
       setIndex: 0,
       weightKg: 60,
@@ -47,6 +49,7 @@ describe("GET /api/history", () => {
       clientId: "history-set-1",
     });
     await db.insert(runs).values({
+      userId: OWNER_USER_ID,
       source: "manual",
       name: "Morning Run",
       startedAt: new Date("2026-09-02T08:00:00Z"),
@@ -69,6 +72,7 @@ describe("GET /api/history", () => {
   it("caps the page and returns a nextCursor when there are more items than the limit", async () => {
     for (let i = 0; i < 3; i++) {
       await db.insert(runs).values({
+        userId: OWNER_USER_ID,
         source: "manual",
         name: `Run ${i}`,
         startedAt: new Date(Date.UTC(2026, 8, 1 + i)),
@@ -90,6 +94,7 @@ describe("GET /api/history", () => {
 
   it("caps an overly large limit at 50 rather than passing it straight through", async () => {
     await db.insert(runs).values({
+      userId: OWNER_USER_ID,
       source: "manual",
       name: "Solo Run",
       startedAt: new Date("2026-09-01T08:00:00Z"),
@@ -119,7 +124,7 @@ describe("GET /api/exercises/:id/history", () => {
     const exercise = await insertTestExercise(db);
     const [workout] = await db
       .insert(workouts)
-      .values({ clientId: "ex-history-workout", startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0 })
+      .values({ userId: OWNER_USER_ID, clientId: "ex-history-workout", startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0 })
       .returning();
     const [we] = await db
       .insert(workoutExercises)
@@ -127,6 +132,7 @@ describe("GET /api/exercises/:id/history", () => {
       .returning();
     await db.insert(sets).values([
       {
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 0,
         weightKg: 60,
@@ -137,6 +143,7 @@ describe("GET /api/exercises/:id/history", () => {
         clientId: "ex-history-set-1",
       },
       {
+        userId: OWNER_USER_ID,
         workoutExerciseId: we!.id,
         setIndex: 1,
         weightKg: 65,

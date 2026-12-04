@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { settings, streaks, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, settings, streaks, type LiftrDb } from "@liftr/db";
 import { registerStreakRoutes } from "~server/routes/streak.js";
 import { createTestApp } from "../helpers/testApp.js";
 
@@ -29,8 +29,8 @@ describe("GET /api/streak", () => {
     const today = new Date();
     const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
     await db.insert(streaks).values([
-      { date: toDateStr(today), kind: "workout" },
-      { date: toDateStr(yesterday), kind: "workout" },
+      { userId: OWNER_USER_ID, date: toDateStr(today), kind: "workout" },
+      { userId: OWNER_USER_ID, date: toDateStr(yesterday), kind: "workout" },
     ]);
 
     const res = await app.inject({ method: "GET", url: "/api/streak" });
@@ -42,7 +42,7 @@ describe("GET /api/streak", () => {
   });
 
   it("derives a larger token pool from a low workoutsPerWeek in the onboarding profile", async () => {
-    await db.insert(settings).values({ key: "profile", value: JSON.stringify({ workoutsPerWeek: 2 }) });
+    await db.insert(settings).values({ userId: OWNER_USER_ID, key: "profile", value: JSON.stringify({ workoutsPerWeek: 2 }) });
 
     const res = await app.inject({ method: "GET", url: "/api/streak" });
 

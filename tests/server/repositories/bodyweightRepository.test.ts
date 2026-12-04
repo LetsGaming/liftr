@@ -10,7 +10,7 @@ beforeEach(() => {
 });
 
 async function insertLog(date: string, weightKg: number) {
-  const [row] = await db.insert(bodyweightLogs).values({ date, weightKg }).returning();
+  const [row] = await db.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date, weightKg }).returning();
   return row!;
 }
 
