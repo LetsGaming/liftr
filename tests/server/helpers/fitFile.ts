@@ -29,3 +29,9 @@ export function fitFile(...records: Buffer[]): Buffer {
 export function emptyRecordsFit(messages: number): Buffer {
   return fitFile(Buffer.from([0x40, 0, 0, 20, 0, 0]), Buffer.alloc(messages));
 }
+
+/** A valid file whose messages each declare 255 empty fields, which takes the decoder very long. */
+export function slowFit(messages: number): Buffer {
+  const fields = Array.from({ length: 255 }, () => [3, 0, 2]).flat();
+  return fitFile(Buffer.from([0x40, 0, 0, 20, 0, 255, ...fields]), Buffer.alloc(messages));
+}

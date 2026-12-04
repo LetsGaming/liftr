@@ -129,10 +129,13 @@ Run imports (GPX/FIT) come in via `@fastify/multipart`, registered in `app.ts` w
 the size limit gets a `413`, and a further file or field is ignored. The parsers stop at
 `RUN_LIMITS.pointsMax` (100000) track points.
 
-Each file is parsed in a worker thread (`packages/server/src/lib/parseRunFile.ts`) with the heap and
-time limits in `PARSE_LIMITS`. One worker runs at a time and a few requests wait; further ones get
-`429 server_busy`. A file over a worker limit gets `400`. This does not contain every file: a worker
-thread shares the server process, and a single large allocation in it can still end that process.
+Each file is parsed in a child process (`packages/server/src/lib/parseRunFile.ts`) with the heap and
+time limits in `PARSE_LIMITS`. A file over a limit gets `400`, and only that child ends. One child
+runs at a time and a few requests wait; further ones get `429 server_busy`. The child gets the file
+over the process channel, writes no file, and does not get the server's environment, so it holds none
+of its secrets in memory. It runs as the same user, so this is a resource limit and not a sandbox.
+On Linux the child asks the kernel to end it first when memory runs out, and it ends itself when the
+server is gone.
 
 A client error (any `4xx`, also from a plugin) is answered with its status and logged as a warning.
 It is not written to the error log or the Diagnostics page.

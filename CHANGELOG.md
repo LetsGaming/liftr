@@ -31,7 +31,7 @@ cut.
 - Security: a run with an impossible value could freeze the whole server, also again after every restart. The server now rejects such a run from Health Connect, and at startup it corrects impossible values that are already stored, after it saves a backup in a `backups` folder next to the database.
 - A run with a broken altitude, heart rate or pace value no longer stops the run list from loading, and a watch workout with such a value is now imported without it.
 - A run shorter than 1 m is now rejected.
-- Security: a crafted GPX or FIT file could keep the server from answering for many seconds. The server now reads each file apart from other requests and gives up on one that needs too much memory or time. Some crafted GPX files can still stop the server.
+- Security: a crafted GPX or FIT file could keep the server from answering for many seconds. The server now reads each file in a separate process and gives up on one that needs too much memory or time.
 - A failed file import or live run now says why, for example that the file is too large.
 - A GPX or FIT file that is slightly too large is no longer saved as a shortened run.
 - A request that the server refuses, such as a malformed address or an upload that is too large, is no longer answered and recorded as a server error. Such requests can no longer push real errors out of the Diagnostics page.
