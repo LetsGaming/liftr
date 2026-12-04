@@ -22,6 +22,10 @@ updates:
       # jsdom 31 serializes line-clamp styles differently and fails a component test.
       - dependency-name: "jsdom"
         update-types: ["version-update:semver-major"]
+      # Capacitor 9 needs an Android project migration (AGP 9), and capacitor-health 8.2.0
+      # applies the Kotlin plugin that AGP 9 rejects. Core, CLI and plugins move together.
+      - dependency-name: "@capacitor/*"
+        update-types: ["version-update:semver-major"]
       # patches/capacitor-health.patch targets 8.2.0 and needs a device to verify a new version.
       - dependency-name: "capacitor-health"
         versions: [">8.2.0"]
