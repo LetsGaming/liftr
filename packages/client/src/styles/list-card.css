@@ -91,8 +91,7 @@
     font-size: 18px;
   }
 }
-/* Sits under every other direct child (z-index:0 vs. their z-index:1) so it only intercepts
-   taps/clicks in the dead space those children don't cover. */
+/* Sits under every other direct child so the controls they hold stay clickable. */
 .card-open-overlay {
   position: absolute;
   inset: 0;
@@ -113,6 +112,8 @@
   z-index: 1;
 }
 .card-head {
+  /* Above .card-body and the rest: .card-menu cannot leave this stacking context. */
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -156,6 +157,11 @@
 .card-actions .btn-secondary {
   flex: 1;
   min-width: 0;
+}
+/* Each card is its own stacking context (backdrop-filter), so an open menu that extends past its
+   card needs the whole card above the cards that follow. */
+.card:has(.card-menu) {
+  z-index: 1;
 }
 .card-menu-wrap {
   position: relative;

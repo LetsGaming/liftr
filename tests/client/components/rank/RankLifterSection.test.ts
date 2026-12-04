@@ -154,6 +154,16 @@ describe("RankLifterSection", () => {
     expect(wrapper.findComponent({ name: "RankExerciseBack" }).exists()).toBe(true);
   });
 
+  it("flips back on a tap anywhere on the back face's content, not only on its padding", async () => {
+    Object.assign(ranksState, { loaded: true, error: false, ranks: [makeRank()] });
+    const wrapper = mountWithProviders(RankLifterSection, { global: { stubs: STUBS } });
+
+    await wrapper.find(".flip-face-front").trigger("click");
+    await wrapper.find(".flip-face-back .rfc-content").trigger("click");
+
+    expect(wrapper.find(".rank-flip-card").classes()).not.toContain("flipped");
+  });
+
   it("passes this exercise's own primary/secondary trained muscles (from the catalog) to the back face, not an account-wide heat map", async () => {
     Object.assign(ranksState, { loaded: true, error: false, ranks: [makeRank()] });
     catalogState.byId.mockReturnValue({

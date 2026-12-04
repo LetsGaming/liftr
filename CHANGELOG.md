@@ -9,6 +9,12 @@ cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- The ⋮ menu on routine and route cards opens above the card content again, so you can use its entries.
+- A tap anywhere on the back of a rank card turns it to the front again.
+- A tap anywhere on a routine or route card opens it again, not only a tap on its edges.
+
 ## [1.9.2] - 2026-09-27
 
 - Internal updates and minor improvements.

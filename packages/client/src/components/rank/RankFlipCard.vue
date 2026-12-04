@@ -68,16 +68,11 @@ defineEmits<{ flip: [] }>();
     </div>
     <!-- Unlike the front face, the back face's content (RankExerciseBack) has a real nested
          "Stats" button, so it can't use role=button on this whole div without swallowing that
-         button's accessible name and tab stop (the exact ListCard.vue bug). A dedicated overlay
-         button carries the "flip back to front" action instead; the back face's own text and its
-         Stats button both stay independently reachable above it. -->
-    <div v-if="backActivated" class="flip-face flip-face-back">
-      <button
-        type="button"
-        class="flip-face-overlay"
-        :aria-label="t('rank.flipCard.flipBackAriaLabel', { name })"
-        @click="$emit('flip')"
-      />
+         button's accessible name and tab stop. The overlay button is the keyboard and screen-reader
+         "flip back" control. Its click bubbles to the div, which also catches taps on the content
+         that covers the overlay. Nested controls must use @click.stop. -->
+    <div v-if="backActivated" class="flip-face flip-face-back" @click="$emit('flip')">
+      <button type="button" class="flip-face-overlay" :aria-label="t('rank.flipCard.flipBackAriaLabel', { name })" />
       <b class="rfc-name">{{ name }}</b>
       <div class="rfc-content">
         <slot name="back" />

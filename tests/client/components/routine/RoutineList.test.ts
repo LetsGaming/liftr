@@ -218,6 +218,18 @@ describe("RoutineList", () => {
     expect(pushSpy).toHaveBeenCalledWith("/routines/r1");
   });
 
+  it("navigates to the routine overview on a tap on the card's content, but not on its menu button", async () => {
+    const { wrapper, router } = mountRoutineList([makeRoutine({ id: "r1" })]);
+    const pushSpy = vi.spyOn(router, "push");
+
+    await wrapper.find(".btn-icon").trigger("click");
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    await wrapper.find(".rc-ex-list li").trigger("click");
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(pushSpy).toHaveBeenCalledWith("/routines/r1");
+  });
+
   it("disables the Quick Start button when the exercise catalog is empty", () => {
     const { wrapper } = mountRoutineList([makeRoutine()], []);
     const quickStart = wrapper.find("button.btn-primary.btn-lg.btn-block");

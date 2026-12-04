@@ -19,12 +19,12 @@ defineEmits<{ open: [] }>();
 </script>
 
 <template>
-  <div class="card surface-hybrid" :class="{ dragging }" :style="dragStyle">
-    <!-- Stretched-link overlay: the card's single "open" target, first in DOM/tab order so
-         keyboard/screen-reader users reach it before the nested controls below. A real <button>
-         (not role=button on the card root) gets Enter/Space activation for free and, critically,
-         its own accessible name instead of one that swallows every descendant's text. -->
-    <button type="button" class="card-open-overlay" :aria-label="title" @click="$emit('open')" />
+  <div class="card surface-hybrid" :class="{ dragging }" :style="dragStyle" @click="$emit('open')">
+    <!-- The keyboard and screen-reader "open" control, first in tab order. A real <button> (not
+         role=button on the card root) keeps its own accessible name. Its click bubbles to the
+         root, which also catches taps on the content that covers it. Nested controls must stop
+         their clicks. -->
+    <button type="button" class="card-open-overlay" :aria-label="title" />
     <div class="card-head">
       <slot name="drag-handle" />
       <b class="card-name">{{ title }}</b>
@@ -38,6 +38,6 @@ defineEmits<{ open: [] }>();
     <div v-if="$slots.actions" class="card-actions" @click.stop>
       <slot name="actions" />
     </div>
-    <div v-if="$slots.footer" class="card-footer"><slot name="footer" /></div>
+    <div v-if="$slots.footer" class="card-footer" @click.stop><slot name="footer" /></div>
   </div>
 </template>
