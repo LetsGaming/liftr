@@ -1,5 +1,6 @@
 import { createPinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises } from "@vue/test-utils";
 
 const { createExerciseMock, getExercisesMock } = vi.hoisted(() => ({
   createExerciseMock: vi.fn(),
@@ -212,6 +213,24 @@ describe("AddCustomExerciseForm", () => {
 
     expect(getExercisesMock).toHaveBeenCalledTimes(1);
     expect(useCatalogStore(pinia).loaded).toBe(true);
+  });
+
+  it("reports success only after the reloaded catalog holds the new exercise", async () => {
+    createExerciseMock.mockResolvedValue({ id: "ex-9", slug: "kabelzug-facepull" });
+    localStorage.setItem("liftr.catalog.v2", "[]");
+    let resolveCatalog!: (value: never[]) => void;
+    getExercisesMock.mockReturnValue(new Promise((resolve) => (resolveCatalog = resolve)));
+    const { wrapper } = mountForm();
+    await fillMinimalValidForm(wrapper);
+
+    await wrapper.find(".btn-primary").trigger("click");
+    await flushPromises();
+    expect(wrapper.emitted("created")).toBeUndefined();
+
+    resolveCatalog([]);
+    await flushPromises();
+    expect(wrapper.emitted("created")).toHaveLength(1);
+    localStorage.clear();
   });
 
   it("shows 'Wird gespeichert…' and disables save while the request is in flight", async () => {

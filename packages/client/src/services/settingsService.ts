@@ -1,5 +1,5 @@
 import { api } from "../lib/api";
-import { getWithCopy } from "../lib/offlineCopy";
+import { getWithCopy, writeThroughCopy } from "../lib/offlineCopy";
 
 export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
 
@@ -15,12 +15,15 @@ export interface ProfileInput extends Profile {
   currentWeightKg?: number;
 }
 
+const PROFILE_PATH = "/api/settings/profile";
+
 export function getProfile(): Promise<Profile | null> {
-  return getWithCopy<Profile | null>("/api/settings/profile");
+  return getWithCopy<Profile | null>(PROFILE_PATH);
 }
 
 export function saveProfile(input: ProfileInput): Promise<Profile> {
-  return api.put<Profile>("/api/settings/profile", input);
+  // An old copy without a profile would show the onboarding again.
+  return writeThroughCopy(PROFILE_PATH, () => api.put<Profile>(PROFILE_PATH, input));
 }
 
 export async function getOwnedEquipment(): Promise<string[] | null> {

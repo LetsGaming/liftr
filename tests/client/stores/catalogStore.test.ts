@@ -3,6 +3,7 @@
 // catalogStore reads/writes `localStorage` directly (its offline-cold-start fallback), which
 // doesn't exist under vitest's default `node` environment: see tests/README.md's Environment
 // section.
+import { flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -78,9 +79,12 @@ describe("catalogStore", () => {
     expect(store.exercises).toEqual(cached);
     expect(store.loaded).toBe(true);
 
+    // A caller does not wait for the server while the stored catalog exists.
+    await loadPromise;
+
     const fresh = [makeExercise({ id: "ex-fresh", slug: "fresh-exercise" })];
     resolveFetch(fresh);
-    await loadPromise;
+    await flushPromises();
 
     expect(store.exercises).toEqual(fresh);
     expect(JSON.parse(localStorage.getItem(CACHE_KEY)!)).toEqual(fresh);
@@ -106,6 +110,18 @@ describe("catalogStore", () => {
 
     expect(store.exercises).toEqual(cached);
     expect(store.loaded).toBe(true);
+  });
+
+  it("refresh() waits for the server also when a stored catalog exists", async () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify([makeExercise()]));
+    const fresh = [makeExercise(), makeExercise({ id: "ex-new", slug: "new" })];
+    getExercisesMock.mockResolvedValue(fresh);
+    const store = useCatalogStore();
+    await store.load();
+
+    await store.refresh();
+
+    expect(store.exercises).toEqual(fresh);
   });
 
   describe("getters", () => {

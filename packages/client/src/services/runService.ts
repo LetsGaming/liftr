@@ -1,4 +1,4 @@
-import { api, apiBase, getToken } from "../lib/api";
+import { api, apiBase, getToken, markWrite } from "../lib/api";
 import { getWithCopy } from "../lib/offlineCopy";
 
 export interface RunPoint {
@@ -57,11 +57,12 @@ export async function importRunFile(file: File): Promise<RunSummary> {
   const token = getToken();
   const form = new FormData();
   form.append("file", file);
+  markWrite();
   const res = await fetch(apiBase() + "/api/runs/import", {
     method: "POST",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
-  });
+  }).finally(markWrite);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.detail ?? body.error ?? `import failed: ${res.status}`);

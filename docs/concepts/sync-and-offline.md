@@ -41,7 +41,7 @@ because the server would reject it. The workout screen then offers only finish o
 the active workout, the Health Connect scan time and the sync log each belong to one scope:
 
 - A flush sends only items of the current scope, and nothing while the scope is unknown.
-- Logout, a server change and a rejected session remove the token, never the local data. Its owner
+- Logout, a server change and a rejected session remove the token, never the unsent data. Its owner
   finds it again at the next login. A server address with another origin is another scope.
 - While the user of a token is unknown, new records carry a random marker of that token. They get
   the user's scope when the server names the user of that same token, or later when a user claims
@@ -219,7 +219,10 @@ The outbox above handles offline *writes*. Offline *reads* have three parts:
 - The exercise catalog is kept in `localStorage` (`stores/catalogStore.ts`).
 - `lib/offlineCopy.ts` keeps the last answer of selected GETs in the IndexedDB database
   `liftr-offline`, per scope. It asks the server first, and uses the copy if the server is
-  unreachable or too slow to answer. Logout and account deletion empty the database.
+  unreachable, or has not answered after 5 seconds. The time limit does not apply to a copy from
+  before the last write of this browser (`lib/api.ts`). Logout, account deletion and a rejected
+  session empty the database.
+- The server sends `Cache-Control: no-store` with every `/api/` answer.
 
 The services that call `getWithCopy` define what can be read offline. Detail pages of one workout,
 run or planned route, older history pages and account data need the server.

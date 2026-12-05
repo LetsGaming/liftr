@@ -108,7 +108,7 @@ async function save() {
       isBodyweight: isBodyweight.value,
       muscleSlugs,
     });
-    await catalog.load();
+    await catalog.refresh();
     emit("created");
   } catch {
     errorMsg.value = t("exerciseUi.addCustomForm.errorSaveFailed");

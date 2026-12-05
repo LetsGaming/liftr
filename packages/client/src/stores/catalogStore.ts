@@ -43,6 +43,7 @@ export const useCatalogStore = defineStore("catalog", {
     bySlug: (state) => (slug: string) => state.exercises.find((e) => e.slug === slug),
   },
   actions: {
+    /** Shows the stored catalog at once, and does not make the caller wait for the server then. */
     async load() {
       const cached = localStorage.getItem(CACHE_KEY);
       if (cached) {
@@ -51,11 +52,18 @@ export const useCatalogStore = defineStore("catalog", {
           if (isCatalogExerciseArray(parsed)) {
             this.exercises = parsed;
             this.loaded = true;
+            void this.refresh();
+            return;
           }
         } catch {
           // corrupt/unparseable cache entry: same as "not cached"
         }
       }
+      await this.refresh();
+    },
+
+    /** Waits for the server, as after a new custom exercise. */
+    async refresh() {
       try {
         const fresh = await getExercises();
         this.exercises = fresh;

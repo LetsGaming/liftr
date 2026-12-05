@@ -3,3 +3,4 @@
 import { api } from "~client/lib/api";
 
 export const getWithCopy = <T>(path: string) => api.get<T>(path);
+export const writeThroughCopy = <T>(_path: string, write: () => Promise<T>) => write();

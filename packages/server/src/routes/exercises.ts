@@ -53,10 +53,9 @@ const customExerciseSchema = z.object({
  * already-mirrored files is simpler and can't drift from what's actually on disk.
  */
 export function registerExerciseRoutes(app: ZodFastifyInstance, db: AppDb, imagesRoot: string) {
-  // GET /api/exercises: full catalog + muscle tags. Cacheable, since the catalog only changes on ingest.
-  app.get("/api/exercises", { schema: { response: { 200: z.array(exerciseResponse) } } }, async (_req, reply) => {
+  // GET /api/exercises: full catalog + muscle tags, plus the custom exercises.
+  app.get("/api/exercises", { schema: { response: { 200: z.array(exerciseResponse) } } }, async () => {
     const rows = await findAllExercisesWithMuscles(db);
-    reply.header("Cache-Control", "public, max-age=300");
     return rows.map((ex) => ({
       id: ex.id,
       slug: ex.slug,

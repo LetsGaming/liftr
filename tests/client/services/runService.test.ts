@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~client/lib/offlineCopy", () => import("../helpers/noOfflineCopy"));
 vi.mock("~client/lib/api", () => ({
+  markWrite: vi.fn(),
   api: {
     get: vi.fn(),
     post: vi.fn(),

@@ -11,7 +11,7 @@ vi.mock("~client/lib/platform", async (importOriginal) => ({
 }));
 vi.mock("idb", async () => ({ openDB: (await import("../helpers/fakeIdb")).openDB }));
 
-import { getToken, setServerUrl, setToken, setUserId } from "~client/lib/api";
+import { api, getToken, setServerUrl, setToken, setUserId } from "~client/lib/api";
 import { deleteMyAccount, getMe, logout } from "~client/services/authService";
 import { getBodyweightLogs } from "~client/services/bodyweightService";
 import { getExerciseHistory } from "~client/services/exerciseService";
@@ -24,8 +24,8 @@ import { getRanks } from "~client/services/rankService";
 import { getReadiness } from "~client/services/readinessService";
 import { getRoutines } from "~client/services/routineService";
 import { getRunOverallRank, getRunPrs, getRunRanks } from "~client/services/runRankService";
-import { getRunDetail, getRuns } from "~client/services/runService";
-import { getGymSetup, getOwnedEquipment, getProfile } from "~client/services/settingsService";
+import { getRunDetail, getRuns, importRunFile } from "~client/services/runService";
+import { getGymSetup, getOwnedEquipment, getProfile, saveProfile } from "~client/services/settingsService";
 import { getStreak } from "~client/services/streakService";
 import { getWorkout } from "~client/services/workoutService";
 import { getXp } from "~client/services/xpService";
@@ -181,6 +181,154 @@ describe("offline copy", () => {
 
     await expect(getRoutines()).rejects.toThrow("Failed to fetch");
     signIn("anna");
+    await expect(getRoutines()).rejects.toThrow("Failed to fetch");
+  });
+
+  /** A request that gets its answer only when the test calls `answer`. */
+  const hold = () => {
+    const held = { answer: (_response: Response) => {}, fail: (_err: Error) => {} };
+    respond = () =>
+      new Promise((resolve, reject) => {
+        held.answer = resolve;
+        held.fail = reject;
+      });
+    return held;
+  };
+
+  /** Stores a copy, then moves the clock on. */
+  const readAndWait = async () => {
+    vi.useFakeTimers();
+    await getRoutines();
+    await vi.advanceTimersByTimeAsync(1_000);
+  };
+
+  const settled = (read: Promise<unknown>) => {
+    const state = { done: false };
+    read.then(
+      () => (state.done = true),
+      () => (state.done = true),
+    );
+    return state;
+  };
+
+  it.each([
+    ["a write", async () => void (await api.post("/api/routines", {}))],
+    [
+      "a rejected write",
+      async () => {
+        status(500);
+        await api.patch("/api/routines/r1", {}).catch(() => {});
+      },
+    ],
+    [
+      "a write that never got an answer",
+      async () => {
+        offline();
+        await api.del("/api/routines/r1").catch(() => {});
+      },
+    ],
+    ["a run import", async () => void (await importRunFile(new File(["x"], "a.gpx")))],
+  ])("after %s, a slow read does not return the older copy", async (_name, write) => {
+    await readAndWait();
+    await write();
+    const held = hold();
+
+    const read = getRoutines();
+    const state = settled(read);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(state.done).toBe(false);
+
+    held.answer(json({ marker: "new" }));
+    expect(await read).toMatchObject({ marker: "new" });
+  });
+
+  it("after a write, an unreachable server still gives the older copy", async () => {
+    await readAndWait();
+    await api.post("/api/routines", {});
+    offline();
+
+    expect(await getRoutines()).toMatchObject({ marker: "first" });
+  });
+
+  it("a copy from a request that started before a write counts as older than it", async () => {
+    vi.useFakeTimers();
+    const held = hold();
+    const early = getRoutines();
+    await vi.advanceTimersByTimeAsync(1_000);
+    online("write");
+    await api.post("/api/routines", {});
+    await vi.advanceTimersByTimeAsync(1_000);
+    held.answer(json({ marker: "before the write" }));
+    await early;
+    hold();
+
+    const state = settled(getRoutines());
+    await vi.advanceTimersByTimeAsync(6_000);
+
+    expect(state.done).toBe(false);
+  });
+
+  it("a read after a write gives a copy that may stand in for a slow server again", async () => {
+    await readAndWait();
+    await api.post("/api/routines", {});
+    await vi.advanceTimersByTimeAsync(1_000);
+    await getRoutines();
+    hold();
+
+    const read = getRoutines();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(await read).toMatchObject({ marker: "first" });
+  });
+
+  it("a saved profile replaces the copy, also the one that says there is none", async () => {
+    respond = async () => json(null);
+    await getProfile();
+    respond = async () => json({ workoutsPerWeek: 3 });
+    await saveProfile({ workoutsPerWeek: 3 });
+    offline();
+
+    expect(await getProfile()).toEqual({ workoutsPerWeek: 3 });
+  });
+
+  it("asks the server without waiting for the copy", async () => {
+    await getRoutines();
+    vi.mocked(fetch).mockClear();
+
+    const read = getRoutines();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await read;
+  });
+
+  it("does not give the copy of a session that ended while the server was slow", async () => {
+    await readAndWait();
+    const held = hold();
+    const read = getRoutines();
+    const state = settled(read);
+    await vi.advanceTimersByTimeAsync(1_000);
+    setToken("");
+
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(state.done).toBe(false);
+
+    held.answer(json({ error: "unauthorized" }, 401));
+    await expect(read).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("a 401 that arrives after the copy was shown still ends the session and removes the copies", async () => {
+    await readAndWait();
+    const held = hold();
+    const read = getRoutines();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await read).toMatchObject({ marker: "first" });
+
+    held.answer(json({ error: "unauthorized" }, 401));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getToken()).toBe("");
+    signIn("anna");
+    offline();
     await expect(getRoutines()).rejects.toThrow("Failed to fetch");
   });
 

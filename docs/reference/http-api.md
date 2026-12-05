@@ -268,8 +268,8 @@ Source: [`packages/server/src/routes/exercises.ts`](../../packages/server/src/ro
 Tests: [`tests/server/routes/exercises.test.ts`](../../tests/server/routes/exercises.test.ts)
 
 ### `GET /api/exercises`
-Full catalog + muscle tags. Cacheable: the catalog only changes on ingest, so the response
-carries `Cache-Control: public, max-age=300`.
+Full catalog + muscle tags, including custom exercises. Like every `/api/` answer, it carries
+`Cache-Control: no-store`.
 
 Response `200`:
 ```ts

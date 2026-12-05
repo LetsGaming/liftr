@@ -118,6 +118,13 @@ export function configureApp(
   typedApp.setValidatorCompiler(validatorCompiler);
   typedApp.setSerializerCompiler(serializerCompiler);
 
+  // API answers hold private data, so no browser or proxy may store one. It decides on the matched
+  // route, like the auth gate (auth.ts).
+  typedApp.addHook("onSend", async (request, reply, payload) => {
+    if (request.routeOptions.url?.startsWith("/api/")) reply.header("Cache-Control", "no-store");
+    return payload;
+  });
+
   // Zod validation failures (now thrown by the compiler above instead of each route's own
   // `.parse()`) and the service layer's typed NotFoundError/ConflictError map to a clean status
   // + body; anything else is a genuinely unexpected failure, logged with its real stack

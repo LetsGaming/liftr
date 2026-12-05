@@ -46,10 +46,10 @@ describe("GET /api/exercises", () => {
     });
   });
 
-  it("sets a cacheable Cache-Control header on the catalog response", async () => {
+  it("forbids storing the catalog, which needs a session", async () => {
     const res = await app.inject({ method: "GET", url: "/api/exercises" });
 
-    expect(res.headers["cache-control"]).toBe("public, max-age=300");
+    expect(res.headers["cache-control"]).toBe("no-store");
   });
 });
 
