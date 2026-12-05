@@ -66,6 +66,22 @@ export const healthConnectRunInput = z.object({
 /** A long watch route is far larger than the app-wide body limit. */
 const HEALTH_CONNECT_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
 
+/** The text fields that the app's live recorder sends before the file. */
+const importFields = z.object({
+  clientId: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
+  name: z.string().optional(),
+  plannedRouteId: z.string().min(1).optional(),
+});
+
+/** The values of the multipart text fields. A repeated field counts as absent. */
+function textFields(fields: Record<string, unknown>) {
+  const values = Object.entries(fields).flatMap(([key, field]) => {
+    const part = field as { type?: string; value?: unknown } | undefined;
+    return part?.type === "field" ? [[key, part.value] as const] : [];
+  });
+  return Object.fromEntries(values);
+}
+
 const runIdParams = z.object({ id: z.string() });
 const okResponse = z.object({ ok: z.literal(true) });
 
@@ -121,9 +137,11 @@ export function registerRunRoutes(app: ZodFastifyInstance, db: AppDb) {
     const buffer = await file.toBuffer();
     // toBuffer() returns a cut file without an error when a chunk ends exactly at the size limit.
     if (file.file.truncated) throw new req.server.multipartErrors.RequestFileTooLargeError();
+    const details = importFields.safeParse(textFields(file.fields));
+    if (!details.success) return reply.code(400).send({ error: "invalid_request" });
 
     try {
-      const run = await importRunFile(db, req.userId, file.filename, buffer);
+      const run = await importRunFile(db, req.userId, file.filename, buffer, details.data);
       reply.code(201);
       return run;
     } catch (err) {

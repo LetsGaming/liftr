@@ -598,3 +598,81 @@ describe("POST /api/runs: planned route handoff", () => {
     expect(list.json()[0].plannedRouteId).toBeNull();
   });
 });
+
+describe("POST /api/runs/import from the live recorder", () => {
+  let app: Awaited<ReturnType<typeof createTestApp>>["app"];
+  let db: LiftrDb;
+
+  beforeEach(async () => {
+    const testApp = await createTestApp();
+    app = testApp.app;
+    db = testApp.db;
+    await app.register(multipart, { limits: MULTIPART_LIMITS });
+    registerRunRoutes(app, db);
+  });
+
+  async function seedRoute(userId: string) {
+    const [row] = await db
+      .insert(plannedRoutes)
+      .values({ userId, name: "Loop", waypoints: "[]", distanceM: 1000, geometrySource: "straight", computedAt: new Date() })
+      .returning();
+    return row!;
+  }
+
+  function upload(fields: Record<string, string>) {
+    const { body, headers } = buildMultipart([
+      ...Object.entries(fields).map(([name, value]) => ({ name, value })),
+      { name: "file", value: validGpx, filename: "live-run.gpx" },
+    ]);
+    return app.inject({ method: "POST", url: "/api/runs/import", payload: body, headers });
+  }
+
+  it("the same clientId imports once", async () => {
+    const first = await upload({ clientId: "0f6c2a1e-aaaa-bbbb-cccc-000000000001", name: "" });
+    const second = await upload({ clientId: "0f6c2a1e-aaaa-bbbb-cccc-000000000001", name: "" });
+
+    expect(first.statusCode).toBe(201);
+    expect(second.statusCode).toBe(201);
+    expect(second.json().id).toBe(first.json().id);
+    expect(db.select().from(runs).all()).toHaveLength(1);
+    expect(db.select().from(runPoints).all()).toHaveLength(2);
+  });
+
+  it("two uploads at the same moment import once", async () => {
+    const [first, second] = await Promise.all([upload({ clientId: "same-moment-1" }), upload({ clientId: "same-moment-1" })]);
+
+    expect(second.json().id).toBe(first.json().id);
+    expect(db.select().from(runs).all()).toHaveLength(1);
+  });
+
+  it("stores the sent name and planned route", async () => {
+    const route = await seedRoute(OWNER_USER_ID);
+
+    const res = await upload({ clientId: "with-route-1", name: "Loop", plannedRouteId: route.id });
+
+    expect(res.json()).toMatchObject({ name: "Loop", plannedRouteId: route.id });
+  });
+
+  it("stores no name for a free run", async () => {
+    const res = await upload({ clientId: "free-run-1", name: "" });
+
+    expect(res.json().name).toBeNull();
+  });
+
+  it("stores the run without a link to another user's route", async () => {
+    const other = await insertTestUser(db);
+    const route = await seedRoute(other.id);
+
+    const res = await upload({ clientId: "foreign-route-1", name: "Loop", plannedRouteId: route.id });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json().plannedRouteId).toBeNull();
+  });
+
+  it("rejects a malformed clientId", async () => {
+    const res = await upload({ clientId: "not valid!" });
+
+    expect(res.statusCode).toBe(400);
+    expect(db.select().from(runs).all()).toHaveLength(0);
+  });
+});

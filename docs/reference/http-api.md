@@ -862,7 +862,17 @@ Notable statuses: `404 { error: "not_found" }` if the run doesn't exist.
 Multipart GPX/FIT file upload. **No `schema.body`**: this route is multipart, not JSON, so
 validation happens inline in the handler rather than via a declared Zod schema.
 
-Request: `multipart/form-data` with a `file` part. Limits: 10 MiB per file, one file, 10 fields of
+Request: `multipart/form-data` with a `file` part. The app's live recorder also sends these text
+fields, all optional, which must come **before** the file part:
+
+- `clientId` (8 to 64 letters, digits or `-`): the idempotency key. A second upload with the same
+  value returns the stored run unchanged.
+- `name`: the run's name, cut to 200 characters. An empty value stores no name. Without the field,
+  the file name is the name.
+- `plannedRouteId`: links the run to a planned route. An unknown or foreign id stores the run
+  without a link.
+
+Limits: 10 MiB per file, one file, 10 fields of
 1024 bytes, and 100000 track points in the file. The server ignores a second file and any field
 over the limit. A very detailed GPX export can reach the size limit after several hours of activity;
 a FIT export of the same activity is much smaller.
@@ -871,6 +881,7 @@ Response `201`: `runResponse` (source `"gpx"` or `"fit"` depending on the file).
 
 Notable statuses (all inline, not the generic `invalid_request` shape):
 - `400 { "error": "no_file" }`: no file part in the multipart body
+- `400 { "error": "invalid_request" }`: a malformed `clientId` or an empty `plannedRouteId`
 - `413 { "error": "payload_too_large" }`: the file is over 10 MiB
 - `406 { "error": "bad_request" }`: the request is not multipart
 - `400 { "error": "unsupported_format", "detail": string }`: unrecognized file extension

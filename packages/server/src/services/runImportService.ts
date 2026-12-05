@@ -98,8 +98,26 @@ function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint 
 export class UnsupportedFileFormatError extends Error {}
 export { RunParseError };
 
-/** POST /api/runs/import: GPX or FIT file bytes in, a stored run + full point array out. */
-export async function importRunFile(db: LiftrDb, userId: string, filename: string, buffer: Buffer) {
+/** What the app's own recorder sends beside the file. A plain file import sends none of it. */
+export interface RunImportDetails {
+  /** One upload id per recorded run: a second upload with it returns the stored run. */
+  clientId?: string;
+  /** "" stands for a run without a name. Absent, the file name is the name. */
+  name?: string;
+  plannedRouteId?: string;
+}
+
+const NAME_MAX_LENGTH = 200;
+
+/** POST /api/runs/import: GPX or FIT file bytes in, a stored run + full point array out.
+ *  A clientId that was stored before returns that run unchanged. */
+export async function importRunFile(
+  db: LiftrDb,
+  userId: string,
+  filename: string,
+  buffer: Buffer,
+  details: RunImportDetails = {},
+) {
   const lower = filename.toLowerCase();
   const isGpx = lower.endsWith(".gpx");
   const isFit = lower.endsWith(".fit");
@@ -108,6 +126,14 @@ export async function importRunFile(db: LiftrDb, userId: string, filename: strin
   const points = await parseRunFile(isGpx ? "gpx" : "fit", buffer);
   const summary = summarizeRun(points);
   const startedAt = new Date(points[0]!.t);
+  const name = details.name ?? filename.replace(/\.(gpx|fit)$/i, "");
+  // A route that is gone or belongs to another user must not stop the run from being saved.
+  const route = details.plannedRouteId ? await findPlannedRouteById(db, userId, details.plannedRouteId) : undefined;
+
+  const clientId = details.clientId ? `upload:${details.clientId}` : crypto.randomUUID();
+  // No await may separate this check from persistRun, or two requests both pass it.
+  const existing = findRunByClientId(db, userId, clientId).sync();
+  if (existing) return existing;
 
   return persistRun(
     db,
@@ -115,9 +141,10 @@ export async function importRunFile(db: LiftrDb, userId: string, filename: strin
     {
       source: isGpx ? "gpx" : "fit",
       activityType: "run",
-      name: filename.replace(/\.(gpx|fit)$/i, ""),
+      name: name.trim().slice(0, NAME_MAX_LENGTH) || null,
       startedAt,
-      clientId: crypto.randomUUID(),
+      clientId,
+      plannedRouteId: route?.id ?? null,
       distanceM: summary.distanceM,
       durationS: summary.durationS,
       avgPaceSPerKm: summary.avgPaceSPerKm,
