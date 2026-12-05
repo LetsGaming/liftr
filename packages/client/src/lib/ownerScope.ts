@@ -1,6 +1,7 @@
 /**
  * Offline data belongs to one user on one server. The scope `<server origin>|<userId>` marks every
- * local record: outbox items, the active workout, the Health Connect scan time and the sync log.
+ * local record: outbox items, the active workout, the sync log and the Health Connect scan time and
+ * imported workout ids.
  *
  * While the user of a token is unknown, new records carry a random marker of that token. They get
  * the scope when the server names the user of the same token, or later when a user claims them
@@ -12,6 +13,7 @@ import { moveRecords } from "./idb";
 
 export const LAST_CHECK_KEY = "liftr.healthconnect.lastCheck";
 export const SYNC_LOG_KEY = "liftr.healthconnect.syncLog";
+export const IMPORTED_WORKOUTS_KEY = "liftr.healthconnect.imported";
 
 /** "" without a session, or while its user is unknown. */
 export function currentScope(): string {

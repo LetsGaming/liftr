@@ -19,10 +19,18 @@ import { RUN_LIMITS } from "@liftr/shared";
 import { Health } from "capacitor-health";
 import { ApiError, api } from "../lib/api";
 import { serverErrorMessage } from "../lib/errorMessages";
-import { currentScope, LAST_CHECK_KEY, scopedKey } from "../lib/ownerScope";
+import { currentScope, IMPORTED_WORKOUTS_KEY, LAST_CHECK_KEY, scopedKey } from "../lib/ownerScope";
 import { isAndroid } from "../lib/platform";
 import { recordSyncReport, type SyncTrigger } from "../lib/syncLog";
 import { t } from "../i18n";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A watch can add a workout to Health Connect days after it took place, and the query filters by
+ *  workout time. */
+const SCAN_OVERLAP_DAYS = 7;
+/** A route of up to 10 MiB needs about 3 minutes on a 0.5 Mbit/s uplink. */
+const UPLOAD_TIMEOUT_MS = 180_000;
+const HR_MAX_GAP_MS = 30_000;
 
 /** Only meaningful on Android: Health Connect doesn't exist on iOS/web. Also initializes the
  *  plugin's native `healthConnectClient` (a Kotlin `lateinit`), which nothing else in this file
@@ -91,11 +99,26 @@ export async function checkHealthConnectPermissions(): Promise<HealthConnectPerm
 }
 
 function getLastCheck(scope: string): string {
-  return localStorage.getItem(scopedKey(LAST_CHECK_KEY, scope)) ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  return localStorage.getItem(scopedKey(LAST_CHECK_KEY, scope)) ?? new Date(Date.now() - 30 * DAY_MS).toISOString();
 }
 
 function setLastCheck(scope: string, iso: string) {
   localStorage.setItem(scopedKey(LAST_CHECK_KEY, scope), iso);
+}
+
+/** The workouts that the server already has. The overlapping window returns them again, and a new
+ *  upload would count them as imported once more, use up the rate limit and restore deleted runs. */
+function readImported(scope: string): Set<string> {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(scopedKey(IMPORTED_WORKOUTS_KEY, scope)) ?? "[]");
+    return new Set(Array.isArray(ids) ? (ids as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeImported(scope: string, ids: Iterable<string>) {
+  localStorage.setItem(scopedKey(IMPORTED_WORKOUTS_KEY, scope), JSON.stringify([...ids]));
 }
 
 /** Re-scan control for the Diagnostics page: winds `lastCheck` back so a workout skipped once
@@ -105,26 +128,36 @@ function setLastCheck(scope: string, iso: string) {
 export function resetHealthConnectScanWindow(daysBack: 30 | 90): void {
   const scope = currentScope();
   // Without a known user the import does not run, so there is no window to change.
-  if (scope) setLastCheck(scope, new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString());
+  if (!scope) return;
+  setLastCheck(scope, new Date(Date.now() - daysBack * DAY_MS).toISOString());
+  localStorage.removeItem(scopedKey(IMPORTED_WORKOUTS_KEY, scope));
 }
 
 /**
- * Finds the nearest heart-rate sample (by timestamp) for a route point: Health Connect
- * doesn't return HR pre-merged onto route points, so this pairs them client-side, same spirit
- * as GPX's TrackPointExtension handling.
+ * The bpm of the nearest heart-rate sample for each route point time: Health Connect doesn't return
+ * HR pre-merged onto route points. A sample more than 30 s away does not count, and of two equally
+ * near samples the one listed first wins. Both lists are walked once in time order, because an hour
+ * at 1 Hz has thousands of each and this runs on the UI thread.
  */
-function nearestHr(samples: { timestamp: string; bpm: number }[], t: number): number | undefined {
-  if (samples.length === 0) return undefined;
-  let best = samples[0]!;
-  let bestDelta = Math.abs(new Date(best.timestamp).getTime() - t);
-  for (const s of samples) {
-    const delta = Math.abs(new Date(s.timestamp).getTime() - t);
-    if (delta < bestDelta) {
-      best = s;
-      bestDelta = delta;
+function pairHeartRate(samples: { timestamp: string; bpm: number }[], pointTimes: number[]): (number | undefined)[] {
+  const sorted = samples
+    .map((s, order) => ({ at: Date.parse(s.timestamp), bpm: s.bpm, order }))
+    .filter((s) => Number.isFinite(s.at))
+    .sort((a, b) => a.at - b.at || a.order - b.order)
+    .filter((s, i, all) => s.at !== all[i - 1]?.at);
+  const result = new Array<number | undefined>(pointTimes.length);
+  let nearest = 0;
+  for (const { at, index } of pointTimes.map((at, index) => ({ at, index })).sort((a, b) => a.at - b.at)) {
+    for (let next = sorted[nearest + 1]; next; next = sorted[nearest + 1]) {
+      const current = sorted[nearest]!;
+      const closer = Math.abs(next.at - at) - Math.abs(current.at - at);
+      if (closer > 0 || (closer === 0 && next.order > current.order)) break;
+      nearest++;
     }
+    const best = sorted[nearest];
+    if (best && Math.abs(best.at - at) <= HR_MAX_GAP_MS) result[index] = best.bpm;
   }
-  return bestDelta <= 30_000 ? best.bpm : undefined; // don't pair samples more than 30s apart
+  return result;
 }
 
 /** Point-level guard: capacitor-health's `.d.ts` declares `lat`/`lng`/`timestamp` as required, but
@@ -132,8 +165,8 @@ function nearestHr(samples: { timestamp: string; bpm: number }[], t: number): nu
  *  own header comment on verifying against the Kotlin source, not the types): a single point
  *  with a missing coordinate or an unparseable timestamp used to fail the server's Zod validation
  *  for the *entire* workout (a 400 with no way to tell which point or field), which also meant
- *  `setLastCheck` below was never reached, so every future check re-hit the same broken workout
- *  forever. Dropping just the bad points here (not the whole workout) is the fix. */
+ *  every future check re-failed on the same broken workout. Dropping just the bad points here (not
+ *  the whole workout) is the fix. */
 function isValidPoint(r: { timestamp: string; lat: number; lng: number }): boolean {
   return (
     Number.isFinite(r.lat) &&
@@ -146,6 +179,16 @@ function isValidPoint(r: { timestamp: string; lat: number; lng: number }): boole
  *  unknown instead. */
 function withinOrNull(value: number | null | undefined, min: number, max: number): number | null {
   return value != null && value >= min && value <= max ? value : null;
+}
+
+/** The server's limits for a workout that is sent without a route. Outside them every upload of it
+ *  would fail, which would hold back the scan time for good. */
+function isUsableAggregate(distanceM: number | undefined, durationS: number | undefined): boolean {
+  return (
+    withinOrNull(distanceM, RUN_LIMITS.distanceMinM, RUN_LIMITS.importDistanceMaxM) !== null &&
+    withinOrNull(durationS, 0, RUN_LIMITS.durationMaxS) !== null &&
+    durationS !== 0
+  );
 }
 
 /** The plugin's own `.d.ts` under-declares this shape (see this file's header comment): `title`
@@ -197,24 +240,18 @@ export interface HealthConnectWorkoutReport {
 export interface HealthConnectImportResult {
   imported: number;
   skipped: number;
-  /** Workouts that still failed after all the point-level filtering/fallback logic below (e.g.
-   *  the server was unreachable): counted separately from `skipped` since a failure is retried
-   *  on the next check (via `setLastCheck` still advancing), while a skip is a settled outcome. */
+  /** Workouts whose upload failed (e.g. the server was unreachable). They hold back the scan time,
+   *  so the next check sends them again. */
   failed: number;
   workouts: HealthConnectWorkoutReport[];
 }
 
-/** Checks Health Connect for workouts since the last check, importing what it can and recording
- *  an outcome for every workout returned: no silent drops. `setLastCheck` always advances to
- *  `endDate` once every workout in this window has been attempted, so one bad or stuck workout
- *  can never make every future check re-fail on it forever (skips/failures are both terminal for
- *  the window; a genuine transient failure gets picked up again only if the workout still falls
- *  inside a future window, e.g. after `resetHealthConnectScanWindow`). `trigger` is passed through
- *  to the sync log for display only: it doesn't change import behavior. */
 let inFlightImport: Promise<HealthConnectImportResult> | null = null;
 
-/** Guards against two overlapping calls racing the same `getLastCheck()`/`setLastCheck()` window:
- *  a second concurrent caller awaits the first call's result instead of starting its own run. */
+/** Checks Health Connect for workouts since 7 days before the last check, and records an outcome
+ *  for every workout that was not imported before. The scan time advances only if no upload failed.
+ *  `trigger` is only shown in the sync log. A second concurrent caller gets the result of the run
+ *  in flight, so that two runs never race on the same scan time. */
 export function importNewHealthConnectWorkouts(trigger: SyncTrigger = "resume"): Promise<HealthConnectImportResult> {
   if (inFlightImport) return inFlightImport;
   inFlightImport = runImport(trigger).finally(() => {
@@ -238,7 +275,8 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
   const scope = currentScope();
   if (!scope || !(await isHealthConnectAvailable())) return empty;
 
-  const startDate = getLastCheck(scope);
+  const lastCheck = getLastCheck(scope);
+  const startDate = new Date(Date.parse(lastCheck) - SCAN_OVERLAP_DAYS * DAY_MS).toISOString();
   const endDate = new Date().toISOString();
   const { workouts } = (await Health.queryWorkouts({
     startDate,
@@ -252,19 +290,22 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
   let skipped = 0;
   let failed = 0;
   const reports: HealthConnectWorkoutReport[] = [];
+  const done = readImported(scope);
 
   for (const workout of workouts) {
     // A logout or user switch during the run: the rest belongs to the next run of this user.
     if (currentScope() !== scope) return { imported, skipped, failed, workouts: reports };
+    if (workout.id && done.has(workout.id)) continue;
     const heartRate = workout.heartRate ?? [];
     const rawRoute = workout.route ?? [];
     const validPoints = rawRoute.filter(isValidPoint);
-    const points = validPoints.map((r) => ({
+    const pairedHr = pairHeartRate(heartRate, validPoints.map((r) => Date.parse(r.timestamp)));
+    const points = validPoints.map((r, i) => ({
       t: r.timestamp,
       lat: r.lat,
       lon: r.lng,
       ele: withinOrNull(r.alt != null ? Number(r.alt) : null, RUN_LIMITS.elevationMinM, RUN_LIMITS.elevationMaxM),
-      hr: withinOrNull(nearestHr(heartRate, new Date(r.timestamp).getTime()), 0, RUN_LIMITS.heartRateMaxBpm),
+      hr: withinOrNull(pairedHr[i], 0, RUN_LIMITS.heartRateMaxBpm),
     }));
 
     const routeStatus = workout.routeStatus ?? (rawRoute.length > 0 ? "data" : "no_data");
@@ -288,7 +329,7 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
     }
 
     const hasUsableRoute = points.length > 0;
-    const hasFallbackAggregate = workout.distance != null && workout.duration != null;
+    const hasFallbackAggregate = isUsableAggregate(workout.distance, workout.duration);
 
     if (!hasUsableRoute && !hasFallbackAggregate) {
       const reason: HealthConnectSkipReason =
@@ -319,7 +360,9 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
         body.durationS = workout.duration;
         body.startedAt = workout.startDate;
       }
-      const run = await api.post<{ id: string }>("/api/runs/healthconnect", body);
+      const run = await api.post<{ id: string }>("/api/runs/healthconnect", body, { timeoutMs: UPLOAD_TIMEOUT_MS });
+      done.add(workout.id);
+      writeImported(scope, done);
       imported++;
       reports.push({ ...base, outcome: { kind: "imported", runId: run.id } });
     } catch (err) {
@@ -338,7 +381,10 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
     }
   }
 
-  setLastCheck(scope, endDate);
+  // Also stored after a failure, because the default of a first check moves with the clock.
+  setLastCheck(scope, failed > 0 ? lastCheck : endDate);
+  const returned = new Set(workouts.map((w) => w.id));
+  writeImported(scope, [...done].filter((id) => returned.has(id)));
   const result: HealthConnectImportResult = { imported, skipped, failed, workouts: reports };
   recordSyncReport(trigger, startDate, endDate, result, scope);
   return result;

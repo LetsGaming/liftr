@@ -88,7 +88,8 @@ scored against the running ladder), plus any other cardio activity as XP/streak-
   third party's rate limits, paywalls, or terms.
 - **Health Connect import** on Android, checked opportunistically on app resume (no background
   service) via the `capacitor-health` plugin, to remove the manual GPX/FIT export ritual where
-  Health Connect is available. A workout Health Connect withheld the route for (consent not
+  Health Connect is available. A check looks back past the previous one for late watch syncs, and
+  retries a failed upload. A workout Health Connect withheld the route for (consent not
   granted for that record, or no route ever recorded) still imports: with XP/streak credit, just
   no rank: instead of silently vanishing. A **Diagnose page** (Profil → Konto & App) shows every
   sync's outcome per workout, including why one was skipped, with a re-scan control to re-check

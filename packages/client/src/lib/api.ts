@@ -120,11 +120,15 @@ export class ApiError extends Error {
 // what a fake-timer test needs to simulate.
 const REQUEST_TIMEOUT_MS = 20_000;
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** `timeoutMs` replaces the default for a request with a large body. */
+export type RequestOptions = RequestInit & { timeoutMs?: number };
+
+async function request<T>(path: string, options?: RequestOptions): Promise<T> {
+  const { timeoutMs = REQUEST_TIMEOUT_MS, ...init }: RequestOptions = options ?? {};
   const token = getToken();
-  const edit = beginEdit(init?.method ?? "GET", path);
+  const edit = beginEdit(init.method ?? "GET", path);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetch(apiBase() + path, {
@@ -182,7 +186,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body: unknown, init?: RequestInit) =>
+  post: <T>(path: string, body: unknown, init?: RequestOptions) =>
     request<T>(path, { ...init, method: "POST", body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) => request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),

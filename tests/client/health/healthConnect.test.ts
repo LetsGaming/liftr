@@ -139,6 +139,7 @@ describe("importNewHealthConnectWorkouts", () => {
         workoutType: "RUNNING",
         points: [expect.objectContaining({ lat: 52.5, lon: 13.4 })],
       }),
+      expect.anything(),
     );
     expect(localStorage.getItem("liftr.healthconnect.lastCheck|scope-1")).toBeTruthy();
   });
@@ -158,6 +159,7 @@ describe("importNewHealthConnectWorkouts", () => {
     expect(apiPostMock).toHaveBeenCalledWith(
       "/api/runs/healthconnect",
       expect.objectContaining({ points: [expect.objectContaining({ ele: 34 })] }),
+      expect.anything(),
     );
   });
 
@@ -210,6 +212,7 @@ describe("importNewHealthConnectWorkouts", () => {
     expect(apiPostMock).toHaveBeenCalledWith(
       "/api/runs/healthconnect",
       expect.objectContaining({ platformId: "hc-1", distanceM: 5000, durationS: 3000, startedAt: "2026-09-20T08:00:00.000Z" }),
+      expect.anything(),
     );
     const [, body] = apiPostMock.mock.calls[0]!;
     expect(body.points).toBeUndefined();
@@ -239,6 +242,7 @@ describe("importNewHealthConnectWorkouts", () => {
     expect(apiPostMock).toHaveBeenCalledWith(
       "/api/runs/healthconnect",
       expect.objectContaining({ distanceM: 5000, durationS: 3000 }),
+      expect.anything(),
     );
   });
 
@@ -281,7 +285,7 @@ describe("importNewHealthConnectWorkouts", () => {
     expect(apiPostMock).not.toHaveBeenCalled();
   });
 
-  it("isolates a per-workout API failure: other workouts still import, and lastCheck still advances", async () => {
+  it("isolates a per-workout API failure: other workouts still import", async () => {
     queryWorkoutsMock.mockResolvedValue({
       workouts: [workout({ id: "hc-bad" }), workout({ id: "hc-good" })],
     });
@@ -293,7 +297,6 @@ describe("importNewHealthConnectWorkouts", () => {
     expect(result.failed).toBe(1);
     expect(result.workouts.find((w) => w.workoutId === "hc-bad")?.outcome).toMatchObject({ kind: "failed" });
     expect(result.workouts.find((w) => w.workoutId === "hc-good")?.outcome).toEqual({ kind: "imported", runId: "run-good" });
-    expect(localStorage.getItem("liftr.healthconnect.lastCheck|scope-1")).toBeTruthy();
   });
 
   it("records every check in the sync log, even a run with only skips", async () => {
@@ -363,6 +366,131 @@ describe("waitForInFlightHealthConnectImport", () => {
     await importPromise;
     await waitPromise;
     expect(waited).toBe(true);
+  });
+});
+
+const LAST_CHECK = "liftr.healthconnect.lastCheck|scope-1";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
+const uploadedIds = () => apiPostMock.mock.calls.map((call) => call[1].platformId);
+
+async function check() {
+  const { importNewHealthConnectWorkouts } = await import("~client/health/healthConnect");
+  return importNewHealthConnectWorkouts();
+}
+
+describe("retrying and overlapping the scan window", () => {
+  it("does not advance the scan time past a failed upload", async () => {
+    const lastCheck = daysAgo(2);
+    localStorage.setItem(LAST_CHECK, lastCheck);
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout({ id: "hc-bad" }), workout({ id: "hc-good" })] });
+    apiPostMock.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ id: "run-1" });
+
+    await check();
+
+    expect(localStorage.getItem(LAST_CHECK)).toBe(lastCheck);
+  });
+
+  it("keeps the window of a first check that failed from sliding forward", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout()] });
+    apiPostMock.mockRejectedValue(new Error("offline"));
+    const before = Date.now();
+
+    await check();
+
+    const stored = Date.parse(localStorage.getItem(LAST_CHECK)!);
+    expect(Math.abs(stored - (before - 30 * DAY_MS))).toBeLessThan(5000);
+  });
+
+  it("scans 7 days before the last check", async () => {
+    localStorage.setItem(LAST_CHECK, "2026-09-20T12:00:00.000Z");
+    queryWorkoutsMock.mockResolvedValue({ workouts: [] });
+
+    await check();
+
+    expect(queryWorkoutsMock.mock.calls[0]![0].startDate).toBe("2026-09-13T12:00:00.000Z");
+    expect(Date.parse(localStorage.getItem(LAST_CHECK)!)).toBeGreaterThan(Date.parse("2026-09-20T12:00:00.000Z"));
+  });
+
+  it("uploads only the failed workout again, and counts the others once", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout({ id: "hc-good" }), workout({ id: "hc-bad" })] });
+    apiPostMock.mockResolvedValueOnce({ id: "run-1" }).mockRejectedValueOnce(new Error("offline"));
+    await check();
+    apiPostMock.mockReset().mockResolvedValue({ id: "run-2" });
+
+    const retry = await check();
+    const third = await check();
+
+    expect(uploadedIds()).toEqual(["hc-bad"]);
+    expect(retry).toMatchObject({ imported: 1, failed: 0 });
+    expect(third).toMatchObject({ imported: 0, failed: 0, workouts: [] });
+  });
+
+  it("uploads an imported workout again after a manual recheck", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout()] });
+    apiPostMock.mockResolvedValue({ id: "run-1" });
+    const { resetHealthConnectScanWindow } = await import("~client/health/healthConnect");
+    await check();
+
+    resetHealthConnectScanWindow(30);
+    await check();
+
+    expect(uploadedIds()).toEqual(["hc-1", "hc-1"]);
+  });
+
+  it("gives the upload more time than an ordinary request", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout()] });
+    apiPostMock.mockResolvedValue({ id: "run-1" });
+
+    await check();
+
+    expect(apiPostMock.mock.calls[0]![2]).toEqual({ timeoutMs: 180_000 });
+  });
+
+  it("skips a route-less workout whose distance the server would always reject", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout({ route: [], routeStatus: "no_data", distance: 0 })] });
+
+    const result = await check();
+
+    expect(result).toMatchObject({ skipped: 1, failed: 0 });
+    expect(apiPostMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("heart rate pairing", () => {
+  const START = Date.parse("2026-09-20T08:00:00.000Z");
+  const iso = (ms: number) => new Date(START + ms).toISOString();
+
+  /** The nearest sample within 30 s, the first listed one on a tie. */
+  function nearestByScan(samples: { at: number; bpm: number }[], at: number) {
+    let best = samples[0]!;
+    for (const s of samples) if (Math.abs(s.at - at) < Math.abs(best.at - at)) best = s;
+    return Math.abs(best.at - at) <= 30_000 ? best.bpm : null;
+  }
+
+  it("pairs heart rate in one pass", async () => {
+    // Unsorted, with equal timestamps, equidistant neighbors and a gap of more than 30 s.
+    const samples = [10_000, 2_000, 6_000, 6_000, 200_000, 14_000, 90_000, 0].map((at, i) => ({ at, bpm: 100 + i }));
+    const pointTimes = [0, 1_000, 4_000, 6_000, 8_000, 12_000, 44_000, 45_000, 60_000, 59_000, 170_000, 231_000, 3_000];
+    let reads = 0;
+    const heartRate = samples.map(({ at, bpm }) => ({
+      get timestamp() {
+        reads++;
+        return iso(at);
+      },
+      bpm,
+    }));
+    queryWorkoutsMock.mockResolvedValue({
+      workouts: [{ ...workout({ route: pointTimes.map((at) => ({ timestamp: iso(at), lat: 52.5, lng: 13.4 })) }), heartRate }],
+    });
+    apiPostMock.mockResolvedValue({ id: "run-1" });
+
+    await check();
+
+    expect(apiPostMock.mock.calls[0]![1].points.map((p: { hr: number | null }) => p.hr)).toEqual(
+      pointTimes.map((at) => nearestByScan(samples, at)),
+    );
+    expect(reads).toBe(samples.length);
   });
 });
 

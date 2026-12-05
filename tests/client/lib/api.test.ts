@@ -215,6 +215,26 @@ describe("request timeout", () => {
     expect((err as ApiError).status).toBe(0);
     expect((err as ApiError).name).toBe("ApiError");
   });
+
+  it("waits as long as a call asks for before it aborts", async () => {
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    let settled = false;
+
+    const pending = api
+      .post("/api/runs/healthconnect", {}, { timeoutMs: 60_000 })
+      .catch((err) => err)
+      .finally(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(await pending).toMatchObject({ status: 0, detail: "timeout" });
+  });
 });
 
 describe("api.del", () => {
