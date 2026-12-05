@@ -507,6 +507,8 @@ diagnosticsPage:
     routeMissing: keine Streckendaten von Health Connect erhalten
     noUsableData: keine verwertbaren Daten für dieses Workout
     invalidPoints: alle Streckenpunkte waren ungültig
+    uploadRejected: "vom Server abgelehnt ({message})"
+    uploadTooLarge: zu groß für den Server
   activity:
     running: Laufen
     runningTreadmill: "Laufen (Laufband)"

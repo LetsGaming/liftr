@@ -7,7 +7,7 @@
  * resume instead, which is enough to remove the manual GPX/FIT export step without the
  * complexity of a true background service.
  *
- * Every workout Health Connect returns gets an outcome recorded: imported, skipped (with a
+ * Every returned workout that was not imported before gets an outcome recorded: imported, skipped (with a
  * reason), or failed: never silently dropped. `patches/capacitor-health.patch` extends the
  * plugin's Kotlin side to report `routeStatus` (`"data"` / `"consent_required"` / `"no_data"`) per
  * workout, which is what makes "the route was withheld by consent" distinguishable from "there
@@ -19,7 +19,7 @@ import { RUN_LIMITS } from "@liftr/shared";
 import { Health } from "capacitor-health";
 import { ApiError, api } from "../lib/api";
 import { serverErrorMessage } from "../lib/errorMessages";
-import { currentScope, IMPORTED_WORKOUTS_KEY, LAST_CHECK_KEY, scopedKey } from "../lib/ownerScope";
+import { currentScope, IMPORTED_WORKOUTS_KEY, LAST_CHECK_KEY, REJECTED_WORKOUTS_KEY, scopedKey } from "../lib/ownerScope";
 import { isAndroid } from "../lib/platform";
 import { recordSyncReport, type SyncTrigger } from "../lib/syncLog";
 import { t } from "../i18n";
@@ -106,19 +106,25 @@ function setLastCheck(scope: string, iso: string) {
   localStorage.setItem(scopedKey(LAST_CHECK_KEY, scope), iso);
 }
 
-/** The workouts that the server already has. The overlapping window returns them again, and a new
- *  upload would count them as imported once more, use up the rate limit and restore deleted runs. */
-function readImported(scope: string): Set<string> {
+/** The overlapping window returns the same workouts again. The app remembers those that the server
+ *  already has, because a new upload would count them as imported once more, use up the rate limit
+ *  and restore deleted runs. It also remembers those that the server rejects for good. */
+function readList(key: string, scope: string): unknown[] {
   try {
-    const ids: unknown = JSON.parse(localStorage.getItem(scopedKey(IMPORTED_WORKOUTS_KEY, scope)) ?? "[]");
-    return new Set(Array.isArray(ids) ? (ids as string[]) : []);
+    const list: unknown = JSON.parse(localStorage.getItem(scopedKey(key, scope)) ?? "[]");
+    return Array.isArray(list) ? list : [];
   } catch {
-    return new Set();
+    return [];
   }
 }
 
-function writeImported(scope: string, ids: Iterable<string>) {
-  localStorage.setItem(scopedKey(IMPORTED_WORKOUTS_KEY, scope), JSON.stringify([...ids]));
+/** A full storage must not turn the result of an upload into a failure. */
+function writeList(key: string, scope: string, list: Iterable<unknown>) {
+  try {
+    localStorage.setItem(scopedKey(key, scope), JSON.stringify([...list]));
+  } catch (err) {
+    console.warn("storing the Health Connect workout list failed", err);
+  }
 }
 
 /** Re-scan control for the Diagnostics page: winds `lastCheck` back so a workout skipped once
@@ -131,6 +137,7 @@ export function resetHealthConnectScanWindow(daysBack: 30 | 90): void {
   if (!scope) return;
   setLastCheck(scope, new Date(Date.now() - daysBack * DAY_MS).toISOString());
   localStorage.removeItem(scopedKey(IMPORTED_WORKOUTS_KEY, scope));
+  localStorage.removeItem(scopedKey(REJECTED_WORKOUTS_KEY, scope));
 }
 
 /**
@@ -160,13 +167,9 @@ function pairHeartRate(samples: { timestamp: string; bpm: number }[], pointTimes
   return result;
 }
 
-/** Point-level guard: capacitor-health's `.d.ts` declares `lat`/`lng`/`timestamp` as required, but
- *  the real native Health Connect bridge doesn't always agree with its own types (see this file's
- *  own header comment on verifying against the Kotlin source, not the types): a single point
- *  with a missing coordinate or an unparseable timestamp used to fail the server's Zod validation
- *  for the *entire* workout (a 400 with no way to tell which point or field), which also meant
- *  every future check re-failed on the same broken workout. Dropping just the bad points here (not
- *  the whole workout) is the fix. */
+/** The server rejects the whole workout for one point with a missing coordinate or an unparseable
+ *  timestamp, so such a point is dropped. The plugin's types declare these fields as required, but
+ *  the native bridge does not always agree with them. */
 function isValidPoint(r: { timestamp: string; lat: number; lng: number }): boolean {
   return (
     Number.isFinite(r.lat) &&
@@ -181,8 +184,7 @@ function withinOrNull(value: number | null | undefined, min: number, max: number
   return value != null && value >= min && value <= max ? value : null;
 }
 
-/** The server's limits for a workout that is sent without a route. Outside them every upload of it
- *  would fail, which would hold back the scan time for good. */
+/** The server's limits for a workout that is sent without a route. */
 function isUsableAggregate(distanceM: number | undefined, durationS: number | undefined): boolean {
   return (
     withinOrNull(distanceM, RUN_LIMITS.distanceMinM, RUN_LIMITS.importDistanceMaxM) !== null &&
@@ -214,11 +216,15 @@ export type HealthConnectSkipReason =
   | "route_consent_required"
   | "route_missing"
   | "no_usable_data"
-  | "invalid_points";
+  | "invalid_points"
+  | "upload_rejected"
+  | "upload_too_large";
+
+type SkippedOutcome = { kind: "skipped"; reason: HealthConnectSkipReason; message?: string };
 
 export type HealthConnectWorkoutOutcome =
   | { kind: "imported"; runId: string }
-  | { kind: "skipped"; reason: HealthConnectSkipReason }
+  | SkippedOutcome
   | { kind: "failed"; message: string };
 
 /** One workout's full sync report row: enough to render a plain-German explanation of what
@@ -246,10 +252,23 @@ export interface HealthConnectImportResult {
   workouts: HealthConnectWorkoutReport[];
 }
 
+/** A 400 or 413 is the answer to this workout itself, so every new upload would get it again. */
+function rejectionOf(err: unknown, message: string): SkippedOutcome | null {
+  if (!(err instanceof ApiError)) return null;
+  if (err.status === 413) return { kind: "skipped", reason: "upload_too_large" };
+  return err.status === 400 ? { kind: "skipped", reason: "upload_rejected", message } : null;
+}
+
+/** fetch rejects with a TypeError without a connection, and api.ts reports a timeout as status 0. */
+function isUnreachable(err: unknown): boolean {
+  return err instanceof TypeError || (err instanceof ApiError && err.status === 0);
+}
+
 let inFlightImport: Promise<HealthConnectImportResult> | null = null;
 
 /** Checks Health Connect for workouts since 7 days before the last check, and records an outcome
- *  for every workout that was not imported before. The scan time advances only if no upload failed.
+ *  for every workout that was not imported before. The scan time advances only if no upload failed;
+ *  an upload that the server rejects for good counts as skipped.
  *  `trigger` is only shown in the sync log. A second concurrent caller gets the result of the run
  *  in flight, so that two runs never race on the same scan time. */
 export function importNewHealthConnectWorkouts(trigger: SyncTrigger = "resume"): Promise<HealthConnectImportResult> {
@@ -290,7 +309,9 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
   let skipped = 0;
   let failed = 0;
   const reports: HealthConnectWorkoutReport[] = [];
-  const done = readImported(scope);
+  const done = new Set(readList(IMPORTED_WORKOUTS_KEY, scope) as string[]);
+  const rejected = new Map(readList(REJECTED_WORKOUTS_KEY, scope) as [string, SkippedOutcome][]);
+  let unreachable: unknown;
 
   for (const workout of workouts) {
     // A logout or user switch during the run: the rest belongs to the next run of this user.
@@ -328,6 +349,13 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
       continue;
     }
 
+    const rejection = rejected.get(workout.id);
+    if (rejection) {
+      skipped++;
+      reports.push({ ...base, outcome: rejection });
+      continue;
+    }
+
     const hasUsableRoute = points.length > 0;
     const hasFallbackAggregate = isUsableAggregate(workout.distance, workout.duration);
 
@@ -360,13 +388,15 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
         body.durationS = workout.duration;
         body.startedAt = workout.startDate;
       }
+      // Each further upload could wait for the full timeout again.
+      if (unreachable) throw unreachable;
       const run = await api.post<{ id: string }>("/api/runs/healthconnect", body, { timeoutMs: UPLOAD_TIMEOUT_MS });
       done.add(workout.id);
-      writeImported(scope, done);
+      writeList(IMPORTED_WORKOUTS_KEY, scope, done);
       imported++;
       reports.push({ ...base, outcome: { kind: "imported", runId: run.id } });
     } catch (err) {
-      failed++;
+      if (isUnreachable(err)) unreachable = err;
       // POST /api/runs/healthconnect's `detail` is either a machine-readable code (e.g.
       // "no_route_or_distance": see runImportService.ts) or plain prose for other parse
       // failures; serverErrorMessage() only translates the codes it recognizes and otherwise
@@ -377,14 +407,23 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
           : err instanceof Error
             ? err.message
             : t("healthConnect.unknownError");
-      reports.push({ ...base, outcome: { kind: "failed", message } });
+      const refused = rejectionOf(err, message);
+      if (refused) {
+        skipped++;
+        rejected.set(workout.id, refused);
+        writeList(REJECTED_WORKOUTS_KEY, scope, rejected);
+      } else {
+        failed++;
+      }
+      reports.push({ ...base, outcome: refused ?? { kind: "failed", message } });
     }
   }
 
   // Also stored after a failure, because the default of a first check moves with the clock.
   setLastCheck(scope, failed > 0 ? lastCheck : endDate);
   const returned = new Set(workouts.map((w) => w.id));
-  writeImported(scope, [...done].filter((id) => returned.has(id)));
+  writeList(IMPORTED_WORKOUTS_KEY, scope, [...done].filter((id) => returned.has(id)));
+  writeList(REJECTED_WORKOUTS_KEY, scope, [...rejected].filter(([id]) => returned.has(id)));
   const result: HealthConnectImportResult = { imported, skipped, failed, workouts: reports };
   recordSyncReport(trigger, startDate, endDate, result, scope);
   return result;

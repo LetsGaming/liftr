@@ -33,7 +33,13 @@ vi.mock("~client/lib/platform", () => ({
 vi.mock("~client/lib/api", () => ({
   api: { post: apiPostMock },
   ApiError: class ApiError extends Error {
-    detail?: string;
+    constructor(
+      message: string,
+      public status: number,
+      public detail?: string,
+    ) {
+      super(message);
+    }
   },
 }));
 
@@ -454,6 +460,119 @@ describe("retrying and overlapping the scan window", () => {
 
     expect(result).toMatchObject({ skipped: 1, failed: 0 });
     expect(apiPostMock).not.toHaveBeenCalled();
+  });
+});
+
+async function apiError(status: number, detail?: string) {
+  const { ApiError } = await import("~client/lib/api");
+  return new ApiError(`POST failed: ${status}`, status, detail);
+}
+
+const REJECTED = "liftr.healthconnect.rejected|scope-1";
+
+describe("uploads that the server rejects for good", () => {
+  it("records a 400 as skipped with the reason, and advances the scan time", async () => {
+    const lastCheck = daysAgo(2);
+    localStorage.setItem(LAST_CHECK, lastCheck);
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout()] });
+    apiPostMock.mockRejectedValue(await apiError(400, "no_route_or_distance"));
+
+    const result = await check();
+
+    expect(result).toMatchObject({ skipped: 1, failed: 0 });
+    expect(result.workouts[0]!.outcome).toEqual({
+      kind: "skipped",
+      reason: "upload_rejected",
+      message: "Health Connect hat für dieses Workout weder eine Strecke noch eine Distanz geliefert.",
+    });
+    expect(localStorage.getItem(LAST_CHECK)).not.toBe(lastCheck);
+  });
+
+  it("records a 413 as too large", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout()] });
+    apiPostMock.mockRejectedValue(await apiError(413));
+
+    const result = await check();
+
+    expect(result.workouts[0]!.outcome).toEqual({ kind: "skipped", reason: "upload_too_large" });
+    expect(result.failed).toBe(0);
+  });
+
+  it("does not send a rejected workout again, until a manual recheck", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout()] });
+    apiPostMock.mockRejectedValueOnce(await apiError(400, "bad point")).mockResolvedValue({ id: "run-1" });
+    const { resetHealthConnectScanWindow } = await import("~client/health/healthConnect");
+    await check();
+
+    const second = await check();
+
+    expect(apiPostMock).toHaveBeenCalledTimes(1);
+    expect(second).toMatchObject({ imported: 0, skipped: 1, failed: 0 });
+    expect(second.workouts[0]!.outcome).toEqual({ kind: "skipped", reason: "upload_rejected", message: "bad point" });
+
+    resetHealthConnectScanWindow(30);
+    expect(await check()).toMatchObject({ imported: 1, skipped: 0 });
+  });
+
+  it("forgets a rejected workout that the query no longer returns", async () => {
+    queryWorkoutsMock.mockResolvedValueOnce({ workouts: [workout()] }).mockResolvedValue({ workouts: [] });
+    apiPostMock.mockRejectedValue(await apiError(400, "bad point"));
+    await check();
+
+    await check();
+
+    expect(localStorage.getItem(REJECTED)).not.toContain("hc-1");
+  });
+
+  it.each([401, 429, 500, 503])("treats a %i as a failure that is tried again", async (status) => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout()] });
+    apiPostMock.mockRejectedValue(await apiError(status));
+
+    expect(await check()).toMatchObject({ skipped: 0, failed: 1 });
+    await check();
+
+    expect(apiPostMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("an unreachable server", () => {
+  it.each([
+    ["a timeout", () => apiError(0, "timeout")],
+    ["a network error", async () => new TypeError("Failed to fetch")],
+  ])("stops uploading after %s and counts the rest as failed", async (_name, error) => {
+    queryWorkoutsMock.mockResolvedValue({
+      workouts: [
+        workout({ id: "hc-1" }),
+        workout({ id: "hc-2" }),
+        workout({ id: "hc-3", route: [], distance: undefined, duration: undefined }),
+      ],
+    });
+    apiPostMock.mockRejectedValue(await error());
+
+    const result = await check();
+
+    expect(apiPostMock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ failed: 2, skipped: 1 });
+  });
+});
+
+describe("a full storage", () => {
+  it("does not count a successful upload as failed", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout()] });
+    apiPostMock.mockResolvedValue({ id: "run-1" });
+    const setItem = Storage.prototype.setItem;
+    const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (key.startsWith("liftr.healthconnect.imported")) throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = await check();
+
+    expect(result).toMatchObject({ imported: 1, failed: 0 });
+    expect(warn).toHaveBeenCalled();
+    storage.mockRestore();
+    warn.mockRestore();
   });
 });
 

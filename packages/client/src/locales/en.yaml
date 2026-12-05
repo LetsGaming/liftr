@@ -503,6 +503,8 @@ diagnosticsPage:
     routeMissing: no route data received from Health Connect
     noUsableData: no usable data for this workout
     invalidPoints: all route points were invalid
+    uploadRejected: "rejected by the server ({message})"
+    uploadTooLarge: too large for the server
   activity:
     running: Running
     runningTreadmill: "Running (treadmill)"

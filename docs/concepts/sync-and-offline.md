@@ -38,8 +38,8 @@ because the server would reject it. The workout screen then offers only finish o
 ## Who owns local data
 
 `packages/client/src/lib/ownerScope.ts` defines the scope `<server origin>|<userId>`. Outbox items,
-the active workout, the sync log, and the Health Connect scan time and imported workout ids each belong
-to one scope:
+the active workout, the sync log, and the Health Connect scan time with its workout lists each belong to
+one scope:
 
 - A flush sends only items of the current scope, and nothing while the scope is unknown.
 - Logout, a server change and a rejected session remove the token, never the unsent data. Its owner
@@ -56,10 +56,11 @@ to one scope:
 
 `packages/client/src/health/healthConnect.ts` queries from some days before the last check, because
 a watch can add a workout late. The scan time advances only if no upload failed. The app remembers
-the ids of the imported workouts and does not send them again, so a deleted run stays deleted. The
-recheck buttons on the Diagnostics page forget these ids.
+the ids of the imported workouts and does not send them again, so a deleted run stays deleted.
 
-An upload that the server rejects every time also holds back the scan time.
+An upload that the server rejects for good (400 or 413) counts as skipped, does not hold back the scan
+time and is not sent again. The recheck buttons on the Diagnostics page forget both lists. Without a
+connection or after a timeout, a check stops uploading and counts the rest as failed.
 
 ## The unsent changes screen
 

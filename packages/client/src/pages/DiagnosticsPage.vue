@@ -112,6 +112,8 @@ const SKIP_REASON_KEY: Record<HealthConnectSkipReason, string> = {
   route_missing: "diagnosticsPage.skipReason.routeMissing",
   no_usable_data: "diagnosticsPage.skipReason.noUsableData",
   invalid_points: "diagnosticsPage.skipReason.invalidPoints",
+  upload_rejected: "diagnosticsPage.skipReason.uploadRejected",
+  upload_too_large: "diagnosticsPage.skipReason.uploadTooLarge",
 };
 
 const ACTIVITY_KEY: Record<string, string> = {
@@ -130,8 +132,10 @@ function workoutSummary(w: SyncLogEntry["result"]["workouts"][number]): string {
   const km = w.distanceM != null ? formatDistanceKm(w.distanceM) : null;
   const label = [activityLabel(w.rawWorkoutType), km].filter(Boolean).join(", ");
   if (w.outcome.kind === "imported") return t("diagnosticsPage.workoutSummary.imported", { label });
-  if (w.outcome.kind === "skipped")
-    return t("diagnosticsPage.workoutSummary.skipped", { label, reason: t(SKIP_REASON_KEY[w.outcome.reason]) });
+  if (w.outcome.kind === "skipped") {
+    const reason = t(SKIP_REASON_KEY[w.outcome.reason], { message: w.outcome.message ?? "" });
+    return t("diagnosticsPage.workoutSummary.skipped", { label, reason });
+  }
   return t("diagnosticsPage.workoutSummary.failed", { label, message: w.outcome.message });
 }
 

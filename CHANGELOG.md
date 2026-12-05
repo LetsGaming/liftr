@@ -55,7 +55,7 @@ cut.
 - Starting a routine or a Quick Start no longer replaces a workout that is still running. Liftr opens the running workout instead and offers to resume, end or discard it.
 - The Android back button now closes the open dialog or menu first, then goes to the previous page, and on the first page it moves Liftr to the background. It never discards a live run or an unsaved route or routine without asking.
 - Keyboard and screen reader users no longer reach the hidden side of a rank card.
-- A watch workout whose upload fails is now tried again at the next Health Connect check. Each check also looks 7 days further back, so a workout that your watch adds late is found too. If you deleted a watch workout of the last 7 days, the first check after this update can import it again. A route upload on a slow connection now gets 3 minutes instead of 20 seconds, and importing a long workout with heart rate no longer freezes the app.
+- A watch workout whose upload fails is now tried again at the next Health Connect check, and the first check after this update can import a watch workout again that you deleted in the last 7 days. Each check also looks 7 days further back, so a workout that your watch adds late is found too. A workout that the server rejects as invalid or too large now shows as skipped with the reason on the Diagnostics page, and only the recheck buttons there send it again. A route upload on a slow connection now gets 3 minutes instead of 20 seconds, and importing a long workout with heart rate no longer freezes the app.
 
 ## [1.10.0] - 2026-12-04
 

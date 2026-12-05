@@ -137,6 +137,22 @@ describe("DiagnosticsPage: clear log", () => {
   });
 });
 
+describe("DiagnosticsPage: rejected uploads", () => {
+  it.each([
+    [{ reason: "upload_rejected", message: "bad point" }, "übersprungen, vom Server abgelehnt (bad point)"],
+    [{ reason: "upload_too_large" }, "übersprungen, zu groß für den Server"],
+  ])("shows why a workout was not accepted", async (outcome, text) => {
+    const workouts = [{ workoutId: "hc-1", rawWorkoutType: "RUNNING", distanceM: null, outcome: { kind: "skipped", ...outcome } }];
+    readSyncLogMock.mockReturnValue([{ ...logEntry(), result: { imported: 0, skipped: 1, failed: 0, workouts } }]);
+    const wrapper = mountWithProviders(DiagnosticsPage);
+    await flushPromises();
+
+    await wrapper.find("button.sync-log-head").trigger("click");
+
+    expect(wrapper.text()).toContain(text);
+  });
+});
+
 describe("DiagnosticsPage: Health Connect gating", () => {
   it("hides the whole Synchronisierung section on a platform without Health Connect", async () => {
     isHealthConnectAvailableMock.mockResolvedValue(false);
