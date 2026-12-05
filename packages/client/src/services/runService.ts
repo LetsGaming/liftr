@@ -1,4 +1,5 @@
-import { api, apiBase, getToken, markWrite } from "../lib/api";
+import { api, apiBase, getToken } from "../lib/api";
+import { beginEdit } from "../lib/copyInvalidation";
 import { getWithCopy } from "../lib/offlineCopy";
 
 export interface RunPoint {
@@ -57,12 +58,13 @@ export async function importRunFile(file: File): Promise<RunSummary> {
   const token = getToken();
   const form = new FormData();
   form.append("file", file);
-  markWrite();
+  const edit = beginEdit("POST", "/api/runs/import");
   const res = await fetch(apiBase() + "/api/runs/import", {
     method: "POST",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
-  }).finally(markWrite);
+  });
+  await edit?.(res.ok || res.status === 504);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.detail ?? body.error ?? `import failed: ${res.status}`);

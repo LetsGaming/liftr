@@ -62,6 +62,12 @@ export async function loadResponseCopy<T>(key: string): Promise<T | undefined> {
   return (await (await getCopyDb()).get("responses", key)) as T | undefined;
 }
 
+export async function deleteResponseCopies(matches: (key: string) => boolean) {
+  const db = await getCopyDb();
+  const keys = (await db.getAllKeys("responses")) as string[];
+  await Promise.all(keys.filter(matches).map((key) => db.delete("responses", key)));
+}
+
 export async function clearResponseCopies() {
   await (await getCopyDb()).clear("responses");
 }

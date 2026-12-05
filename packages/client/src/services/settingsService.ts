@@ -16,23 +16,25 @@ export interface ProfileInput extends Profile {
 }
 
 const PROFILE_PATH = "/api/settings/profile";
+const EQUIPMENT_PATH = "/api/settings/equipment";
+const GYM_PATH = "/api/settings/gym";
 
 export function getProfile(): Promise<Profile | null> {
   return getWithCopy<Profile | null>(PROFILE_PATH);
 }
 
 export function saveProfile(input: ProfileInput): Promise<Profile> {
-  // An old copy without a profile would show the onboarding again.
+  // Writing the answer through matters here: without a profile, the onboarding appears again.
   return writeThroughCopy(PROFILE_PATH, () => api.put<Profile>(PROFILE_PATH, input));
 }
 
 export async function getOwnedEquipment(): Promise<string[] | null> {
-  const { equipment } = await getWithCopy<{ equipment: string[] | null }>("/api/settings/equipment");
+  const { equipment } = await getWithCopy<{ equipment: string[] | null }>(EQUIPMENT_PATH);
   return equipment;
 }
 
 export function saveOwnedEquipment(equipment: string[]): Promise<{ equipment: string[] }> {
-  return api.put<{ equipment: string[] }>("/api/settings/equipment", { equipment });
+  return writeThroughCopy(EQUIPMENT_PATH, () => api.put<{ equipment: string[] }>(EQUIPMENT_PATH, { equipment }));
 }
 
 export interface PlateInventoryEntry {
@@ -57,9 +59,9 @@ export interface GymSetup {
 }
 
 export function getGymSetup(): Promise<GymSetup | null> {
-  return getWithCopy<GymSetup | null>("/api/settings/gym");
+  return getWithCopy<GymSetup | null>(GYM_PATH);
 }
 
 export function saveGymSetup(input: GymSetup): Promise<GymSetup> {
-  return api.put<GymSetup>("/api/settings/gym", input);
+  return writeThroughCopy(GYM_PATH, () => api.put<GymSetup>(GYM_PATH, input));
 }

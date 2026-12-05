@@ -12,30 +12,38 @@ vi.mock("~client/lib/platform", async (importOriginal) => ({
 vi.mock("idb", async () => ({ openDB: (await import("../helpers/fakeIdb")).openDB }));
 
 import { api, getToken, setServerUrl, setToken, setUserId } from "~client/lib/api";
-import { deleteMyAccount, getMe, logout } from "~client/services/authService";
-import { getBodyweightLogs } from "~client/services/bodyweightService";
-import { getExerciseHistory } from "~client/services/exerciseService";
+import { changeDisplayName, deleteMyAccount, getMe, logout } from "~client/services/authService";
+import { getBodyweightLogs, logBodyweight } from "~client/services/bodyweightService";
+import { createExercise, getExerciseHistory } from "~client/services/exerciseService";
 import { getHistoryPage } from "~client/services/historyService";
 import { getOverallRank } from "~client/services/overallRankService";
-import { getPlannedRouteDetail, getPlannedRoutes } from "~client/services/plannedRouteService";
+import {
+  createPlannedRoute,
+  deletePlannedRoute,
+  getPlannedRouteDetail,
+  getPlannedRoutes,
+  previewPlannedRoute,
+  updatePlannedRoute,
+} from "~client/services/plannedRouteService";
 import { getPrs } from "~client/services/prService";
 import { getRankEvents } from "~client/services/rankEventsService";
 import { getRanks } from "~client/services/rankService";
 import { getReadiness } from "~client/services/readinessService";
-import { getRoutines } from "~client/services/routineService";
+import { createRoutine, deleteRoutine, endMesocycle, getRoutines, startMesocycle, suggestExercises, updateRoutine } from "~client/services/routineService";
 import { getRunOverallRank, getRunPrs, getRunRanks } from "~client/services/runRankService";
-import { getRunDetail, getRuns, importRunFile } from "~client/services/runService";
-import { getGymSetup, getOwnedEquipment, getProfile, saveProfile } from "~client/services/settingsService";
+import { deleteRun, getRunDetail, getRuns, importRunFile, logManualRun } from "~client/services/runService";
+import { getGymSetup, getOwnedEquipment, getProfile, saveGymSetup, saveOwnedEquipment, saveProfile } from "~client/services/settingsService";
 import { getStreak } from "~client/services/streakService";
-import { getWorkout } from "~client/services/workoutService";
+import { postSyncBatch } from "~client/services/syncService";
+import { deleteWorkout, getWorkout } from "~client/services/workoutService";
 import { getXp } from "~client/services/xpService";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-let respond: (url: string) => Promise<Response>;
+let respond: (url: string, init?: RequestInit) => Promise<Response>;
 const online = (marker: string) => {
-  respond = async (url) => json({ marker, url, sets: [marker], equipment: [marker] });
+  respond = async (url) => json({ marker, url, sets: [marker], equipment: [marker], results: [], exercises: [] });
 };
 const offline = () => {
   respond = async () => {
@@ -55,7 +63,7 @@ beforeEach(() => {
   platform.native = false;
   localStorage.clear();
   fakeIdb.reset();
-  vi.stubGlobal("fetch", vi.fn((url: string) => respond(url)));
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => respond(url, init)));
   signIn("anna");
   online("first");
 });
@@ -94,6 +102,206 @@ const ONLINE_ONLY: [string, () => Promise<unknown>][] = [
   ["planned route detail", () => getPlannedRouteDetail("p1")],
   ["older history page", () => getHistoryPage("c1")],
 ];
+
+
+const RUN_COPIES = ["runs", "run ranks", "run records", "run overall rank", "first history page", "XP", "streak"];
+
+const EDITS: [string, () => Promise<unknown>, string[]][] = [
+  ["creating a routine", () => createRoutine("Push", []), ["routines"]],
+  ["changing a routine", () => updateRoutine("r1", { name: "Pull" }), ["routines", "first history page"]],
+  ["deleting a routine", () => deleteRoutine("r1"), ["routines"]],
+  ["starting a mesocycle", () => startMesocycle("r1", 4), ["routines"]],
+  ["ending a mesocycle", () => endMesocycle("r1"), ["routines"]],
+  ["creating a planned route", () => createPlannedRoute("Park", []), ["planned routes"]],
+  ["changing a planned route", () => updatePlannedRoute("p1", { name: "Wald" }), ["planned routes"]],
+  ["deleting a planned route", () => deletePlannedRoute("p1"), ["planned routes"]],
+  ["saving the profile", () => saveProfile({ workoutsPerWeek: 3 }), ["streak", "bodyweight"]],
+  ["logging bodyweight", () => logBodyweight("2026-12-05", 80), ["bodyweight"]],
+  ["logging a run", () => logManualRun({ name: null, startedAt: "2026-12-05T10:00:00Z", distanceM: 5000, durationS: 1500 }), RUN_COPIES],
+  ["importing a run file", () => importRunFile(new File(["x"], "a.gpx")), RUN_COPIES],
+  ["importing a watch workout", () => api.post("/api/runs/healthconnect", {}), RUN_COPIES],
+  ["deleting a run", () => deleteRun("r1"), RUN_COPIES],
+  [
+    "deleting a workout",
+    () => deleteWorkout("w1"),
+    ["first history page", "exercise history", "ranks", "overall rank", "records", "rank events", "XP", "streak", "readiness"],
+  ],
+];
+
+const HARMLESS: [string, () => Promise<unknown>][] = [
+  ["a sync of the unsent entries", () => postSyncBatch([])],
+  ["a route preview", () => previewPlannedRoute([])],
+  ["a routine suggestion", () => suggestExercises(["chest"])],
+  ["a new custom exercise", () => createExercise({ slug: "x", name: "X", movementPattern: "squat", isBodyweight: false })],
+  ["a new display name", () => changeDisplayName("Anna")],
+];
+
+/** A server that answers neither way until the request is aborted. */
+const silent = () => {
+  respond = (_url, init) =>
+    new Promise((_resolve, reject) => init!.signal!.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+};
+
+const readAll = async () => {
+  for (const [, read] of READABLE_OFFLINE) await read();
+};
+
+/** The names of the reads that have no copy now. */
+const withoutCopy = async () => {
+  offline();
+  const missing: string[] = [];
+  for (const [name, read] of READABLE_OFFLINE) await read().catch(() => missing.push(name));
+  return missing.sort();
+};
+
+describe("offline copy after a change", () => {
+  it.each(EDITS)("%s: a failed reload does not return the data from before", async (_name, edit, dropped) => {
+    await readAll();
+    online("after");
+
+    await edit();
+
+    expect(await withoutCopy()).toEqual([...dropped].sort());
+  });
+
+  it.each(HARMLESS)("%s keeps every copy", async (_name, write) => {
+    await readAll();
+
+    await write();
+
+    expect(await withoutCopy()).toEqual([]);
+  });
+
+  it.each([
+    ["rejected", () => status(400)],
+    ["failed on the server", () => status(500)],
+    ["sent without a connection", () => offline()],
+  ])("an edit that was %s keeps the copy", async (_name, fail) => {
+    await getRoutines();
+    fail();
+
+    await createRoutine("Push", []).catch(() => {});
+    offline();
+
+    expect(await getRoutines()).toMatchObject({ marker: "first" });
+  });
+
+  it("an edit with a 504 of a proxy has an unknown result and drops the copy", async () => {
+    await getRoutines();
+    status(504);
+
+    await createRoutine("Push", []).catch(() => {});
+    offline();
+
+    await expect(getRoutines()).rejects.toThrow("Failed to fetch");
+  });
+
+  it("an edit that timed out has an unknown result and drops the copy", async () => {
+    vi.useFakeTimers();
+    await getRoutines();
+    silent();
+
+    const edit = expect(createRoutine("Push", [])).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await edit;
+    offline();
+
+    await expect(getRoutines()).rejects.toThrow("Failed to fetch");
+  });
+
+  it("a sync that times out keeps every copy, and a slow server still gives them after 5 seconds", async () => {
+    vi.useFakeTimers();
+    await readAll();
+    silent();
+    const sync = expect(postSyncBatch([])).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await sync;
+
+    for (const [name, read] of READABLE_OFFLINE) {
+      let shown = false;
+      const result = read().then(() => (shown = true), () => {});
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(shown, name).toBe(true);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await result;
+    }
+  });
+
+  /** Answers a GET only when the test says so, and everything else at once. */
+  const holdReads = (writeAnswer: unknown = { marker: "written" }) => {
+    const held: ((response: Response) => void)[] = [];
+    respond = (_url, init) => ((init?.method ?? "GET") === "GET" ? new Promise((resolve) => held.push(resolve)) : Promise.resolve(json(writeAnswer)));
+    return held;
+  };
+
+  it("a read that was in flight during an edit does not store its older answer", async () => {
+    await getRoutines();
+    const held = holdReads();
+    const read = getRoutines();
+    await updateRoutine("r1", { name: "Pull" });
+
+    held[0]!(json({ marker: "older" }));
+    await read;
+    offline();
+
+    await expect(getRoutines()).rejects.toThrow("Failed to fetch");
+  });
+
+  it("a read that started during an edit does not store its answer either", async () => {
+    let finishWrite!: (response: Response) => void;
+    let finishRead!: (response: Response) => void;
+    respond = (_url, init) =>
+      new Promise((resolve) => ((init?.method ?? "GET") === "GET" ? (finishRead = resolve) : (finishWrite = resolve)));
+    const edit = updateRoutine("r1", { name: "Pull" });
+    const read = getRoutines();
+    finishWrite(json({}));
+    await edit;
+
+    finishRead(json({ marker: "perhaps older" }));
+    await read;
+    offline();
+
+    await expect(getRoutines()).rejects.toThrow("Failed to fetch");
+  });
+
+  it("an older read does not replace the saved profile", async () => {
+    await getProfile();
+    const held = holdReads({ workoutsPerWeek: 3 });
+    const read = getProfile();
+    await saveProfile({ workoutsPerWeek: 3 });
+
+    held[0]!(json(null));
+    await read;
+    offline();
+
+    expect(await getProfile()).toEqual({ workoutsPerWeek: 3 });
+  });
+
+  it("a read that fails after an edit does not return the data from before", async () => {
+    await getRoutines();
+    let failRead!: (err: Error) => void;
+    respond = (_url, init) =>
+      (init?.method ?? "GET") === "GET" ? new Promise((_resolve, reject) => (failRead = reject)) : Promise.resolve(json({}));
+    const read = expect(getRoutines()).rejects.toThrow("Failed to fetch");
+    await deleteRoutine("r1");
+
+    failRead(new TypeError("Failed to fetch"));
+
+    await read;
+  });
+
+  it.each([
+    ["equipment", () => saveOwnedEquipment(["kettlebell"]), getOwnedEquipment, ["kettlebell"], { equipment: ["kettlebell"] }],
+    ["gym setup", () => saveGymSetup({ plates: [] } as never), getGymSetup, { plates: [] }, { plates: [] }],
+  ])("saved %s replaces the copy", async (_name, save, read, expected, answer) => {
+    await read();
+    respond = async () => json(answer);
+    await save();
+    offline();
+
+    expect(await read()).toEqual(expected);
+  });
+});
 
 describe("offline copy", () => {
   it.each(READABLE_OFFLINE)("%s: shows the last answer while the server is unreachable", async (_name, read) => {
@@ -210,76 +418,6 @@ describe("offline copy", () => {
     );
     return state;
   };
-
-  it.each([
-    ["a write", async () => void (await api.post("/api/routines", {}))],
-    [
-      "a rejected write",
-      async () => {
-        status(500);
-        await api.patch("/api/routines/r1", {}).catch(() => {});
-      },
-    ],
-    [
-      "a write that never got an answer",
-      async () => {
-        offline();
-        await api.del("/api/routines/r1").catch(() => {});
-      },
-    ],
-    ["a run import", async () => void (await importRunFile(new File(["x"], "a.gpx")))],
-  ])("after %s, a slow read does not return the older copy", async (_name, write) => {
-    await readAndWait();
-    await write();
-    const held = hold();
-
-    const read = getRoutines();
-    const state = settled(read);
-    await vi.advanceTimersByTimeAsync(6_000);
-    expect(state.done).toBe(false);
-
-    held.answer(json({ marker: "new" }));
-    expect(await read).toMatchObject({ marker: "new" });
-  });
-
-  it("after a write, an unreachable server still gives the older copy", async () => {
-    await readAndWait();
-    await api.post("/api/routines", {});
-    offline();
-
-    expect(await getRoutines()).toMatchObject({ marker: "first" });
-  });
-
-  it("a copy from a request that started before a write counts as older than it", async () => {
-    vi.useFakeTimers();
-    const held = hold();
-    const early = getRoutines();
-    await vi.advanceTimersByTimeAsync(1_000);
-    online("write");
-    await api.post("/api/routines", {});
-    await vi.advanceTimersByTimeAsync(1_000);
-    held.answer(json({ marker: "before the write" }));
-    await early;
-    hold();
-
-    const state = settled(getRoutines());
-    await vi.advanceTimersByTimeAsync(6_000);
-
-    expect(state.done).toBe(false);
-  });
-
-  it("a read after a write gives a copy that may stand in for a slow server again", async () => {
-    await readAndWait();
-    await api.post("/api/routines", {});
-    await vi.advanceTimersByTimeAsync(1_000);
-    await getRoutines();
-    hold();
-
-    const read = getRoutines();
-    await vi.advanceTimersByTimeAsync(5_000);
-
-    expect(await read).toMatchObject({ marker: "first" });
-  });
 
   it("a saved profile replaces the copy, also the one that says there is none", async () => {
     respond = async () => json(null);

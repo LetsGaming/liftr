@@ -219,9 +219,11 @@ The outbox above handles offline *writes*. Offline *reads* have three parts:
 - The exercise catalog is kept in `localStorage` (`stores/catalogStore.ts`).
 - `lib/offlineCopy.ts` keeps the last answer of selected GETs in the IndexedDB database
   `liftr-offline`, per scope. It asks the server first, and uses the copy if the server is
-  unreachable, or has not answered after 5 seconds. The time limit does not apply to a copy from
-  before the last write of this browser (`lib/api.ts`). Logout, account deletion and a rejected
-  session empty the database.
+  unreachable, or has not answered after 5 seconds. Logout, account deletion and a rejected session
+  empty the database.
+- An edit that succeeded, or whose result is unknown after a timeout, removes the copies that it
+  makes wrong (`lib/copyInvalidation.ts`). A new editing endpoint needs an entry there.
+  `/api/sync` has none.
 - The server sends `Cache-Control: no-store` with every `/api/` answer.
 
 The services that call `getWithCopy` define what can be read offline. Detail pages of one workout,

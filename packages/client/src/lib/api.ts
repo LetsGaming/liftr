@@ -9,6 +9,7 @@
  * backend never requires a new APK. On web, this stays "" (same-origin; the existing Vite dev
  * proxy or the server's own single-origin static serving handles the rest).
  */
+import { beginEdit } from "./copyInvalidation";
 import { clearResponseCopies } from "./idb";
 import { isNative } from "./platform";
 
@@ -17,7 +18,6 @@ const USER_ID_KEY = "liftr.userId";
 const PENDING_SCOPE_KEY = "liftr.pendingScope";
 const SERVER_URL_KEY = "liftr.serverUrl";
 const SERVER_VERSION_KEY = "liftr.serverVersion";
-const LAST_WRITE_KEY = "liftr.lastWrite";
 
 export function apiBase(): string {
   return isNative() ? getServerUrl() : "";
@@ -72,16 +72,6 @@ export function setPendingScope(scope: string) {
   localStorage.setItem(PENDING_SCOPE_KEY, scope);
 }
 
-/** When a request that can change data on the server last started or ended. Stored, so that it
- *  also holds after a reload. */
-export function getLastWrite(): number {
-  return Number(localStorage.getItem(LAST_WRITE_KEY) ?? 0);
-}
-
-export function markWrite() {
-  localStorage.setItem(LAST_WRITE_KEY, String(Date.now()));
-}
-
 const sessionExpiredListeners = new Set<() => void>();
 
 /** Returns the function that removes the listener again. */
@@ -121,9 +111,7 @@ const REQUEST_TIMEOUT_MS = 20_000;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken();
-  const isWrite = (init?.method ?? "GET") !== "GET";
-  // Also before the request: the page can close before an answer arrives.
-  if (isWrite) markWrite();
+  const edit = beginEdit(init?.method ?? "GET", path);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let res: Response;
@@ -141,15 +129,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       },
     });
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError" && !init?.signal) {
+    const timedOut = err instanceof Error && err.name === "AbortError" && !init?.signal;
+    await edit?.(timedOut);
+    if (timedOut) {
       throw new ApiError(`${init?.method ?? "GET"} ${path} timed out`, 0, "timeout");
     }
     throw err;
   } finally {
     clearTimeout(timeout);
-    // Also without an answer: the server can still have made the change.
-    if (isWrite) markWrite();
   }
+  // A 504 is the timeout of a proxy, so the result is unknown.
+  await edit?.(res.ok || res.status === 504);
   if (!res.ok) {
     let detail: string | undefined;
     let code: string | undefined;
