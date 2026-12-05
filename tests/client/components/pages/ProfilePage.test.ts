@@ -520,6 +520,15 @@ describe("ProfilePage", () => {
     expect(card.text()).toContain("Andere Geräte wurden abgemeldet.");
   });
 
+  it("finishes its setup while the account cannot be loaded, as offline", async () => {
+    vi.mocked(authService.getMe).mockRejectedValue(new TypeError("Failed to fetch"));
+
+    mountWithProviders(ProfilePage);
+    await flushPromises();
+
+    expect(authService.listSessions).toHaveBeenCalled();
+  });
+
   it("lists active sessions with exactly one 'Dieses Gerät' badge and lets a non-current one be revoked", async () => {
     vi.mocked(authService.listSessions).mockResolvedValue([
       { id: "s1", createdAt: "2026-01-01", lastUsedAt: "2026-01-02", expiresAt: "2026-02-01", absoluteExpiresAt: "2026-04-01", device: { os: "Windows", browser: "Chrome" }, current: true },

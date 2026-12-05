@@ -78,14 +78,6 @@ describe("owner scope", () => {
     expect(currentScope()).toBe("");
   });
 
-  it("asks for the user with a URL that no cache can hold", async () => {
-    await login("anna");
-    await login("ben");
-    const meRequests = requested.filter((url) => url.startsWith("/api/auth/me"));
-    expect(meRequests[0]).toMatch(/\?fresh=./);
-    expect(new Set(meRequests).size).toBe(2);
-  });
-
   it("a new token never keeps the previous user id", async () => {
     await login("anna");
     setToken("token-ben");
@@ -382,7 +374,6 @@ describe("outside a secure context", () => {
     await scope.startSession("token-anna");
 
     expect(scope.currentScope()).toBe(scopeOf("anna"));
-    expect(requested.at(-1)).toMatch(/\?fresh=[0-9a-f-]{32,}$/);
   });
 });
 

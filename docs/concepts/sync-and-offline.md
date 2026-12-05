@@ -49,8 +49,7 @@ the active workout, the Health Connect scan time and the sync log each belong to
 - Records without any scope, written by older versions, go to the first user who is known after the
   update.
 - No workout starts without a session, and a session that ends drops the workout from memory.
-- The user id is stored with the token. It is read with a unique URL, so the service worker cannot
-  answer with the cached response of another user.
+- The user id is stored with the token, so the scope is known offline.
 
 ## The unsent changes screen
 
@@ -209,16 +208,25 @@ normal UI flow should never hit this branch. The check runs inside the service, 
 schema, so that the caller gets the specific `implausible_set` error. The schema bounds are wider
 and only guard against absurd input.
 
-## Service-worker caching
+## Offline reads
 
-The outbox above handles offline *writes*; a `vite-plugin-pwa`-managed service worker
-(`packages/client/vite.config.ts`) handles offline *reads*. It precaches the app shell so the PWA
-itself loads with no network at all, then applies `workbox` runtime-caching rules per request
-type: `CacheFirst` for the exercise catalog (`/api/exercises`) and exercise images (`/images/`),
-`StaleWhileRevalidate` for other `/api/` GET requests (serve the last-known copy instantly, refresh
-it in the background), and dedicated `CacheFirst` rules with expiration for OSM/Esri map tiles used
-by run-tracking's map features. This is the other half of "offline-first" alongside the sync
-outbox: writes queue and replay, reads fall back to whatever was last cached.
+The outbox above handles offline *writes*. Offline *reads* have three parts:
+
+- The service worker (`packages/client/vite.config.ts`) precaches the app shell, and has
+  `CacheFirst` rules for exercise images and map tiles. It has no rule for `/api/`: its caches are
+  keyed by URL only. On activation it deletes the API caches of earlier versions
+  (`packages/client/public/sw-purge.js`).
+- The exercise catalog is kept in `localStorage` (`stores/catalogStore.ts`).
+- `lib/offlineCopy.ts` keeps the last answer of selected GETs in the IndexedDB database
+  `liftr-offline`, per scope. It asks the server first, and uses the copy if the server is
+  unreachable or too slow to answer. Logout and account deletion empty the database.
+
+The services that call `getWithCopy` define what can be read offline. Detail pages of one workout,
+run or planned route, older history pages and account data need the server.
+
+## A page that is open during a deploy
+
+Its lazy chunks no longer exist. `lib/chunkReload.ts` reloads the page once.
 
 ## Further reading
 

@@ -349,11 +349,16 @@ onMounted(async () => {
   );
   void bodyweight.load();
   if (!settingsStore.profileLoaded) void settingsStore.load();
-  me.value = await getMe();
-  displayNameInput.value = me.value.name;
-  usernameInput.value = me.value.username;
-  if (me.value.role === "owner") {
-    members.value = await listMembers();
+  try {
+    me.value = await getMe();
+    displayNameInput.value = me.value.name;
+    usernameInput.value = me.value.username;
+    if (me.value.role === "owner") {
+      members.value = await listMembers();
+    }
+  } catch (err) {
+    // The account data has no offline copy: its cards stay empty.
+    console.warn("loading the account failed", err);
   }
   void loadSessions();
   if (isAndroidPlatform) void checkForAppUpdate();

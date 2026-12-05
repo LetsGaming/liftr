@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface XpResponse {
   totalXp: number;
@@ -9,5 +9,5 @@ export interface XpResponse {
 }
 
 export function getXp(): Promise<XpResponse> {
-  return api.get<XpResponse>("/api/xp");
+  return getWithCopy<XpResponse>("/api/xp");
 }

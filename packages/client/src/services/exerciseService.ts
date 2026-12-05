@@ -2,6 +2,7 @@
  *  directly (see vue.md: external communication is routed through a dedicated service module). */
 import type { TieredRequirement } from "@liftr/shared";
 import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface CatalogExercise {
   id: string;
@@ -42,7 +43,7 @@ export interface ExerciseHistorySet {
 }
 
 export async function getExerciseHistory(exerciseId: string): Promise<ExerciseHistorySet[]> {
-  const { sets } = await api.get<{ sets: ExerciseHistorySet[] }>(`/api/exercises/${exerciseId}/history`);
+  const { sets } = await getWithCopy<{ sets: ExerciseHistorySet[] }>(`/api/exercises/${exerciseId}/history`);
   return sets;
 }
 

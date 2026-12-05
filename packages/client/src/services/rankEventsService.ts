@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface RankEventsByWeekday {
   /** JS `Date.getDay()`-indexed: 0 = Sunday ... 6 = Saturday. */
@@ -10,5 +10,5 @@ export interface RankEventsByWeekday {
 }
 
 export function getRankEvents(): Promise<RankEventsByWeekday[]> {
-  return api.get<RankEventsByWeekday[]>("/api/rank-events");
+  return getWithCopy<RankEventsByWeekday[]>("/api/rank-events");
 }

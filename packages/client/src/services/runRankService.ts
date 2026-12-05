@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 /** Mirrors `routes/runRanks.ts`'s response shape: one row per rank bucket (a running category,
  *  or "all" for a single-speed activity's one bucket) with a computed rank. */
@@ -47,13 +47,13 @@ export interface RunOverallRankResponse {
 /** `activityType` is required (not defaulted): same "no silent single-ladder default" rule the
  *  server repository layer follows, so a caller can't forget to ask for walk/hike ranks. */
 export function getRunRanks(activityType: string): Promise<RunRankRow[]> {
-  return api.get<RunRankRow[]>(`/api/runs/ranks?activityType=${activityType}`);
+  return getWithCopy<RunRankRow[]>(`/api/runs/ranks?activityType=${activityType}`);
 }
 
 export function getRunPrs(): Promise<RunPrListItem[]> {
-  return api.get<RunPrListItem[]>("/api/runs/prs");
+  return getWithCopy<RunPrListItem[]>("/api/runs/prs");
 }
 
 export function getRunOverallRank(): Promise<RunOverallRankResponse> {
-  return api.get<RunOverallRankResponse>("/api/runs/overall-rank");
+  return getWithCopy<RunOverallRankResponse>("/api/runs/overall-rank");
 }

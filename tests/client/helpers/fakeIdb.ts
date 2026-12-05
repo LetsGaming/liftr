@@ -1,7 +1,7 @@
 /** In-memory stand-in for the `idb` package, so tests run the real lib/idb.ts. `fail` makes the
  *  next writing transaction reject, like a full or broken disk. */
 export const fakeIdb = {
-  stores: { outbox: new Map<string, unknown>(), activeWorkout: new Map<string, unknown>() } as Record<string, Map<string, unknown>>,
+  stores: { outbox: new Map<string, unknown>(), activeWorkout: new Map<string, unknown>(), responses: new Map<string, unknown>() } as Record<string, Map<string, unknown>>,
   fail: false,
   reset() {
     for (const store of Object.values(this.stores)) store.clear();
@@ -24,7 +24,10 @@ const getAll = (store: string) => Promise.resolve(clone(Array.from(fakeIdb.store
 const getAllKeys = (store: string) => Promise.resolve(Array.from(fakeIdb.stores[store]!.keys()));
 const del = (store: string, key: string) => Promise.resolve(void fakeIdb.stores[store]!.delete(key));
 
+const clear = (store: string) => Promise.resolve(fakeIdb.stores[store]!.clear());
+
 export const openDB = async () => ({
+  clear,
   put,
   get,
   getAll,

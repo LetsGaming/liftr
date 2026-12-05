@@ -1,4 +1,5 @@
 import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
 
@@ -15,7 +16,7 @@ export interface ProfileInput extends Profile {
 }
 
 export function getProfile(): Promise<Profile | null> {
-  return api.get<Profile | null>("/api/settings/profile");
+  return getWithCopy<Profile | null>("/api/settings/profile");
 }
 
 export function saveProfile(input: ProfileInput): Promise<Profile> {
@@ -23,7 +24,7 @@ export function saveProfile(input: ProfileInput): Promise<Profile> {
 }
 
 export async function getOwnedEquipment(): Promise<string[] | null> {
-  const { equipment } = await api.get<{ equipment: string[] | null }>("/api/settings/equipment");
+  const { equipment } = await getWithCopy<{ equipment: string[] | null }>("/api/settings/equipment");
   return equipment;
 }
 
@@ -53,7 +54,7 @@ export interface GymSetup {
 }
 
 export function getGymSetup(): Promise<GymSetup | null> {
-  return api.get<GymSetup | null>("/api/settings/gym");
+  return getWithCopy<GymSetup | null>("/api/settings/gym");
 }
 
 export function saveGymSetup(input: GymSetup): Promise<GymSetup> {

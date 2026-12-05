@@ -1,9 +1,6 @@
 /**
- * Exercise catalog. The Workbox CacheFirst rule in vite.config.ts already
- * caches the raw /api/exercises response for offline GETs; this store additionally keeps the
- * parsed result in memory for the session and in localStorage as a synchronous fallback so the
- * workout screen has something to render even before the first fetch resolves on a cold offline
- * start (Workbox cache reads are async and there's no point blocking first paint on them).
+ * Exercise catalog. The result stays in memory for the session and in localStorage, which is the
+ * offline copy: the workout screen renders from it before the first fetch resolves.
  */
 import { defineStore } from "pinia";
 import { getExercises, type CatalogExercise } from "../services/exerciseService";

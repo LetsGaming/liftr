@@ -1,4 +1,5 @@
 import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface HistoryItem {
   kind: "workout" | "run";
@@ -14,6 +15,6 @@ export interface HistoryPage {
 }
 
 export function getHistoryPage(cursor?: string | null): Promise<HistoryPage> {
-  const query = cursor ? `?limit=20&cursor=${encodeURIComponent(cursor)}` : "?limit=20";
-  return api.get<HistoryPage>(`/api/history${query}`);
+  if (!cursor) return getWithCopy<HistoryPage>("/api/history?limit=20");
+  return api.get<HistoryPage>(`/api/history?limit=20&cursor=${encodeURIComponent(cursor)}`);
 }

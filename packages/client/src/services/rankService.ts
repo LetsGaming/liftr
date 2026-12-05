@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface RankRow {
   exerciseId: string;
@@ -19,5 +19,5 @@ export interface RankRow {
 }
 
 export function getRanks(): Promise<RankRow[]> {
-  return api.get<RankRow[]>("/api/ranks");
+  return getWithCopy<RankRow[]>("/api/ranks");
 }

@@ -1,5 +1,6 @@
 import type { SetKind } from "@liftr/shared";
 import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface SetTarget {
   reps: number;
@@ -72,7 +73,7 @@ export interface RoutineExerciseInput {
 }
 
 export function getRoutines(): Promise<Routine[]> {
-  return api.get<Routine[]>("/api/routines");
+  return getWithCopy<Routine[]>("/api/routines");
 }
 
 export function createRoutine(name: string, exercises: RoutineExerciseInput[]): Promise<Routine> {

@@ -9,6 +9,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { reactive } from "vue";
 import RouteList from "~client/components/route/RouteList.vue";
 import RouteWizard from "~client/components/route/RouteWizard.vue";
+import { getRunDetail } from "~client/services/runService";
 import RunsPage from "~client/pages/RunsPage.vue";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 
@@ -34,6 +35,11 @@ const runsStore = reactive({
 });
 vi.mock("~client/stores/runsStore", () => ({
   useRunsStore: () => runsStore,
+}));
+
+vi.mock("~client/services/runService", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~client/services/runService")>()),
+  getRunDetail: vi.fn(),
 }));
 
 const RouteListStub = { template: "<div class='route-list-stub' />" };
@@ -70,6 +76,20 @@ describe("RunsPage", () => {
     await flushPromises();
 
     expect(wrapper.findComponent(RouteWizard).exists()).toBe(true);
+  });
+
+  it("opens the route wizard while the latest run cannot be loaded, as offline", async () => {
+    vi.mocked(getRunDetail).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    runsStore.runs = [{ id: "r1", source: "gpx" } as RunSummary];
+    const wrapper = mountWithProviders(RunsPage, { global: { stubs: STUBS } });
+    await flushPromises();
+
+    await wrapper.findComponent(RouteList).vm.$emit("create");
+    await flushPromises();
+
+    expect(getRunDetail).toHaveBeenCalledWith("r1");
+    expect(wrapper.findComponent(RouteWizard).exists()).toBe(true);
+    runsStore.runs = [];
   });
 
   it("opens the route wizard in edit mode when RouteList emits edit", async () => {

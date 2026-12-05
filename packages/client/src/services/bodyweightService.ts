@@ -1,4 +1,5 @@
 import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface BodyweightEntry {
   id: string;
@@ -7,7 +8,7 @@ export interface BodyweightEntry {
 }
 
 export function getBodyweightLogs(): Promise<BodyweightEntry[]> {
-  return api.get<BodyweightEntry[]>("/api/bodyweight");
+  return getWithCopy<BodyweightEntry[]>("/api/bodyweight");
 }
 
 export function logBodyweight(date: string, weightKg: number): Promise<BodyweightEntry> {

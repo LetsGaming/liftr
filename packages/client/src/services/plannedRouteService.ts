@@ -1,4 +1,5 @@
 import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface Waypoint {
   lat: number;
@@ -44,7 +45,7 @@ export interface RoutePreview {
 }
 
 export function getPlannedRoutes(): Promise<PlannedRoute[]> {
-  return api.get<PlannedRoute[]>("/api/planned-routes");
+  return getWithCopy<PlannedRoute[]>("/api/planned-routes");
 }
 
 export function getPlannedRouteDetail(id: string): Promise<PlannedRouteDetail> {

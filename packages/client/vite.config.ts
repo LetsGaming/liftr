@@ -3,15 +3,75 @@ import { fileURLToPath } from "node:url";
 import vueI18n from "@intlify/unplugin-vue-i18n/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
-import { VitePWA } from "vite-plugin-pwa";
+import { VitePWA, type VitePWAOptions } from "vite-plugin-pwa";
 
 const pkg = JSON.parse(readFileSync(fileURLToPath(new URL("./package.json", import.meta.url)), "utf8")) as {
   version: string;
 };
 
+export const workbox = {
+  globPatterns: ["**/*.{js,css,html,svg,woff2,png}"],
+  // Without this, workbox's default NavigationRoute answers *every* navigation with the
+  // precached app shell: so opening /api/health or an /images/ URL directly in a browser
+  // returns the onboarding page instead of the real response.
+  navigateFallbackDenylist: [/^\/api\//, /^\/images\//],
+  // Deletes the API caches of earlier versions.
+  importScripts: ["sw-purge.js"],
+  // No rule for /api/: these caches are keyed by URL only, so they would keep stale answers and give
+  // one user's data to the next. lib/offlineCopy.ts and the stores hold the offline copies.
+  runtimeCaching: [
+    {
+      urlPattern: /\/images\//,
+      handler: "CacheFirst",
+      options: { cacheName: "liftr-images" },
+    },
+    // OSM route/run map tiles (RunMap.vue, RouteMapEditor.vue, RouteThumbnail.vue) were
+    // entirely uncached before this: every mount re-fetched every tile from
+    // tile.openstreetmap.org, with no offline story at all. Cross-origin, so the pattern
+    // matches the full URL rather than just a path.
+    {
+      urlPattern: /^https:\/\/tile\.openstreetmap\.org\//,
+      handler: "CacheFirst",
+      options: {
+        cacheName: "osm-tiles",
+        expiration: { maxEntries: 300, maxAgeSeconds: 30 * 24 * 3600 },
+        cacheableResponse: { statuses: [0, 200] },
+      },
+    },
+    // Esri street/place-name labels overlay for satellite mode (lib/leafletTheme.ts's
+    // createLabelsTileLayer): a more specific pattern than the arcgisonline.com rule below,
+    // and listed first so it wins the match: without its own rule, every label tile would
+    // count against esri-satellite-tiles' 150-entry budget too, roughly halving how much
+    // imagery actually stays cached. Label PNGs are much lighter than imagery, so a bigger
+    // entry count costs comparatively little offline storage.
+    {
+      urlPattern: /^https:\/\/server\.arcgisonline\.com\/.*\/Reference\/World_Transportation\//,
+      handler: "CacheFirst",
+      options: {
+        cacheName: "esri-labels-tiles",
+        expiration: { maxEntries: 300, maxAgeSeconds: 30 * 24 * 3600 },
+        cacheableResponse: { statuses: [0, 200] },
+      },
+    },
+    // Esri World Imagery satellite basemap (lib/leafletTheme.ts's createSatelliteTileLayer,
+    // toggled via BasemapToggle.vue): its own cache entry, same reasoning as the OSM rule
+    // above, since a different tile host isn't covered by that pattern. Lower maxEntries
+    // than OSM's: satellite JPEGs run several times heavier per tile than OSM's PNGs, so an
+    // equal entry count would use noticeably more offline storage for the same coverage.
+    {
+      urlPattern: /^https:\/\/server\.arcgisonline\.com\//,
+      handler: "CacheFirst",
+      options: {
+        cacheName: "esri-satellite-tiles",
+        expiration: { maxEntries: 150, maxAgeSeconds: 30 * 24 * 3600 },
+        cacheableResponse: { statuses: [0, 200] },
+      },
+    },
+  ],
+} satisfies VitePWAOptions["workbox"];
+
 // Client shell (plan 1.2): Vue 3 PWA, offline-first (plan 1.3). The service worker precaches
-// the app shell; catalog + images use CacheFirst; API GETs use StaleWhileRevalidate, so the
-// core logging loop keeps working with no signal (audit's "gym basement" requirement).
+// the app shell and caches images and map tiles, never API answers.
 export default defineConfig(({ command }) => ({
   resolve: command === "serve" ? { conditions: ["development"] } : undefined,
   // See src/vite-env.d.ts: useAppUpdate.ts reads this as the app version on platforms with no
@@ -26,72 +86,7 @@ export default defineConfig(({ command }) => ({
     vueI18n({ include: [fileURLToPath(new URL("./src/locales/*.yaml", import.meta.url))] }),
     VitePWA({
       registerType: "autoUpdate",
-      workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,woff2,png}"],
-        // Without this, workbox's default NavigationRoute answers *every* navigation with the
-        // precached app shell: so opening /api/health or an /images/ URL directly in a browser
-        // returns the onboarding page instead of the real response.
-        navigateFallbackDenylist: [/^\/api\//, /^\/images\//],
-        runtimeCaching: [
-          {
-            urlPattern: /\/api\/exercises/,
-            handler: "CacheFirst",
-            options: { cacheName: "liftr-catalog" },
-          },
-          {
-            urlPattern: /\/images\//,
-            handler: "CacheFirst",
-            options: { cacheName: "liftr-images" },
-          },
-          {
-            urlPattern: /\/api\//,
-            handler: "StaleWhileRevalidate",
-            options: { cacheName: "liftr-api" },
-          },
-          // OSM route/run map tiles (RunMap.vue, RouteMapEditor.vue, RouteThumbnail.vue) were
-          // entirely uncached before this: every mount re-fetched every tile from
-          // tile.openstreetmap.org, with no offline story at all. Cross-origin, so the pattern
-          // matches the full URL rather than just a path.
-          {
-            urlPattern: /^https:\/\/tile\.openstreetmap\.org\//,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "osm-tiles",
-              expiration: { maxEntries: 300, maxAgeSeconds: 30 * 24 * 3600 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          // Esri street/place-name labels overlay for satellite mode (lib/leafletTheme.ts's
-          // createLabelsTileLayer): a more specific pattern than the arcgisonline.com rule below,
-          // and listed first so it wins the match: without its own rule, every label tile would
-          // count against esri-satellite-tiles' 150-entry budget too, roughly halving how much
-          // imagery actually stays cached. Label PNGs are much lighter than imagery, so a bigger
-          // entry count costs comparatively little offline storage.
-          {
-            urlPattern: /^https:\/\/server\.arcgisonline\.com\/.*\/Reference\/World_Transportation\//,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "esri-labels-tiles",
-              expiration: { maxEntries: 300, maxAgeSeconds: 30 * 24 * 3600 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          // Esri World Imagery satellite basemap (lib/leafletTheme.ts's createSatelliteTileLayer,
-          // toggled via BasemapToggle.vue): its own cache entry, same reasoning as the OSM rule
-          // above, since a different tile host isn't covered by that pattern. Lower maxEntries
-          // than OSM's: satellite JPEGs run several times heavier per tile than OSM's PNGs, so an
-          // equal entry count would use noticeably more offline storage for the same coverage.
-          {
-            urlPattern: /^https:\/\/server\.arcgisonline\.com\//,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "esri-satellite-tiles",
-              expiration: { maxEntries: 150, maxAgeSeconds: 30 * 24 * 3600 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
-      },
+      workbox,
       manifest: {
         name: "Liftr",
         short_name: "Liftr",

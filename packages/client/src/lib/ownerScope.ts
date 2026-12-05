@@ -7,7 +7,7 @@
  * (lib/syncQueue.ts). Records without any scope come from older versions.
  */
 import { api, apiBase, getPendingScope, getToken, getUserId, setPendingScope, setToken, setUserId } from "./api";
-import { newPendingScope, randomId } from "./id";
+import { newPendingScope } from "./id";
 import { moveRecords } from "./idb";
 
 export const LAST_CHECK_KEY = "liftr.healthconnect.lastCheck";
@@ -62,10 +62,8 @@ async function adoptRecords(scope: string) {
   }
 }
 
-/** The account of the current token, never from a cache: the service worker caches GET /api/* by
- *  URL, not by token, and a URL that was never requested before cannot be answered with another
- *  user's cached response. */
-export const fetchOwner = () => api.get<{ id: string; name: string; username: string }>(`/api/auth/me?fresh=${randomId()}`);
+/** The account of the current token. */
+export const fetchOwner = () => api.get<{ id: string; name: string; username: string }>("/api/auth/me");
 
 /** Asks the server who owns the current token. */
 export async function refreshOwner(): Promise<void> {

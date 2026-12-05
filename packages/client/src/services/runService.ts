@@ -1,4 +1,5 @@
 import { api, apiBase, getToken } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface RunPoint {
   idx: number;
@@ -42,7 +43,7 @@ export interface RunDetail extends RunSummary {
 }
 
 export function getRuns(): Promise<RunSummary[]> {
-  return api.get<RunSummary[]>("/api/runs");
+  return getWithCopy<RunSummary[]>("/api/runs");
 }
 
 export function getRunDetail(id: string): Promise<RunDetail> {

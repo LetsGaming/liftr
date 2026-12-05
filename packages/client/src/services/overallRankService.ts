@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface OverallRankBand {
   tier: string;
@@ -12,5 +12,5 @@ export interface OverallRankResponse {
 }
 
 export function getOverallRank(): Promise<OverallRankResponse> {
-  return api.get<OverallRankResponse>("/api/overall-rank");
+  return getWithCopy<OverallRankResponse>("/api/overall-rank");
 }

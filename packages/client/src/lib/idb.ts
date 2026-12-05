@@ -6,8 +6,10 @@
  * Every record belongs to one scope (lib/ownerScope.ts): outbox items carry it, and each scope has
  * its own active workout. Records without a scope come from older versions. A session whose user is
  * still unknown reads such a workout, and its first write replaces it.
+ * A second database, `liftr-offline`, holds copies of server answers (lib/offlineCopy.ts). It can be
+ * emptied at any time, and its changes never touch the database with the unsent data.
  * This is the only place raw IndexedDB access happens: everything else goes through the
- * Pinia stores in ./stores/.
+ * Pinia stores in ./stores/, or lib/offlineCopy.ts for the copies.
  */
 import type { SyncItem } from "@liftr/shared";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
@@ -38,6 +40,30 @@ function getDb() {
     },
   });
   return dbPromise;
+}
+
+let copyDbPromise: Promise<IDBPDatabase> | null = null;
+
+function getCopyDb() {
+  copyDbPromise ??= openDB("liftr-offline", 1, {
+    upgrade(db) {
+      db.createObjectStore("responses");
+    },
+  });
+  return copyDbPromise;
+}
+
+export async function saveResponseCopy(key: string, value: unknown) {
+  await (await getCopyDb()).put("responses", value, key);
+}
+
+/** `undefined` without a copy. */
+export async function loadResponseCopy<T>(key: string): Promise<T | undefined> {
+  return (await (await getCopyDb()).get("responses", key)) as T | undefined;
+}
+
+export async function clearResponseCopies() {
+  await (await getCopyDb()).clear("responses");
 }
 
 const UNSCOPED_WORKOUT_KEY = "current";

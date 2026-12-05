@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface PrListItem {
   id: string;
@@ -12,5 +12,5 @@ export interface PrListItem {
 }
 
 export function getPrs(): Promise<PrListItem[]> {
-  return api.get<PrListItem[]>("/api/prs");
+  return getWithCopy<PrListItem[]>("/api/prs");
 }

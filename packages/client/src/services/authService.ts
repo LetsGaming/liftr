@@ -1,4 +1,5 @@
 import { api } from "../lib/api";
+import { clearResponseCopies } from "../lib/idb";
 import { clearSession } from "../lib/ownerScope";
 
 export interface Me {
@@ -20,6 +21,12 @@ export function getMe(): Promise<Me> {
   return api.get<Me>("/api/auth/me");
 }
 
+/** The copies of server answers leave the device with the user. Unsent entries stay. */
+async function endSession() {
+  clearSession();
+  await clearResponseCopies().catch((err) => console.warn("removing offline copies failed", err));
+}
+
 /** Never fails: without a connection the server session stays until it expires. */
 export async function logout(): Promise<void> {
   try {
@@ -27,7 +34,7 @@ export async function logout(): Promise<void> {
   } catch (err) {
     console.warn("logout request failed", err);
   } finally {
-    clearSession();
+    await endSession();
   }
 }
 
@@ -61,7 +68,7 @@ export function getRecentErrors(): Promise<ErrorLogEntry[]> {
 
 export async function deleteMyAccount(): Promise<void> {
   await api.del("/api/auth/me");
-  clearSession();
+  await endSession();
 }
 
 export function changeDisplayName(name: string): Promise<Me> {

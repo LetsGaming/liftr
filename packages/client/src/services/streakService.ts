@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface StreakStatus {
   streak: number;
@@ -6,5 +6,5 @@ export interface StreakStatus {
 }
 
 export function getStreak(): Promise<StreakStatus> {
-  return api.get<StreakStatus>("/api/streak");
+  return getWithCopy<StreakStatus>("/api/streak");
 }

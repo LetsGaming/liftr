@@ -37,8 +37,8 @@ async function openNewRouteWizard() {
   // fallback; RouteMapEditor.vue's own useLastKnownLocation() chain only reaches this far.
   const gpsRun = runsStore.runs.find((r) => r.source !== "manual");
   if (gpsRun) {
-    const detail = await getRunDetail(gpsRun.id);
-    initialCenter.value = detail.points[0] ? { lat: detail.points[0].lat, lon: detail.points[0].lon } : undefined;
+    const detail = await getRunDetail(gpsRun.id).catch(() => null);
+    initialCenter.value = detail?.points[0] ? { lat: detail.points[0].lat, lon: detail.points[0].lon } : undefined;
   } else {
     initialCenter.value = undefined;
   }

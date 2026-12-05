@@ -20,9 +20,10 @@ anything that errors stays queued for the next flush. Flush is triggered opportu
 `online`/`focus` browser events, on Capacitor `resume`/network-change on native, and
 fire-and-forget after every enqueue) and is always best-effort: it never blocks the UI.
 
-The service worker layer (`packages/client/vite.config.ts`) complements this at the HTTP-caching
-level: the app shell is precached, the exercise catalog and images use `CacheFirst`, and other API
-GETs use `StaleWhileRevalidate`, so reads keep working offline too, not just writes.
+The service worker (`packages/client/vite.config.ts`) precaches the app shell and caches images and
+map tiles. It never caches API answers: its caches are keyed by URL only, which served stale data
+and, on a shared browser, another user's data. Offline reads come from copies in IndexedDB that are
+stored per server and user (`packages/client/src/lib/offlineCopy.ts`).
 
 The outbox batches requests in chunks of 150 (`SYNC_CHUNK_SIZE`), comfortably under the server's
 200-item-per-request cap (`routes/sync.ts`), added after a real bug where an extended offline

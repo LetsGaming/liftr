@@ -11,6 +11,7 @@ cut.
 
 ### Changed
 
+- Offline, the web app no longer shows the details of a single workout, run or planned route, older history pages or your account data. Routines, ranks, records, settings, the latest history and the other overview lists still show what this device loaded last, and now also in the Android app. Open each screen once with a connection after this update, because the update removes the old stored data.
 - The server image now runs on Node 26, the current long-term support release, and running Liftr from source needs Node 22.22.2 or newer. Docker users only need to update as usual.
 - Before you update, keep free disk space of at least twice the size of the database plus room for the new automatic copy, because the first start rewrites most of your data tables. From now on, Liftr saves a copy of the database in a `backups` folder next to it before an update changes the database, and keeps the last 3 copies. These copies contain password hashes. If a copy cannot be saved, or the update fails while the copy takes up space, Liftr logs a warning and updates without a copy, so keep your own backup too.
 - Breaking: Docker Compose now publishes Liftr to the server machine only, so phones, other computers and a proxy on another machine cannot connect until you set `LIFTR_HOST_BIND`. Set it to `0.0.0.0` in `.env` to allow them again.
@@ -24,6 +25,8 @@ cut.
 
 ### Fixed
 
+- Security: the web app no longer shows old data, or the data of another person who used the same browser. New exercises, sets and settings now appear at once, and an ended login now leads to the login screen. The app asks the server first and uses data stored on the device, separately for each account, only when the server cannot be reached or does not answer for 5 seconds. Logging out removes these copies.
+- After a server update, an open tab no longer ignores taps on screens that it can no longer load, and reloads once instead.
 - A server database from the first releases no longer makes the server stop at every start. This applies to databases created before version 1.3.0: the server first saves a copy in a `backups` folder next to the database and then upgrades it without removing any entries. A login from those versions now ends 90 days after you signed in, and one that had no expiry date also ends 30 days after its last use.
 - Long GPS activities of more than about an hour of recording now save completely, instead of failing and leaving a run without its track. This also applies to long planned routes.
 - A long watch workout is no longer rejected as too large.

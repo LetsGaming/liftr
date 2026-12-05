@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { installChunkReload } from "./lib/chunkReload";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -124,6 +125,8 @@ export const router = createRouter({
     },
   ],
 });
+
+installChunkReload(router);
 
 // Blank-flash fix: App.vue wraps <RouterView> in <Transition mode="out-in"> (load-bearing for
 // every other page transition: do not remove). With mode="out-in" the outgoing page fully

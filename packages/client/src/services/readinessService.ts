@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { getWithCopy } from "../lib/offlineCopy";
 
 export interface MuscleLastTrained {
   slug: string;
@@ -7,5 +7,5 @@ export interface MuscleLastTrained {
 }
 
 export function getReadiness(): Promise<MuscleLastTrained[]> {
-  return api.get<MuscleLastTrained[]>("/api/readiness");
+  return getWithCopy<MuscleLastTrained[]>("/api/readiness");
 }
