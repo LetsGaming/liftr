@@ -25,7 +25,7 @@ cut.
 
 ### Fixed
 
-- Security: the web app no longer shows old data, or the data of another person who used the same browser. New exercises, sets and settings now appear at once, and an ended login now leads to the login screen. The app asks the server first and uses data stored on the device, separately for each account, only when the server cannot be reached or does not answer for 5 seconds. Logging out removes these copies.
+- Security: the web app no longer shows old data, or the data of another person who used the same browser. New sets and settings now appear at once, and an ended login now leads to the login screen. The app asks the server first and uses data stored on the device, separately for each account, only when the server cannot be reached or does not answer for 5 seconds. Logging out removes these copies.
 - After a server update, an open tab no longer ignores taps on screens that it can no longer load, and reloads once instead.
 - A server database from the first releases no longer makes the server stop at every start. This applies to databases created before version 1.3.0: the server first saves a copy in a `backups` folder next to the database and then upgrades it without removing any entries. A login from those versions now ends 90 days after you signed in, and one that had no expiry date also ends 30 days after its last use.
 - Long GPS activities of more than about an hour of recording now save completely, instead of failing and leaving a run without its track. This also applies to long planned routes.
