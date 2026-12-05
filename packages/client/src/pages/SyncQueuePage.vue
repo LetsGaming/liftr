@@ -7,6 +7,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import Button from "../components/base/Button.vue";
 import EmptyNote from "../components/base/EmptyNote.vue";
+import { useLiveRunRecovery } from "../composables/useLiveRunRecovery";
 import BasePage from "../components/patterns/BasePage.vue";
 import { getUserId } from "../lib/api";
 import type { OutboxItem } from "../lib/idb";
@@ -17,6 +18,7 @@ import { isStuck, useSyncStore } from "../stores/syncStore";
 
 const { t, locale } = useI18n();
 const sync = useSyncStore();
+const recovery = useLiveRunRecovery();
 
 const queue = ref<SyncQueue | null>(null);
 const busy = ref(false);
@@ -87,6 +89,7 @@ const confirm = (group: RecordGroup) => {
   confirming.value = null;
   return run(async () => {
     if (!(await claimGroup(group, target))) throw new Error("session changed");
+    await recovery.refresh();
     await sync.refreshPendingCount();
     await sync.flushAfterCurrent();
   }, "syncQueuePage.actionFailed");
@@ -124,8 +127,9 @@ function errorLine({ rejectedError }: OutboxItem): string {
 
 const oldAddress = (group: RecordGroup) => parseScope(group.scope).origin;
 
-/** A workout that cannot move, because the account has its own, leaves nothing to do. */
-const canTake = (group: RecordGroup) => group.items.length > 0 || !queue.value?.hasOwnWorkout;
+/** A workout or run that cannot move, because the account has its own, leaves nothing to do. */
+const canTake = (group: RecordGroup) =>
+  group.items.length > 0 || (group.hasWorkout && !queue.value?.hasOwnWorkout) || (group.hasRun && !queue.value?.hasOwnRun);
 </script>
 
 <template>
@@ -166,6 +170,7 @@ const canTake = (group: RecordGroup) => group.items.length > 0 || !queue.value?.
             </li>
           </ul>
           <p v-if="group.hasWorkout" class="hint">{{ t("syncQueuePage.group.workout") }}</p>
+          <p v-if="group.hasRun" class="hint">{{ t("syncQueuePage.group.run") }}</p>
 
           <div v-if="confirming?.scope === group.scope" class="confirm">
             <div class="warning" role="alert" data-warning>
@@ -174,6 +179,7 @@ const canTake = (group: RecordGroup) => group.items.length > 0 || !queue.value?.
               </p>
               <p v-else>{{ t("syncQueuePage.unassigned.warning", { account: confirming.account }) }}</p>
               <p v-if="group.hasWorkout && queue?.hasOwnWorkout">{{ t("syncQueuePage.group.ownWorkout") }}</p>
+              <p v-if="group.hasRun && queue?.hasOwnRun">{{ t("syncQueuePage.group.ownRun") }}</p>
             </div>
             <div class="actions">
               <Button :disabled="busy" data-confirm @click="confirm(group)">{{ t(`syncQueuePage.${section.kind}.confirm`) }}</Button>
@@ -182,6 +188,7 @@ const canTake = (group: RecordGroup) => group.items.length > 0 || !queue.value?.
           </div>
           <template v-else>
             <p v-if="group.hasWorkout && queue?.hasOwnWorkout" class="hint">{{ t("syncQueuePage.group.ownWorkout") }}</p>
+            <p v-if="group.hasRun && queue?.hasOwnRun" class="hint">{{ t("syncQueuePage.group.ownRun") }}</p>
             <Button
               v-if="canTake(group)"
               variant="secondary"

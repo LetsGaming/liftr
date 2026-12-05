@@ -8,6 +8,7 @@
  */
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { Geolocation, type Position } from "@capacitor/geolocation";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import { t } from "../i18n";
 import { deleteLiveRunFixes, loadLiveRunFixes, saveLiveRunFix } from "./idb";
 import { isAndroid } from "./platform";
@@ -25,9 +26,15 @@ export interface RawFix {
 export interface RecorderEvents {
   onUpdate: () => void;
   onSignalLost: () => void;
+  /** `problem()` may answer differently now. */
+  onStateChange: () => void;
 }
 
-export type RecorderErrorCode = "permission_denied" | "precise_location_needed" | "gps_disabled";
+/** Why a recording that should go on records nothing. */
+export type RecorderProblem = "gps_disabled" | "write_failed" | "stopped";
+
+const RECORDER_ERROR_CODES = ["permission_denied", "precise_location_needed", "gps_disabled", "recorder_busy"] as const;
+export type RecorderErrorCode = (typeof RECORDER_ERROR_CODES)[number];
 
 export class RecorderError extends Error {
   constructor(readonly code: RecorderErrorCode) {
@@ -37,13 +44,16 @@ export class RecorderError extends Error {
 
 export interface RunRecorder {
   requestPermission(): Promise<void>;
-  /** Records into the log of `session`. A second call for the same session changes nothing. */
+  /** Records into the log of `session`. A second call for the same session changes nothing, and a
+   *  recording of another session is never taken over. */
   start(session: string, events: RecorderEvents): Promise<void>;
   /** Whether a recording of `session` goes on without a screen. */
   isRecording(session: string): Promise<boolean>;
   /** Listens again to a recording that went on without this screen. false if none records. */
   attach(session: string, events: RecorderEvents): Promise<boolean>;
-  stop(): Promise<void>;
+  /** Stops the recording of `session`, or without one whatever records. */
+  stop(session?: string): Promise<void>;
+  problem(session: string): Promise<RecorderProblem | null>;
   /** The screen goes away. A recording that can go on without it does so. */
   detach(): Promise<void>;
   readAfter(session: string, id: number): Promise<RawFix[]>;
@@ -51,12 +61,19 @@ export interface RunRecorder {
 }
 
 interface NativeRunRecorder {
-  start(options: { session: string; title: string; text: string; channelName: string }): Promise<void>;
-  stop(): Promise<void>;
-  status(): Promise<{ running: boolean; session: string | null }>;
+  start(options: {
+    session: string;
+    title: string;
+    text: string;
+    channelName: string;
+    gpsOffText: string;
+    writeFailedText: string;
+  }): Promise<void>;
+  stop(options: { session?: string }): Promise<void>;
+  status(): Promise<{ running: boolean; session: string | null; gpsEnabled: boolean; writeFailed: boolean }>;
   readAfter(options: { session: string; id: number }): Promise<{ fixes: RawFix[] }>;
   clear(options: { session: string }): Promise<void>;
-  addListener(event: "fix", listener: () => void): Promise<PluginListenerHandle>;
+  addListener(event: "fix" | "state", listener: () => void): Promise<PluginListenerHandle>;
 }
 
 const NativeRecorder = registerPlugin<NativeRunRecorder>("RunRecorder");
@@ -74,17 +91,31 @@ async function requestLocationPermission({ precise }: { precise: boolean }) {
   }
 }
 
+/** Without this permission, Android 13 and newer hide the recording notification. The recording
+ *  works either way, so nothing here stops a start. */
+async function requestNotificationPermission() {
+  try {
+    const { display } = await LocalNotifications.checkPermissions();
+    if (display === "prompt") await LocalNotifications.requestPermissions();
+  } catch (err) {
+    console.warn("requesting the notification permission failed", err);
+  }
+}
+
 function createNativeRecorder(): RunRecorder {
-  let listener: PluginListenerHandle | null = null;
+  let listeners: PluginListenerHandle[] = [];
 
   async function listen(events: RecorderEvents) {
     await unlisten();
-    listener = await NativeRecorder.addListener("fix", events.onUpdate);
+    listeners = [
+      await NativeRecorder.addListener("fix", events.onUpdate),
+      await NativeRecorder.addListener("state", events.onStateChange),
+    ];
   }
   async function unlisten() {
-    const current = listener;
-    listener = null;
-    await current?.remove();
+    const current = listeners;
+    listeners = [];
+    await Promise.all(current.map((listener) => listener.remove()));
   }
 
   async function isRecording(session: string) {
@@ -94,7 +125,10 @@ function createNativeRecorder(): RunRecorder {
 
   return {
     isRecording,
-    requestPermission: () => requestLocationPermission({ precise: true }),
+    async requestPermission() {
+      await requestLocationPermission({ precise: true });
+      await requestNotificationPermission();
+    },
     async start(session, events) {
       await listen(events);
       try {
@@ -103,11 +137,14 @@ function createNativeRecorder(): RunRecorder {
           title: t("liveRun.notification.title"),
           text: t("liveRun.notification.text"),
           channelName: t("liveRun.notification.channel"),
+          gpsOffText: t("liveRun.notification.gpsOff"),
+          writeFailedText: t("liveRun.notification.writeFailed"),
         });
       } catch (err) {
         await unlisten();
-        if ((err as { code?: string }).code === "gps_disabled") throw new RecorderError("gps_disabled");
-        throw err;
+        const { code } = err as { code?: string };
+        const known = RECORDER_ERROR_CODES.find((candidate) => candidate === code);
+        throw known ? new RecorderError(known) : err;
       }
     },
     async attach(session, events) {
@@ -115,9 +152,15 @@ function createNativeRecorder(): RunRecorder {
       await listen(events);
       return true;
     },
-    async stop() {
+    async stop(session) {
       await unlisten();
-      await NativeRecorder.stop();
+      await NativeRecorder.stop({ session });
+    },
+    async problem(session) {
+      const status = await NativeRecorder.status();
+      if (!status.running || status.session !== session) return "stopped";
+      if (!status.gpsEnabled) return "gps_disabled";
+      return status.writeFailed ? "write_failed" : null;
     },
     detach: unlisten,
     readAfter: async (session, id) => (await NativeRecorder.readAfter({ session, id })).fixes,
@@ -130,6 +173,7 @@ function createWebRecorder(): RunRecorder {
   let log: { session: string; fixes: RawFix[] } | null = null;
   let wakeLock: WakeLockSentinel | null = null;
   let recording = false;
+  let writeFailed = false;
 
   async function openLog(session: string) {
     if (log?.session !== session) log = { session, fixes: await loadLiveRunFixes(session) };
@@ -159,7 +203,18 @@ function createWebRecorder(): RunRecorder {
       accuracy: position.coords.accuracy ?? null,
     };
     log.fixes.push(fix);
-    void saveLiveRunFix(session, fix).catch((err) => console.warn("saving a GPS fix failed", err));
+    const reportWrite = (failed: boolean) => {
+      if (writeFailed === failed) return;
+      writeFailed = failed;
+      events.onStateChange();
+    };
+    void saveLiveRunFix(session, fix).then(
+      () => reportWrite(false),
+      (err) => {
+        console.warn("saving a GPS fix failed", err);
+        reportWrite(true);
+      },
+    );
     events.onUpdate();
   }
 
@@ -193,6 +248,7 @@ function createWebRecorder(): RunRecorder {
     isRecording: async () => false,
     attach: async () => false,
     stop,
+    problem: async () => (writeFailed ? "write_failed" : null),
     detach: stop,
     readAfter: async (session, id) => (await openLog(session)).fixes.filter((fix) => fix.id > id),
     async clear(session) {

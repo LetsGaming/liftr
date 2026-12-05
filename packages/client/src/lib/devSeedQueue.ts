@@ -40,7 +40,12 @@ export async function seedDevQueue(): Promise<void> {
     firstRejectedAt: now - HOUR,
     rejectedError: "unknown_workout",
   });
-  await enqueueOutboxItem(logSet("dev-old-address", `${OLD_ADDRESS}|${parseScope(scope).userId}`, 100));
+  const oldScope = `${OLD_ADDRESS}|${parseScope(scope).userId}`;
+  await enqueueOutboxItem(logSet("dev-old-address", oldScope, 100));
+  await saveLiveRunSession(
+    { clientId: "dev-old-address-run", name: null, plannedRouteId: null, startedAtMs: now - 3 * HOUR, pauses: [], finishedAtMs: now - 2 * HOUR },
+    oldScope,
+  );
   await enqueueOutboxItem(logSet("dev-unassigned", DEAD_MARKER, 60));
   const set = { index: 0, weightKg: 60, reps: 5, isWarmup: false, kind: "normal", logged: false, loggedAt: null, clientId: null };
   await saveActiveWorkout(

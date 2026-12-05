@@ -6,7 +6,7 @@
 import { listOwnItems } from "../stores/syncStore";
 import { getPendingScope, getUserId } from "./api";
 import { isPendingScope } from "./id";
-import { claimRecords, listOutboxItems, listWorkoutScopes, type OutboxItem } from "./idb";
+import { claimRecords, listLiveRunScopes, listOutboxItems, listWorkoutScopes, type OutboxItem } from "./idb";
 import { currentScope, parseScope, recordScope } from "./ownerScope";
 
 /** The records of one scope that is not the current one. */
@@ -14,6 +14,8 @@ export interface RecordGroup {
   scope: string;
   items: OutboxItem[];
   hasWorkout: boolean;
+  /** An unsaved live run. */
+  hasRun: boolean;
 }
 
 export interface SyncQueue {
@@ -21,23 +23,26 @@ export interface SyncQueue {
   moved: RecordGroup[];
   unassigned: RecordGroup[];
   hasOwnWorkout: boolean;
+  hasOwnRun: boolean;
 }
 
 export async function loadSyncQueue(): Promise<SyncQueue> {
   const scope = recordScope();
   const current = currentScope();
-  const [own, items, workoutScopes] = await Promise.all([
+  const [own, items, workoutScopes, runScopes] = await Promise.all([
     scope ? listOwnItems(scope) : [],
     listOutboxItems(),
     listWorkoutScopes(),
+    listLiveRunScopes(),
   ]);
 
-  const scopes = [...new Set([...items.map((item) => item.scope ?? ""), ...workoutScopes])];
+  const scopes = [...new Set([...items.map((item) => item.scope ?? ""), ...workoutScopes, ...runScopes])];
   const groups = (belongs: (scope: string) => boolean): RecordGroup[] =>
     scopes.filter(belongs).map((groupScope) => ({
       scope: groupScope,
       items: items.filter((item) => item.scope === groupScope),
       hasWorkout: workoutScopes.includes(groupScope),
+      hasRun: runScopes.includes(groupScope),
     }));
 
   return {
@@ -45,6 +50,7 @@ export async function loadSyncQueue(): Promise<SyncQueue> {
     moved: groups((other) => current !== "" && other !== current && !isPendingScope(other) && parseScope(other).userId === getUserId()),
     unassigned: groups((other) => isPendingScope(other) && other !== getPendingScope()),
     hasOwnWorkout: workoutScopes.includes(current),
+    hasOwnRun: runScopes.includes(current),
   };
 }
 
@@ -52,7 +58,7 @@ export async function loadSyncQueue(): Promise<SyncQueue> {
 export async function countNeedingAttention(): Promise<number> {
   const { own, moved } = await loadSyncQueue();
   const rejected = own.filter((item) => item.firstRejectedAt !== undefined).length;
-  return moved.reduce((sum, group) => sum + group.items.length + Number(group.hasWorkout), rejected);
+  return moved.reduce((sum, group) => sum + group.items.length + Number(group.hasWorkout) + Number(group.hasRun), rejected);
 }
 
 /** Moves the group into `target`, the scope that the user confirmed. False, and nothing moves, if

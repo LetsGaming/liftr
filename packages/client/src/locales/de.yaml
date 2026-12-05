@@ -129,6 +129,7 @@ profile:
     warning: "{n} Eintrag ist noch nicht synchronisiert. Er bleibt auf diesem Gerät, wird aber nach der nächsten Anmeldung nicht in jedem Fall von selbst gesendet. Prüfe dann im Profil \"Offene Einträge\". | {n} Einträge sind noch nicht synchronisiert. Sie bleiben auf diesem Gerät, werden aber nach der nächsten Anmeldung nicht in jedem Fall von selbst gesendet. Prüfe dann im Profil \"Offene Einträge\"."
     confirm: Trotzdem abmelden
     stay: Angemeldet bleiben
+    run: "Ein Lauf ist noch nicht gespeichert. Die Aufzeichnung stoppt beim Abmelden, der Lauf bleibt auf diesem Gerät und wird dir nach der nächsten Anmeldung wieder angeboten."
   checkingEllipsis: "Prüfe…"
   update:
     upToDate: "Du bist auf dem neuesten Stand."
@@ -930,6 +931,10 @@ run:
     waitingForFix: Warte auf ein genaues GPS-Signal…
     waitingForFixAccuracy: "Warte auf ein genaues GPS-Signal… (derzeit ±{meters} m)"
     nothingRecorded: Noch keine genaue Position aufgezeichnet, es gibt nichts zu speichern.
+    readFailed: "Die Aufzeichnung konnte nicht gelesen werden. Nichts wurde geändert, versuche es erneut."
+    retryRead: Erneut versuchen
+    gpsOff: Der Standort ist ausgeschaltet, deshalb wird nichts aufgezeichnet. Schalte ihn ein.
+    writeFailed: Eine Position konnte nicht gespeichert werden. Schaffe freien Speicherplatz auf diesem Gerät.
   recovery:
     unsaved: "Nicht gespeicherter Lauf vom {date}"
     recording: Ein Lauf wird noch aufgezeichnet
@@ -968,6 +973,9 @@ liveRun:
     title: Liftr zeichnet deinen Lauf auf
     text: Tippe, um zum Lauf zurückzukehren.
     channel: Laufaufzeichnung
+    gpsOff: Der Standort ist ausgeschaltet, nichts wird aufgezeichnet.
+    writeFailed: Positionen können nicht gespeichert werden. Speicherplatz prüfen.
+  recorderBusy: "Auf diesem Gerät wird noch ein anderer Lauf aufgezeichnet. Beende Liftr in den Systemeinstellungen und versuche es erneut."
 healthConnect:
   permissionLabels:
     workouts: Aktivitäten
@@ -1035,6 +1043,8 @@ syncQueuePage:
     count: "{n} Eintrag | {n} Einträge"
     workout: Dazu gehört ein laufendes Workout.
     ownWorkout: Du hast schon ein aktives Workout. Das andere wird deshalb nicht übernommen, beide bleiben erhalten.
+    run: "Ein nicht gespeicherter Lauf."
+    ownRun: "Dieses Konto hat schon einen nicht gespeicherten Lauf, deshalb bleibt dieser hier."
   moved:
     heading: Unter anderer Adresse erfasst
     hint: Diese Einträge deines Kontos wurden unter einer anderen Server-Adresse erfasst.

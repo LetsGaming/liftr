@@ -10,7 +10,8 @@ import { watchEffect } from "vue";
 import { i18n } from "~client/i18n";
 import { fakeIdb } from "../helpers/fakeIdb";
 
-const { geo, native, platform } = vi.hoisted(() => ({
+const { geo, native, notifications, platform } = vi.hoisted(() => ({
+  notifications: { checkPermissions: vi.fn(), requestPermissions: vi.fn() },
   geo: {
     checkPermissions: vi.fn(),
     requestPermissions: vi.fn(),
@@ -21,6 +22,9 @@ const { geo, native, platform } = vi.hoisted(() => ({
     running: null as string | null,
     log: [] as { id: number; t: number; lat: number; lon: number; ele: number | null; accuracy: number | null }[],
     listeners: [] as (() => void)[],
+    stateListeners: [] as (() => void)[],
+    gpsEnabled: true,
+    writeFailed: false,
     start: vi.fn(),
     stop: vi.fn(),
     status: vi.fn(),
@@ -33,6 +37,7 @@ const { geo, native, platform } = vi.hoisted(() => ({
 
 vi.mock("idb", async () => ({ openDB: (await import("../helpers/fakeIdb")).openDB }));
 vi.mock("@capacitor/geolocation", () => ({ Geolocation: geo }));
+vi.mock("@capacitor/local-notifications", () => ({ LocalNotifications: notifications }));
 vi.mock("@capacitor/core", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   registerPlugin: () => native,
@@ -43,6 +48,9 @@ vi.mock("~client/lib/platform", () => ({
 }));
 
 import { useLiveRun } from "~client/composables/useLiveRun";
+import { setToken } from "~client/lib/api";
+import { loadLiveRunSession, saveLiveRunSession } from "~client/lib/idb";
+import { installRecorderStopOnSessionEnd } from "~client/lib/liveRunLifecycle";
 
 // Minimal shape of @capacitor/geolocation's `Position`, just what the recorder reads: avoids
 // importing that package's types from a test file outside packages/client.
@@ -84,20 +92,37 @@ beforeEach(() => {
   native.running = null;
   native.log = [];
   native.listeners = [];
+  native.stateListeners = [];
+  native.gpsEnabled = true;
+  native.writeFailed = false;
+  notifications.checkPermissions.mockResolvedValue({ display: "granted" });
   geo.checkPermissions.mockResolvedValue({ location: "granted", coarseLocation: "granted" });
   geo.watchPosition.mockImplementation((_opts, cb) => {
     watch = cb;
     return Promise.resolve("watch-1");
   });
   geo.clearWatch.mockResolvedValue(undefined);
-  native.start.mockImplementation(async ({ session }) => void (native.running = session));
-  native.stop.mockImplementation(async () => void (native.running = null));
-  native.status.mockImplementation(async () => ({ running: native.running !== null, session: native.running }));
+  native.start.mockImplementation(async ({ session }) => {
+    if (native.running !== null && native.running !== session) {
+      throw Object.assign(new Error("busy"), { code: "recorder_busy" });
+    }
+    native.running = session;
+  });
+  native.stop.mockImplementation(async ({ session }: { session?: string } = {}) => {
+    if (session === undefined || session === native.running) native.running = null;
+  });
+  native.status.mockImplementation(async () => ({
+    running: native.running !== null,
+    session: native.running,
+    gpsEnabled: native.gpsEnabled,
+    writeFailed: native.writeFailed,
+  }));
   native.readAfter.mockImplementation(async ({ id }) => ({ fixes: native.log.filter((f) => f.id > id) }));
   native.clear.mockImplementation(async () => void (native.log = []));
-  native.addListener.mockImplementation(async (_event, listener) => {
-    native.listeners.push(listener);
-    return { remove: async () => void (native.listeners = native.listeners.filter((l) => l !== listener)) };
+  native.addListener.mockImplementation(async (event: string, listener: () => void) => {
+    const key = event === "fix" ? "listeners" : "stateListeners";
+    native[key].push(listener);
+    return { remove: async () => void (native[key] = native[key].filter((l) => l !== listener)) };
   });
 });
 
@@ -378,6 +403,202 @@ describe("useLiveRun with the Android recorder", () => {
 
     expect(live.error.value).toBe(i18n.global.t("liveRun.gpsDisabled"));
     expect(live.status.value).toBe("idle");
+  });
+});
+
+describe("a recording that cannot be read", () => {
+  beforeEach(() => {
+    platform.android = true;
+  });
+
+  const broken = () => native.readAfter.mockRejectedValue(new Error("the recording cannot be read"));
+
+  it("is not finished with only a part of its fixes", async () => {
+    const live = useLiveRun();
+    await live.start();
+    nativeFix(1);
+    after(5);
+    await wakeUp();
+    nativeFix(4);
+    broken();
+
+    expect(await live.finish()).toBeNull();
+
+    expect(live.readFailed.value).toBe(true);
+    expect(live.status.value).toBe("tracking");
+    expect(native.stop).not.toHaveBeenCalled();
+    expect(native.clear).not.toHaveBeenCalled();
+    live.dispose();
+  });
+
+  it("is not returned for upload when the last read after the stop fails", async () => {
+    const live = useLiveRun();
+    await live.start();
+    nativeFix(1);
+    after(5);
+    await wakeUp();
+    native.stop.mockImplementation(async () => {
+      native.running = null;
+      broken();
+    });
+
+    expect(await live.finish()).toBeNull();
+
+    expect(live.readFailed.value).toBe(true);
+    expect(native.clear).not.toHaveBeenCalled();
+    expect(fakeIdb.stores.liveRun!.size).toBe(1);
+  });
+
+  it("gets no pause on restore, and restores after a retry", async () => {
+    const before = useLiveRun();
+    await before.start();
+    before.dispose();
+    nativeFix(20);
+    native.running = null;
+    after(60);
+    const read = native.readAfter.getMockImplementation()!;
+    broken();
+
+    const restarted = useLiveRun();
+    await restarted.start();
+
+    expect(restarted.readFailed.value).toBe(true);
+    expect(restarted.status.value).toBe("idle");
+    expect((await loadLiveRunSession(""))!.pauses).toEqual([]);
+
+    native.readAfter.mockImplementation(read);
+    await restarted.start();
+    expect(restarted.readFailed.value).toBe(false);
+    expect(restarted.points.value).toHaveLength(1);
+    expect(restarted.status.value).toBe("paused");
+  });
+});
+
+describe("the Android recorder beside other events", () => {
+  beforeEach(() => {
+    platform.android = true;
+  });
+
+  it("stops when the session ends and keeps the run", async () => {
+    setToken("token-a");
+    const uninstall = installRecorderStopOnSessionEnd();
+    const live = useLiveRun();
+    await live.start();
+
+    setToken("");
+    await settle();
+
+    expect(native.running).toBeNull();
+    expect(native.clear).not.toHaveBeenCalled();
+    expect(fakeIdb.stores.liveRun!.size).toBe(1);
+    uninstall();
+    live.dispose();
+  });
+
+  it("never takes the recorder over from another recording", async () => {
+    native.running = "another-users-run";
+    const live = useLiveRun();
+
+    await live.start();
+
+    expect(live.error.value).toBe(i18n.global.t("liveRun.recorderBusy"));
+    expect(native.running).toBe("another-users-run");
+    expect(fakeIdb.stores.liveRun!.size).toBe(0);
+  });
+
+  it("leaves a stored run and a recording of another id alone when it discards its own", async () => {
+    const live = useLiveRun();
+    await live.start();
+    const other = { ...live.session.value!, clientId: "newer-run-id" };
+    await saveLiveRunSession(other, "");
+    native.running = other.clientId;
+
+    await live.discard();
+
+    expect(native.running).toBe("newer-run-id");
+    expect((await loadLiveRunSession(""))!.clientId).toBe("newer-run-id");
+  });
+
+  it("asks for the notification permission at a new run, and records when it is denied", async () => {
+    notifications.checkPermissions.mockResolvedValue({ display: "prompt" });
+    notifications.requestPermissions.mockResolvedValue({ display: "denied" });
+    const live = useLiveRun();
+
+    await live.start();
+
+    expect(notifications.requestPermissions).toHaveBeenCalledOnce();
+    expect(live.status.value).toBe("tracking");
+    live.dispose();
+
+    notifications.requestPermissions.mockClear();
+    await useLiveRun().start();
+    expect(notifications.requestPermissions).not.toHaveBeenCalled();
+  });
+
+  it("starts no recording from a screen that only restores", async () => {
+    const live = useLiveRun();
+
+    expect(await live.start(undefined, { restoreOnly: true })).toBe(false);
+
+    expect(native.start).not.toHaveBeenCalled();
+    expect(fakeIdb.stores.liveRun!.size).toBe(0);
+  });
+
+  it.each([
+    ["gps_disabled", { gpsEnabled: false }],
+    ["write_failed", { writeFailed: true }],
+  ])("reports %s instead of waiting for a fix", async (problem, state) => {
+    const live = useLiveRun();
+    await live.start();
+    Object.assign(native, state);
+
+    native.stateListeners.forEach((listener) => listener());
+    await settle();
+
+    expect(live.problem.value).toBe(problem);
+    expect(live.waitingForFix.value).toBe(false);
+
+    Object.assign(native, { gpsEnabled: true, writeFailed: false });
+    native.stateListeners.forEach((listener) => listener());
+    await settle();
+    expect(live.problem.value).toBeNull();
+    live.dispose();
+  });
+
+  it("notices a recorder that stopped by itself", async () => {
+    const live = useLiveRun();
+    await live.start();
+    nativeFix(5);
+    after(60);
+    native.running = null;
+
+    await wakeUp();
+    await settle();
+
+    expect(live.status.value).toBe("paused");
+    expect(live.interrupted.value).toBe(true);
+    expect(live.elapsedS.value).toBe(5);
+    live.dispose();
+  });
+});
+
+describe("a failed write in the browser", () => {
+  it("is reported until a write works again", async () => {
+    const live = useLiveRun();
+    await live.start();
+    after(1);
+    fakeIdb.fail = true;
+    watch(fixAt(1));
+    await settle();
+    await settle();
+    expect(live.problem.value).toBe("write_failed");
+
+    after(1);
+    watch(fixAt(2));
+    await settle();
+    await settle();
+    expect(live.problem.value).toBeNull();
+    await live.discard();
   });
 });
 

@@ -28,6 +28,7 @@ describe("dev seed of the sync queue", () => {
     const queue = await loadSyncQueue();
     expect(queue.own.map((item) => item.firstRejectedAt !== undefined)).toEqual([true, true]);
     expect(queue.moved).toHaveLength(1);
+    expect(queue.moved[0]!.hasRun).toBe(true);
     expect(queue.unassigned).toHaveLength(1);
     expect(queue.unassigned[0]!.hasWorkout).toBe(true);
   });

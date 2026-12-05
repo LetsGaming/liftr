@@ -54,7 +54,7 @@ function onFinished() {
       @click="postponed = prompt.session.clientId"
     />
   </div>
-  <LiveRunScreen v-if="open" @close="open = false" @finished="onFinished" />
+  <LiveRunScreen v-if="open" restore-only @close="open = false" @finished="onFinished" />
 </template>
 
 <style scoped>

@@ -11,7 +11,7 @@ cut.
 
 ### Added
 
-- The Android app now keeps recording a live run while the screen is off. It needs your precise location, and shows a notification while it records if notifications are allowed for Liftr. Some phones still stop background apps to save the battery, so set the battery use of Liftr to unrestricted if a recording has gaps.
+- The Android app now keeps recording a live run while the screen is off. It needs your precise location. Your first live run asks to allow notifications, so that you can see that it records. Logging out stops a recording and keeps the run. Some phones still stop background apps to save the battery, so set the battery use of Liftr to unrestricted if a recording has gaps.
 - A live run that is not saved yet now survives a restart of the app, and Liftr offers to continue or save it. The web app keeps the screen on while it records, where the browser allows it.
 
 ### Changed
@@ -47,6 +47,7 @@ cut.
 - A failed file import or live run now says why, for example that the file is too large.
 - A live run is no longer lost when it cannot be saved, for example offline: it stays until you save or discard it, closing the screen asks first, and a retry cannot save it twice.
 - A saved live run now has the name of its planned route and is linked to it, instead of a random code as its name.
+- Logging out now also warns when a live run is not saved yet, deleting your account removes it, and a run recorded under an old server address is listed under "Unsent changes".
 - Finishing a live run without any recorded position now says so instead of closing the screen, and closing the screen while GPS starts no longer leaves it running.
 - A GPX or FIT file that is slightly too large is no longer saved as a shortened run.
 - A request that the server refuses, such as a malformed address or an upload that is too large, is no longer answered and recorded as a server error. Such requests can no longer push real errors out of the Diagnostics page.

@@ -12,7 +12,7 @@ export interface RunPoint {
   cadence: number | null;
 }
 
-/** One fix from useLiveRun.ts's live-tracking recorder: same shape as RunPoint minus the
+/** One accepted fix of a live run (useLiveRun.ts): same shape as RunPoint minus the
  *  server-assigned `idx` (ordering is implicit: array order === recording order). */
 export interface PhoneGpsRunPoint {
   t: string;

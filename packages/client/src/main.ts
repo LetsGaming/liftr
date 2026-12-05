@@ -6,6 +6,7 @@ import { createPinia } from "pinia";
 import { createApp } from "vue";
 import App from "./App.vue";
 import { useLiveRunRecovery } from "./composables/useLiveRunRecovery";
+import { installRecorderStopOnSessionEnd } from "./lib/liveRunLifecycle";
 import { i18n } from "./i18n";
 import { router } from "./router";
 import { applyLocale, getStoredLocale } from "./stores/localeStore";
@@ -31,6 +32,8 @@ import "./styles/rank-card.css";
 // in the browser/OS chrome color from the very first frame, not just on a later explicit toggle.
 applyTheme(getStoredTheme());
 applyLocale(getStoredLocale());
+
+installRecorderStopOnSessionEnd();
 
 const app = createApp(App);
 const pinia = createPinia();

@@ -15,6 +15,8 @@ const { isNativeMock, isAndroidMock, getInfoMock, shareOrDownloadBlobMock, count
 // silently drop blob: downloads triggered that way. Mocked here since shareCard.ts's own logic
 // already has dedicated tests (tests/client/lib/shareCard.test.ts).
 vi.mock("~client/lib/syncQueue", () => ({ countNeedingAttention: countNeedingAttentionMock }));
+const { hasUnsavedRunMock } = vi.hoisted(() => ({ hasUnsavedRunMock: vi.fn() }));
+vi.mock("~client/lib/liveRunLifecycle", () => ({ hasUnsavedRun: hasUnsavedRunMock }));
 vi.mock("~client/lib/shareCard", () => ({ shareOrDownloadBlob: shareOrDownloadBlobMock }));
 vi.mock("~client/lib/platform", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~client/lib/platform")>();
@@ -85,6 +87,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   isNativeMock.mockReturnValue(false);
   isAndroidMock.mockReturnValue(false);
+  hasUnsavedRunMock.mockResolvedValue(false);
   getInfoMock.mockResolvedValue({ version: "1.0.0" });
   localStorage.clear();
   // useAppUpdate.ts is a module-level singleton (see its header comment): reset it directly
@@ -424,6 +427,25 @@ describe("ProfilePage", () => {
     await button("Trotzdem abmelden").trigger("click");
     await flushAsync();
 
+    expect(authService.logout).toHaveBeenCalledOnce();
+  });
+
+  it("warns before logging out while a live run is unsaved", async () => {
+    vi.stubGlobal("location", { ...window.location, reload: vi.fn() });
+    hasUnsavedRunMock.mockResolvedValue(true);
+    vi.mocked(authService.logout).mockClear();
+    const wrapper = mountWithProviders(ProfilePage);
+    await flushAsync();
+    const button = (label: string) => wrapper.findAll("button").find((b) => b.text() === label)!;
+
+    await button("Abmelden").trigger("click");
+    await flushPromises();
+
+    expect(authService.logout).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("Ein Lauf ist noch nicht gespeichert.");
+
+    await button("Trotzdem abmelden").trigger("click");
+    await flushPromises();
     expect(authService.logout).toHaveBeenCalledOnce();
   });
 

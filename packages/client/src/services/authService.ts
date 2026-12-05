@@ -1,6 +1,7 @@
 import { api } from "../lib/api";
 import { clearResponseCopies } from "../lib/idb";
-import { clearSession } from "../lib/ownerScope";
+import { discardRunOf, stopRecording } from "../lib/liveRunLifecycle";
+import { clearSession, recordScope } from "../lib/ownerScope";
 
 export interface Me {
   id: string;
@@ -21,8 +22,10 @@ export function getMe(): Promise<Me> {
   return api.get<Me>("/api/auth/me");
 }
 
-/** The copies of server answers leave the device with the user. Unsent entries stay. */
+/** The copies of server answers leave the device with the user. Unsent entries and an unsaved live
+ *  run stay, but nothing goes on recording. */
 async function endSession() {
+  await stopRecording();
   clearSession();
   await clearResponseCopies().catch((err) => console.warn("removing offline copies failed", err));
 }
@@ -67,7 +70,9 @@ export function getRecentErrors(): Promise<ErrorLogEntry[]> {
 }
 
 export async function deleteMyAccount(): Promise<void> {
+  const scope = recordScope();
   await api.del("/api/auth/me");
+  await discardRunOf(scope);
   await endSession();
 }
 

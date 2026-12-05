@@ -47,8 +47,9 @@ changed (see the signing guide below).
 ### Live runs with the screen off
 
 The installed app keeps recording a live run while the screen is off. Allow the precise location.
-It shows a notification while it records only if notifications are allowed for Liftr: on Android 13
-and newer the app does not ask for that when a run starts. Some phone makers stop background work to save the
+It shows a notification while it records. On Android 13 and newer, allow notifications when the
+first run asks for it; without them the recording works, but you see no notification. Logging out
+stops a recording. The run stays on the phone and the app offers it after your next login. Some phone makers stop background work to save the
 battery: if a recording has gaps or stops, set the battery use of Liftr to unrestricted in the
 system settings. The installed web app (option 1) records only while its screen is on.
 

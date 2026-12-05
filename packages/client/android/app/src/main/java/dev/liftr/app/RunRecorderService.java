@@ -14,6 +14,7 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -39,22 +40,34 @@ public class RunRecorderService extends Service implements LocationListener {
     static final String EXTRA_TITLE = "title";
     static final String EXTRA_TEXT = "text";
     static final String EXTRA_CHANNEL_NAME = "channelName";
+    static final String EXTRA_GPS_OFF_TEXT = "gpsOffText";
+    static final String EXTRA_WRITE_FAILED_TEXT = "writeFailedText";
 
     private static final String TAG = "RunRecorder";
     private static final String CHANNEL_ID = "run_recording";
     private static final int NOTIFICATION_ID = 4201;
     private static final long INTERVAL_MS = 1000;
-    /** A forgotten recording must not keep the device awake for ever. */
-    private static final long WAKE_LOCK_TIMEOUT_MS = 24 * 60 * 60 * 1000L;
+    /** Only a backstop: the recording ends, and releases the lock, at RecordingRules.MAX_MS. */
+    private static final long WAKE_LOCK_TIMEOUT_MS = RecordingRules.MAX_MS + 60_000;
 
     private static RunRecorderService recording;
     /** Gets null once the recording runs, or the reason why it does not. */
     private static Consumer<Exception> startListener;
-    private static Runnable fixListener;
+    /** Gets "fix" when the log has grown, and "state" when status() would answer differently. */
+    private static Consumer<String> eventListener;
 
     private String session;
     private FixLog log;
     private PowerManager.WakeLock wakeLock;
+    private long startedAtMs;
+    private boolean writeFailed;
+    /** The extras of the last start, with the texts of the notification. */
+    private Intent texts;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable timeLimit = () -> {
+        stopRecording();
+        emit("state");
+    };
 
     static File directory(Context context) {
         // Not part of a device backup: the file holds where a person was.
@@ -65,8 +78,16 @@ public class RunRecorderService extends Service implements LocationListener {
         startListener = listener;
     }
 
-    static void setFixListener(Runnable listener) {
-        fixListener = listener;
+    static void setEventListener(Consumer<String> listener) {
+        eventListener = listener;
+    }
+
+    static boolean hasWriteFailed() {
+        return recording != null && recording.writeFailed;
+    }
+
+    private static void emit(String event) {
+        if (eventListener != null) eventListener.accept(event);
     }
 
     /** The session that records now, or null. */
@@ -96,8 +117,16 @@ public class RunRecorderService extends Service implements LocationListener {
         }
         try {
             // First, whatever follows: a service that was started this way must go to the foreground.
-            showNotification(intent);
-            record(intent.getStringExtra(EXTRA_SESSION));
+            String next = intent.getStringExtra(EXTRA_SESSION);
+            boolean mayRecord = RecordingRules.mayRecord(recordingSession(), next);
+            // The notification of a running recording keeps its texts.
+            if (mayRecord) texts = intent;
+            showNotification();
+            if (!mayRecord) {
+                report(new IllegalStateException("another session records"));
+                return START_NOT_STICKY;
+            }
+            record(next);
             report(null);
         } catch (RuntimeException err) {
             Log.w(TAG, "recording did not start", err);
@@ -120,23 +149,36 @@ public class RunRecorderService extends Service implements LocationListener {
         if (listener != null) listener.accept(err);
     }
 
-    private void showNotification(Intent intent) {
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(
-            new NotificationChannel(CHANNEL_ID, intent.getStringExtra(EXTRA_CHANNEL_NAME), NotificationManager.IMPORTANCE_LOW)
-        );
+    private Notification notification(String text) {
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_recording)
-            .setContentTitle(intent.getStringExtra(EXTRA_TITLE))
-            .setContentText(intent.getStringExtra(EXTRA_TEXT))
+            .setContentTitle(texts.getStringExtra(EXTRA_TITLE))
+            .setContentText(text)
             .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build();
+    }
+
+    private void showNotification() {
+        getSystemService(NotificationManager.class).createNotificationChannel(
+            new NotificationChannel(CHANNEL_ID, texts.getStringExtra(EXTRA_CHANNEL_NAME), NotificationManager.IMPORTANCE_LOW)
+        );
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0;
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type);
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(texts.getStringExtra(EXTRA_TEXT)), type);
+    }
+
+    /** Puts the current problem, or its end, into the notification and tells the app. */
+    private void reportState() {
+        if (recording != this) return;
+        boolean gpsOn = getSystemService(LocationManager.class).isProviderEnabled(LocationManager.GPS_PROVIDER);
+        String key = writeFailed ? EXTRA_WRITE_FAILED_TEXT : gpsOn ? EXTRA_TEXT : EXTRA_GPS_OFF_TEXT;
+        // Without the notification permission Android drops this silently.
+        getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(texts.getStringExtra(key)));
+        emit("state");
     }
 
     /** The plugin has checked the precise location permission before it started this service. */
@@ -151,6 +193,9 @@ public class RunRecorderService extends Service implements LocationListener {
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "liftr:run-recorder");
         wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
         recording = this;
+        writeFailed = false;
+        startedAtMs = SystemClock.elapsedRealtime();
+        handler.postDelayed(timeLimit, RecordingRules.MAX_MS);
     }
 
     private void halt() {
@@ -158,6 +203,7 @@ public class RunRecorderService extends Service implements LocationListener {
     }
 
     private void halt(boolean leaveForeground) {
+        handler.removeCallbacks(timeLimit);
         getSystemService(LocationManager.class).removeUpdates(this);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         wakeLock = null;
@@ -168,6 +214,11 @@ public class RunRecorderService extends Service implements LocationListener {
     @Override
     public void onLocationChanged(@NonNull Location location) {
         if (recording != this) return;
+        // The handler does not count time during which the device sleeps.
+        if (RecordingRules.remainingMs(startedAtMs, SystemClock.elapsedRealtime()) == 0) {
+            timeLimit.run();
+            return;
+        }
         long time = FixLog.fixTimeMs(
             System.currentTimeMillis(),
             SystemClock.elapsedRealtimeNanos(),
@@ -183,17 +234,29 @@ public class RunRecorderService extends Service implements LocationListener {
             );
         } catch (IOException err) {
             Log.w(TAG, "a fix was not written", err);
+            setWriteFailed(true);
             return;
         }
-        if (fixListener != null) fixListener.run();
+        setWriteFailed(false);
+        emit("fix");
+    }
+
+    private void setWriteFailed(boolean failed) {
+        if (writeFailed == failed) return;
+        writeFailed = failed;
+        reportState();
     }
 
     // Android 10 and older require these three: the interface has no default for them there.
     @Override
-    public void onProviderEnabled(@NonNull String provider) {}
+    public void onProviderEnabled(@NonNull String provider) {
+        reportState();
+    }
 
     @Override
-    public void onProviderDisabled(@NonNull String provider) {}
+    public void onProviderDisabled(@NonNull String provider) {
+        reportState();
+    }
 
     @Override
     public void onStatusChanged(String provider, int status, Bundle extras) {}

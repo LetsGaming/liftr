@@ -123,6 +123,13 @@ export async function deleteLiveRunFixes(clientId: string) {
   await Promise.all((await liveRunFixKeys(clientId)).map((key) => db.delete("liveRun", key)));
 }
 
+/** The scopes that have an unsaved live run. */
+export async function listLiveRunScopes(): Promise<string[]> {
+  const prefix = sessionKey("");
+  const keys = (await (await getLiveRunDb()).getAllKeys("liveRun")) as string[];
+  return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+}
+
 /** Gives the unsaved run of `from` to `to`, unless `to` has one of its own. */
 async function moveLiveRunSession(from: string, to: string) {
   const source = await loadLiveRunSession(from);
@@ -210,8 +217,8 @@ export function withoutRejection(item: OutboxItem): OutboxItem {
   return copy;
 }
 
-/** Gives `to` the listed outbox items of `from`, without their rejection, and the active workout of
- *  `from`. An active workout of `to` is never replaced: then `from` keeps its own. */
+/** Gives `to` the listed outbox items of `from`, without their rejection, and the active workout and
+ *  unsaved live run of `from`. Those of `to` are never replaced: then `from` keeps its own. */
 export async function claimRecords(from: string, clientIds: string[], to: string) {
   const db = await getDb();
   const tx = db.transaction(["outbox", "activeWorkout"], "readwrite");
@@ -227,6 +234,7 @@ export async function claimRecords(from: string, clientIds: string[], to: string
     await workouts.delete(activeWorkoutKey(from));
   }
   await tx.done;
+  await moveLiveRunSession(from, to);
 }
 
 /** Gives every record of `from` to `scope`. "" stands for the records of older versions. */

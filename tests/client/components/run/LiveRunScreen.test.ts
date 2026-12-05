@@ -4,7 +4,9 @@ import { defineComponent, h } from "vue";
 import { fakeIdb } from "../../helpers/fakeIdb";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 
-const { geo, submitLiveRunMock } = vi.hoisted(() => ({
+const { geo, native, platform, submitLiveRunMock } = vi.hoisted(() => ({
+  native: { start: vi.fn(), stop: vi.fn(), status: vi.fn(), readAfter: vi.fn(), clear: vi.fn(), addListener: vi.fn() },
+  platform: { android: false },
   geo: {
     checkPermissions: vi.fn(),
     requestPermissions: vi.fn(),
@@ -16,6 +18,14 @@ const { geo, submitLiveRunMock } = vi.hoisted(() => ({
 
 vi.mock("idb", async () => ({ openDB: (await import("../../helpers/fakeIdb")).openDB }));
 vi.mock("@capacitor/geolocation", () => ({ Geolocation: geo }));
+vi.mock("@capacitor/core", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  registerPlugin: () => native,
+}));
+vi.mock("~client/lib/platform", () => ({ isAndroid: () => platform.android, isNative: () => false }));
+vi.mock("@capacitor/local-notifications", () => ({
+  LocalNotifications: { checkPermissions: async () => ({ display: "granted" }) },
+}));
 vi.mock("~client/services/runService", () => ({
   submitLiveRun: submitLiveRunMock,
   getRuns: vi.fn().mockResolvedValue([]),
@@ -46,8 +56,8 @@ async function fix(lat: number, accuracy = 5) {
   await flushPromises();
 }
 
-async function open() {
-  const wrapper = mountWithProviders(LiveRunScreen, { global: { stubs: { SheetModal: SheetModalStub } } });
+async function open(props: { restoreOnly?: boolean } = {}) {
+  const wrapper = mountWithProviders(LiveRunScreen, { props, global: { stubs: { SheetModal: SheetModalStub } } });
   await flushPromises();
   return wrapper;
 }
@@ -68,6 +78,10 @@ beforeEach(() => {
     return Promise.resolve("watch-1");
   });
   geo.clearWatch.mockResolvedValue(undefined);
+  platform.android = false;
+  native.status.mockResolvedValue({ running: false, session: null, gpsEnabled: true, writeFailed: false });
+  native.addListener.mockResolvedValue({ remove: async () => {} });
+  native.readAfter.mockRejectedValue(new Error("the recording cannot be read"));
 });
 
 let wrapper: Awaited<ReturnType<typeof open>> | null = null;
@@ -175,5 +189,53 @@ describe("LiveRunScreen", () => {
 
     expect(wrapper.emitted("close")).toBeUndefined();
     expect(wrapper.text()).toContain("Noch keine genaue Position aufgezeichnet");
+  });
+
+  it("uploads nothing while the recording cannot be read, and says why", async () => {
+    platform.android = true;
+    wrapper = await open();
+
+    await button(wrapper, "Lauf beenden").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[role='alert']").text()).toContain("Die Aufzeichnung konnte nicht gelesen werden");
+    expect(wrapper.text()).not.toContain("es gibt nichts zu speichern");
+    expect(submitLiveRunMock).not.toHaveBeenCalled();
+    expect(native.clear).not.toHaveBeenCalled();
+  });
+
+  it("asks before it closes a new run whose recording cannot be read", async () => {
+    platform.android = true;
+    wrapper = await open();
+
+    await wrapper.find(".close-btn").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Lauf wirklich verwerfen?");
+    expect(wrapper.emitted("close")).toBeUndefined();
+    expect(native.clear).not.toHaveBeenCalled();
+  });
+
+  it("offers a retry when a stored run cannot be read, and keeps it on later", async () => {
+    platform.android = true;
+    fakeIdb.stores.liveRun!.set("session|", { clientId: "stored-run-1", name: null, plannedRouteId: null, startedAtMs: 1, pauses: [], finishedAtMs: null });
+    wrapper = await open();
+    expect(wrapper.text()).toContain("Die Aufzeichnung konnte nicht gelesen werden");
+    expect(button(wrapper, "Erneut versuchen").exists()).toBe(true);
+
+    await wrapper.find(".close-btn").trigger("click");
+    await flushPromises();
+    await button(wrapper, "Später speichern").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.emitted("close")).toHaveLength(1);
+    expect(fakeIdb.stores.liveRun!.size).toBe(1);
+  });
+
+  it("only restores when it was opened for a stored run", async () => {
+    wrapper = await open({ restoreOnly: true });
+
+    expect(geo.watchPosition).not.toHaveBeenCalled();
+    expect(wrapper.emitted("close")).toHaveLength(1);
   });
 });

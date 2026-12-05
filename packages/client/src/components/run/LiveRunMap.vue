@@ -3,7 +3,7 @@
  * Read-only map for an in-progress live run: draws the growing GPS trace and a marker at the
  * current position, auto-panning to follow it. A new sibling to RouteMapEditor.vue (waypoint
  * editing) and RunMap.vue (finished-run replay, with its own imperative fast path) rather than a
- * reuse of either: this one's whole job is "append one point and keep the view centered on it",
+ * reuse of either: this one's whole job is "draw the new points and keep the view centered on the last one",
  * a genuinely different, much simpler concern than either.
  */
 import L from "leaflet";

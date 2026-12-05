@@ -29,6 +29,7 @@ import { equipmentLabel, EQUIPMENT_SLUGS, supportEquipmentLabel } from "../lib/e
 import { ApiError } from "../lib/api";
 import { isAndroid, isNative } from "../lib/platform";
 import { countNeedingAttention } from "../lib/syncQueue";
+import { hasUnsavedRun } from "../lib/liveRunLifecycle";
 import { useSyncStore } from "../stores/syncStore";
 import {
   changeDisplayName,
@@ -319,13 +320,21 @@ const { trigger: triggerRevokeOthers, isArmed: isRevokeOthersArmed } = useConfir
   }
 });
 
-/** Set by the first tap if entries are unsent: the second tap logs out. */
+/** Set by the first tap if entries are unsent or a live run is unsaved: the second tap logs out. */
 const unsentOnLogout = ref(0);
+const unsavedRunOnLogout = ref(false);
+const logoutWarned = computed(() => unsentOnLogout.value > 0 || unsavedRunOnLogout.value);
+
+function stayLoggedIn() {
+  unsentOnLogout.value = 0;
+  unsavedRunOnLogout.value = false;
+}
 
 async function handleLogout() {
-  if (!unsentOnLogout.value) {
+  if (!logoutWarned.value) {
     unsentOnLogout.value = await countUnsent();
-    if (unsentOnLogout.value) return;
+    unsavedRunOnLogout.value = await hasUnsavedRun().catch(() => false);
+    if (logoutWarned.value) return;
   }
   await logout();
   window.location.reload();
@@ -717,12 +726,13 @@ async function saveWeight() {
         </p>
         <Button as="router-link" to="/diagnostics" variant="secondary" block>{{ t("profile.diagnostics.open") }}</Button>
 
-        <template v-if="unsentOnLogout">
-          <p class="error" role="alert">{{ t("profile.logoutUnsent.warning", unsentOnLogout) }}</p>
-          <Button variant="secondary" block @click="unsentOnLogout = 0">{{ t("profile.logoutUnsent.stay") }}</Button>
+        <template v-if="logoutWarned">
+          <p v-if="unsentOnLogout" class="error" role="alert">{{ t("profile.logoutUnsent.warning", unsentOnLogout) }}</p>
+          <p v-if="unsavedRunOnLogout" class="error" role="alert">{{ t("profile.logoutUnsent.run") }}</p>
+          <Button variant="secondary" block @click="stayLoggedIn">{{ t("profile.logoutUnsent.stay") }}</Button>
         </template>
         <Button variant="secondary" block class="logout-btn" @click="handleLogout">
-          {{ unsentOnLogout ? t("profile.logoutUnsent.confirm") : t("profile.logoutLabel") }}
+          {{ logoutWarned ? t("profile.logoutUnsent.confirm") : t("profile.logoutLabel") }}
         </Button>
       </CollapsibleCard>
     </section>

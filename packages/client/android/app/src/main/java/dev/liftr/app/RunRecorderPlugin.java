@@ -28,13 +28,13 @@ public class RunRecorderPlugin extends Plugin {
 
     @Override
     public void load() {
-        RunRecorderService.setFixListener(() -> notifyListeners("fix", new JSObject()));
+        RunRecorderService.setEventListener(event -> notifyListeners(event, new JSObject()));
     }
 
     @Override
     protected void handleOnDestroy() {
         // A recording goes on without the activity.
-        RunRecorderService.setFixListener(null);
+        RunRecorderService.setEventListener(null);
     }
 
     @PluginMethod
@@ -62,8 +62,14 @@ public class RunRecorderPlugin extends Plugin {
             .putExtra(RunRecorderService.EXTRA_SESSION, session)
             .putExtra(RunRecorderService.EXTRA_TITLE, call.getString("title"))
             .putExtra(RunRecorderService.EXTRA_TEXT, call.getString("text"))
-            .putExtra(RunRecorderService.EXTRA_CHANNEL_NAME, call.getString("channelName"));
+            .putExtra(RunRecorderService.EXTRA_CHANNEL_NAME, call.getString("channelName"))
+            .putExtra(RunRecorderService.EXTRA_GPS_OFF_TEXT, call.getString("gpsOffText"))
+            .putExtra(RunRecorderService.EXTRA_WRITE_FAILED_TEXT, call.getString("writeFailedText"));
         main.post(() -> {
+            if (!RecordingRules.mayRecord(RunRecorderService.recordingSession(), session)) {
+                call.reject("another session records", "recorder_busy");
+                return;
+            }
             RunRecorderService.setStartListener(err -> {
                 if (err == null) call.resolve();
                 else call.reject("recording did not start", err);
@@ -80,8 +86,12 @@ public class RunRecorderPlugin extends Plugin {
 
     @PluginMethod
     public void stop(PluginCall call) {
+        // Without a session, whatever records stops.
+        String session = call.getString("session");
         main.post(() -> {
-            RunRecorderService.stopRecording();
+            if (session == null || session.equals(RunRecorderService.recordingSession())) {
+                RunRecorderService.stopRecording();
+            }
             call.resolve();
         });
     }
@@ -93,6 +103,11 @@ public class RunRecorderPlugin extends Plugin {
             JSObject result = new JSObject();
             result.put("running", session != null);
             result.put("session", session);
+            result.put(
+                "gpsEnabled",
+                getContext().getSystemService(LocationManager.class).isProviderEnabled(LocationManager.GPS_PROVIDER)
+            );
+            result.put("writeFailed", RunRecorderService.hasWriteFailed());
             call.resolve(result);
         });
     }

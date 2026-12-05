@@ -46,13 +46,24 @@ export function getToken(): string {
   return localStorage.getItem(TOKEN_KEY) ?? "";
 }
 
+const sessionEndedListeners = new Set<() => void>();
+
+/** Called for every end of a session: logout, expiry, account deletion and another server. Returns
+ *  the function that removes the listener again. */
+export function onSessionEnded(listener: () => void): () => void {
+  sessionEndedListeners.add(listener);
+  return () => void sessionEndedListeners.delete(listener);
+}
+
 export function setToken(token: string) {
+  const previous = getToken();
   // A new token can belong to another user.
-  if (token !== getToken()) {
+  if (token !== previous) {
     localStorage.removeItem(USER_ID_KEY);
     localStorage.removeItem(PENDING_SCOPE_KEY);
   }
   localStorage.setItem(TOKEN_KEY, token);
+  if (previous && token !== previous) sessionEndedListeners.forEach((listener) => listener());
 }
 
 export function getUserId(): string {

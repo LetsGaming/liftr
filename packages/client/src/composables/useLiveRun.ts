@@ -16,7 +16,7 @@ import { randomId } from "../lib/id";
 import { deleteLiveRunSession, loadLiveRunSession, saveLiveRunSession } from "../lib/idb";
 import { elapsedMsAt, isRecordedAt, openPause, trackDistanceM, type LiveRunSession } from "../lib/liveRunSession";
 import { recordScope, resolveScope } from "../lib/ownerScope";
-import { createRunRecorder, RecorderError, type RecorderErrorCode } from "../lib/runRecorder";
+import { createRunRecorder, RecorderError, type RecorderErrorCode, type RecorderProblem } from "../lib/runRecorder";
 import type { PhoneGpsRunPoint } from "../services/runService";
 
 export type LiveRunStatus = "idle" | "tracking" | "paused" | "finished";
@@ -34,6 +34,7 @@ const RECORDER_ERROR_KEYS: Record<RecorderErrorCode, string> = {
   permission_denied: "liveRun.locationDenied",
   precise_location_needed: "liveRun.preciseLocationNeeded",
   gps_disabled: "liveRun.gpsDisabled",
+  recorder_busy: "liveRun.recorderBusy",
 };
 
 function startErrorMessage(err: unknown): string {
@@ -52,6 +53,9 @@ export function useLiveRun() {
   /** Recording stopped without the user asking, as after an app restart. */
   const interrupted = ref(false);
   const rejectedAccuracyM = ref<number | null>(null);
+  /** The last read of the log failed, so the points on screen can be a part of the run only. */
+  const readFailed = ref(false);
+  const problem = ref<Exclude<RecorderProblem, "stopped"> | null>(null);
   const lastAccurateMs = ref<number | null>(null);
   const now = ref(Date.now());
 
@@ -62,8 +66,9 @@ export function useLiveRun() {
   let generation = 0;
   let starting = false;
   let tickTimer: ReturnType<typeof setInterval> | null = null;
-  let queuedRead: Promise<void> | null = null;
-  let reading: Promise<void> = Promise.resolve();
+  let queuedRead: Promise<boolean> | null = null;
+  let reading: Promise<unknown> = Promise.resolve();
+  let resuming = false;
 
   const distanceM = computed(() => trackDistanceM(points.value, session.value?.pauses ?? []));
   const elapsedS = computed(() => (session.value ? Math.floor(elapsedMsAt(session.value, now.value) / 1000) : 0));
@@ -73,7 +78,10 @@ export function useLiveRun() {
     return elapsedS.value / km;
   });
   const waitingForFix = computed(
-    () => status.value === "tracking" && (lastAccurateMs.value === null || now.value - lastAccurateMs.value > FIX_STALE_MS),
+    () =>
+      status.value === "tracking" &&
+      !problem.value &&
+      (lastAccurateMs.value === null || now.value - lastAccurateMs.value > FIX_STALE_MS),
   );
 
   async function readNewFixes() {
@@ -102,18 +110,49 @@ export function useLiveRun() {
     if (accepted.length) points.value = points.value.concat(accepted);
   }
 
-  /** Appends everything that the recorder has written since the last read. Calls that arrive while
-   *  a read waits share it: a resumed web view delivers many held-back events at once. */
-  function catchUp(): Promise<void> {
+  /** Appends everything that the recorder has written since the last read, and answers false if the
+   *  log could not be read. Calls that arrive while a read waits share it: a resumed web view
+   *  delivers many held-back events at once. */
+  function catchUp(): Promise<boolean> {
     if (queuedRead) return queuedRead;
-    queuedRead = reading
-      .then(() => {
-        queuedRead = null;
-        return readNewFixes();
-      })
-      .catch((err) => console.warn("reading recorded positions failed", err));
+    queuedRead = reading.then(async () => {
+      queuedRead = null;
+      try {
+        await readNewFixes();
+        readFailed.value = false;
+        return true;
+      } catch (err) {
+        console.warn("reading recorded positions failed", err);
+        readFailed.value = true;
+        return false;
+      }
+    });
     reading = queuedRead;
     return queuedRead;
+  }
+
+  /** The time since the last fix was not recorded, so it does not count. */
+  function markInterrupted(current: LiveRunSession) {
+    interrupted.value = true;
+    status.value = "paused";
+    if (openPause(current)) return;
+    const from = lastFixMs === null ? current.startedAtMs : Math.max(current.startedAtMs, lastFixMs + 1);
+    storeQuietly({ ...current, pauses: [...current.pauses, { from, to: null }] });
+  }
+
+  async function checkRecorder() {
+    const current = session.value;
+    const active = () => status.value === "tracking" || status.value === "paused";
+    if (!current || !active() || resuming) return;
+    try {
+      const found = await recorder.problem(current.clientId);
+      if (session.value?.clientId !== current.clientId || !active() || resuming) return;
+      problem.value = found === "stopped" ? null : found;
+      if (found !== "stopped" || !(await catchUp())) return;
+      if (session.value && active()) markInterrupted(session.value);
+    } catch (err) {
+      console.warn("asking the recorder for its state failed", err);
+    }
   }
 
   const events = {
@@ -122,12 +161,14 @@ export function useLiveRun() {
       if (document.visibilityState === "visible") void catchUp();
     },
     onSignalLost: () => (error.value = t("liveRun.gpsSignalLost")),
+    onStateChange: () => void checkRecorder(),
   };
 
   function onVisibilityChange() {
     if (document.visibilityState !== "visible") return;
     now.value = Date.now();
     void catchUp();
+    void checkRecorder();
   }
 
   function watchClock() {
@@ -164,18 +205,23 @@ export function useLiveRun() {
     lastAccurateMs.value = null;
     lastFixMs = null;
     lastReadId = 0;
+    readFailed.value = false;
+    problem.value = null;
   }
 
+  /** Removes one run. The stored run and the recorder can belong to a newer one meanwhile. */
   async function removeRun(clientId: string) {
-    await recorder.stop();
+    await recorder.stop(clientId);
     await recorder.clear(clientId);
-    await deleteLiveRunSession(resolveScope(scope));
+    const owner = resolveScope(scope);
+    if ((await loadLiveRunSession(owner))?.clientId === clientId) await deleteLiveRunSession(owner);
   }
 
   async function restore(stored: LiveRunSession, startGeneration: number) {
     session.value = stored;
     restored.value = true;
-    await catchUp();
+    // Without the whole log, nothing about this run may change: `start()` tries again.
+    if (!(await catchUp())) return;
     const finished = stored.finishedAtMs !== null;
     const running = !finished && (await recorder.attach(stored.clientId, events));
     if (startGeneration !== generation) return void (await recorder.detach());
@@ -185,15 +231,9 @@ export function useLiveRun() {
       status.value = "finished";
       return;
     }
-    if (!running) {
-      interrupted.value = true;
-      if (!openPause(stored)) {
-        // The time since the last fix was not recorded, so it does not count.
-        const from = lastFixMs === null ? stored.startedAtMs : Math.max(stored.startedAtMs, lastFixMs + 1);
-        storeQuietly({ ...stored, pauses: [...stored.pauses, { from, to: null }] });
-      }
-    }
-    status.value = openPause(session.value!) ? "paused" : "tracking";
+    if (!running) return markInterrupted(stored);
+    status.value = openPause(stored) ? "paused" : "tracking";
+    void checkRecorder();
   }
 
   async function begin(meta: { name: string | null; plannedRouteId: string | null }, startGeneration: number) {
@@ -222,18 +262,25 @@ export function useLiveRun() {
     status.value = "tracking";
     watchClock();
     void catchUp();
+    void checkRecorder();
   }
 
-  async function start(meta: { name: string | null; plannedRouteId: string | null } = { name: null, plannedRouteId: null }) {
-    if (status.value !== "idle" || starting) return;
+  /** Takes up the stored run, or begins a new one. With `restoreOnly` it never begins one, and
+   *  answers false when there is nothing to restore. */
+  async function start(
+    meta: { name: string | null; plannedRouteId: string | null } = { name: null, plannedRouteId: null },
+    { restoreOnly = false } = {},
+  ): Promise<boolean> {
+    if (status.value !== "idle" || starting) return true;
     starting = true;
     const startGeneration = generation;
     error.value = null;
     try {
       scope = recordScope();
       const stored = await loadLiveRunSession(scope);
-      if (startGeneration !== generation) return;
+      if (startGeneration !== generation) return true;
       if (stored) await restore(stored, startGeneration);
+      else if (restoreOnly) return false;
       else await begin(meta, startGeneration);
     } catch (err) {
       console.warn("starting the live run failed", err);
@@ -241,6 +288,7 @@ export function useLiveRun() {
     } finally {
       starting = false;
     }
+    return true;
   }
 
   function pause() {
@@ -258,6 +306,7 @@ export function useLiveRun() {
     storeQuietly({ ...current, pauses: current.pauses.map((p) => (p.to === null ? { ...p, to } : p)) });
     status.value = "tracking";
     const resumeGeneration = generation;
+    resuming = true;
     try {
       await recorder.start(current.clientId, events);
       if (resumeGeneration !== generation) return void (await recorder.detach());
@@ -266,7 +315,10 @@ export function useLiveRun() {
       status.value = "paused";
       storeQuietly(current);
       error.value = startErrorMessage(err);
+    } finally {
+      resuming = false;
     }
+    void checkRecorder();
   }
 
   function result() {
@@ -281,11 +333,12 @@ export function useLiveRun() {
     };
   }
 
-  /** Stops recording and returns the run to submit, or null while there is nothing to save. The
-   *  recording stays until `markSaved()` or `discard()`, so a failed upload can run again. */
+  /** Stops recording and returns the run to submit. null while there is nothing to save, or while
+   *  the log cannot be read (`readFailed`): a part of a run is never submitted. The recording stays
+   *  until `markSaved()` or `discard()`, so a failed upload can run again. */
   async function finish() {
     if (status.value === "idle") return null;
-    await catchUp();
+    if (!(await catchUp())) return null;
     const current = session.value;
     if (!current || !points.value.length) return null;
     if (status.value === "finished") return result();
@@ -293,9 +346,9 @@ export function useLiveRun() {
     status.value = "finished";
     interrupted.value = false;
     storeQuietly({ ...current, finishedAtMs: Date.now() });
-    await recorder.stop().catch((err) => console.warn("stopping the recorder failed", err));
-    await catchUp();
-    return result();
+    problem.value = null;
+    await recorder.stop(current.clientId).catch((err) => console.warn("stopping the recorder failed", err));
+    return (await catchUp()) ? result() : null;
   }
 
   /** The server has the run: the recording can go. */
@@ -331,6 +384,8 @@ export function useLiveRun() {
     interrupted,
     waitingForFix,
     rejectedAccuracyM,
+    readFailed,
+    problem,
     distanceM,
     elapsedS,
     paceSPerKm,

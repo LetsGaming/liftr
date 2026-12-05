@@ -25,6 +25,8 @@ import type { RunSummary } from "../../services/runService";
 const props = defineProps<{
   route?: PlannedRoute | null;
   initialCenter?: { lat: number; lon: number };
+  /** Opened to take up a stored run: never begins a new one. */
+  restoreOnly?: boolean;
 }>();
 const emit = defineEmits<{ finished: [run: RunSummary]; close: [] }>();
 const { t, locale } = useI18n();
@@ -53,9 +55,13 @@ function onClosed() {
   else emit("close");
 }
 
-onMounted(() => {
+function startRun() {
+  return live.start({ name: props.route?.name ?? null, plannedRouteId: props.route?.id ?? null }, { restoreOnly: props.restoreOnly });
+}
+onMounted(async () => {
   liveRunScreenOpened();
-  void live.start({ name: props.route?.name ?? null, plannedRouteId: props.route?.id ?? null });
+  // The stored run can be gone, for example after another tab saved it.
+  if (!(await startRun())) close();
 });
 onUnmounted(() => void live.dispose().finally(liveRunScreenClosed));
 
@@ -71,10 +77,15 @@ async function confirmDiscard() {
 
 async function requestClose() {
   if (submitting.value) return;
+  const idle = live.status.value === "idle";
+  // A log that cannot be read can hold a whole run, so closing needs a decision.
+  if (idle ? live.readFailed.value : !(await live.catchUp())) {
+    showDiscardConfirm.value = true;
+    return;
+  }
   // Idle: a start is still pending, or it failed. Either way no decision about a run is due.
-  if (live.status.value === "idle") return close();
-  await live.catchUp();
-  // An older run is never dropped unasked: reading its log can have failed.
+  if (idle) return close();
+  // A new run without a point holds nothing. An older one is never dropped unasked.
   if (live.points.value.length === 0 && !live.restored.value) {
     await live.discard();
     return close();
@@ -92,7 +103,7 @@ async function finishRun() {
   showDiscardConfirm.value = false;
   try {
     const result = await live.finish();
-    nothingRecorded.value = !result;
+    nothingRecorded.value = !result && !live.readFailed.value;
     if (!result) return;
     const run = await runsStore.submitLiveRun({
       clientId: result.clientId,
@@ -114,6 +125,9 @@ async function finishRun() {
 }
 
 const distanceKm = computed(() => formatDistanceKm(live.distanceM.value));
+/** Closing without a decision keeps the run: offered once nothing records for this screen. */
+const canSaveLater = computed(() => live.status.value === "finished" || (live.status.value === "idle" && live.readFailed.value));
+const PROBLEM_KEYS = { gps_disabled: "run.liveRunScreen.gpsOff", write_failed: "run.liveRunScreen.writeFailed" } as const;
 const finishLabel = computed(() => {
   if (submitting.value) return t("run.liveRunScreen.submitting");
   if (live.status.value !== "finished") return t("run.liveRunScreen.finishRun");
@@ -137,7 +151,7 @@ const finishLabel = computed(() => {
       <p>{{ t("run.liveRunScreen.discardConfirm") }}</p>
       <div class="discard-confirm-actions">
         <Button variant="secondary" @click="showDiscardConfirm = false">{{ t("run.liveRunScreen.discardNo") }}</Button>
-        <Button v-if="live.status.value === 'finished'" variant="secondary" @click="close">
+        <Button v-if="canSaveLater" variant="secondary" @click="close">
           {{ t("run.liveRunScreen.saveLater") }}
         </Button>
         <button class="btn-cancel-confirm" @click="confirmDiscard">{{ t("run.liveRunScreen.discardYes") }}</button>
@@ -146,6 +160,8 @@ const finishLabel = computed(() => {
 
     <p v-if="live.error.value" class="notice">{{ live.error.value }}</p>
     <p v-if="submitError" class="notice" role="alert">{{ submitError }}</p>
+    <p v-if="live.readFailed.value" class="notice" role="alert">{{ t("run.liveRunScreen.readFailed") }}</p>
+    <p v-if="live.problem.value" class="notice" role="alert">{{ t(PROBLEM_KEYS[live.problem.value]) }}</p>
     <p v-if="live.restored.value && live.status.value !== 'tracking' && startedAt" class="notice">{{ t("run.liveRunScreen.restored", { date: startedAt }) }}</p>
     <p v-if="live.interrupted.value" class="notice">{{ t("run.liveRunScreen.interrupted") }}</p>
     <p v-if="nothingRecorded && !live.points.value.length" class="notice" role="alert">
@@ -185,7 +201,10 @@ const finishLabel = computed(() => {
         <template #leading><AppIcon name="play" /></template>
         {{ t("run.liveRunScreen.resumeAction") }}
       </Button>
-      <Button variant="primary" block :disabled="submitting || live.status.value === 'idle'" @click="finishRun">
+      <Button v-if="live.status.value === 'idle' && live.readFailed.value" variant="primary" block @click="startRun">
+        {{ t("run.liveRunScreen.retryRead") }}
+      </Button>
+      <Button v-else variant="primary" block :disabled="submitting || live.status.value === 'idle'" @click="finishRun">
         {{ finishLabel }}
       </Button>
     </footer>

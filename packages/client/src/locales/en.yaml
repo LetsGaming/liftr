@@ -125,6 +125,7 @@ profile:
     warning: "{n} entry is not synced yet. It stays on this device, but it is not always sent by itself after your next login. Check \"Unsent changes\" in your profile then. | {n} entries are not synced yet. They stay on this device, but they are not always sent by themselves after your next login. Check \"Unsent changes\" in your profile then."
     confirm: Log out anyway
     stay: Stay logged in
+    run: "A run is not saved yet. Logging out stops the recording; the run stays on this device and is offered to you again after your next login."
   checkingEllipsis: "Checking…"
   update:
     upToDate: "You're all caught up."
@@ -926,6 +927,10 @@ run:
     waitingForFix: Waiting for an accurate GPS fix…
     waitingForFixAccuracy: "Waiting for an accurate GPS fix… (currently ±{meters} m)"
     nothingRecorded: No accurate position recorded yet, so there is nothing to save.
+    readFailed: "The recording could not be read. Nothing was changed, try again."
+    retryRead: Try again
+    gpsOff: Location is switched off, so nothing is recorded. Switch it on.
+    writeFailed: A position could not be saved. Free some storage space on this device.
   recovery:
     unsaved: "Unsaved run from {date}"
     recording: A run is still recording
@@ -963,6 +968,9 @@ liveRun:
     title: Liftr is recording your run
     text: Tap to return to the run.
     channel: Run recording
+    gpsOff: Location is switched off, nothing is recorded.
+    writeFailed: Positions cannot be saved. Check the free storage space.
+  recorderBusy: "Another run is still recording on this device. Force stop Liftr in the system settings and try again."
   startFailedInsecure: "GPS needs a secure (HTTPS) connection, only available over HTTPS in the browser."
 healthConnect:
   permissionLabels:
@@ -1031,6 +1039,8 @@ syncQueuePage:
     count: "{n} entry | {n} entries"
     workout: A running workout belongs to these entries.
     ownWorkout: You already have an active workout. So the other one is not taken over, and both are kept.
+    run: "An unsaved run."
+    ownRun: "This account already has an unsaved run, so this one stays here."
   moved:
     heading: Recorded under another address
     hint: These entries of your account were recorded under another server address.

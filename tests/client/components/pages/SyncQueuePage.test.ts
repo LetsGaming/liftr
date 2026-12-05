@@ -235,3 +235,49 @@ describe("SyncQueuePage", () => {
     expect(await countNeedingAttention()).toBe(3);
   });
 });
+
+describe("SyncQueuePage with an unsaved live run", () => {
+  const runs = () => fakeIdb.stores.liveRun as Map<string, { clientId: string }>;
+  const seedRun = (scope: string, clientId: string) =>
+    runs().set(`session|${scope}`, { clientId, name: null, plannedRouteId: null, startedAtMs: 1, pauses: [], finishedAtMs: 2 } as never);
+
+  it("moves the run of an old address after the confirm", async () => {
+    seedRun(OLD_LAN, "run-old");
+    expect(await countNeedingAttention()).toBe(1);
+    const wrapper = await mountPage();
+    expect(wrapper.get(group(OLD_LAN)).text()).toContain("Ein nicht gespeicherter Lauf");
+
+    await tap(wrapper, `${group(OLD_LAN)} [data-start]`);
+    expect(runs().has(`session|${OLD_LAN}`)).toBe(true);
+    await tap(wrapper, `${group(OLD_LAN)} [data-confirm]`);
+
+    expect(runs().get(`session|${MINE}`)?.clientId).toBe("run-old");
+    expect(runs().has(`session|${OLD_LAN}`)).toBe(false);
+  });
+
+  it("lists the run of a dead marker as unassigned", async () => {
+    seedRun(DEAD, "run-dead");
+    const wrapper = await mountPage();
+
+    await tap(wrapper, `${group(DEAD)} [data-start]`);
+    await tap(wrapper, `${group(DEAD)} [data-confirm]`);
+
+    expect(runs().get(`session|${MINE}`)?.clientId).toBe("run-dead");
+  });
+
+  it("keeps the run where it is while the account has one of its own", async () => {
+    seedRun(OLD_LAN, "run-old");
+    seedRun(MINE, "run-mine");
+    const wrapper = await mountPage();
+
+    expect(wrapper.find(`${group(OLD_LAN)} [data-start]`).exists()).toBe(false);
+    expect(runs().get(`session|${MINE}`)?.clientId).toBe("run-mine");
+  });
+
+  it("never lists the run of another user", async () => {
+    seedRun(NOT_MINE, "run-ben");
+    const wrapper = await mountPage();
+
+    expect(wrapper.find(group(NOT_MINE)).exists()).toBe(false);
+  });
+});
