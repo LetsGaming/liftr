@@ -185,7 +185,7 @@ async function request<T>(path: string, options?: RequestOptions): Promise<T> {
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>(path),
+  get: <T>(path: string, init?: RequestOptions) => request<T>(path, init),
   post: <T>(path: string, body: unknown, init?: RequestOptions) =>
     request<T>(path, { ...init, method: "POST", body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) => request<T>(path, { method: "PUT", body: JSON.stringify(body) }),

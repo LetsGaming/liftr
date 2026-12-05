@@ -11,6 +11,7 @@ const checkHealthPermissionsMock = vi.fn();
 const isHealthAvailableMock = vi.fn();
 const queryWorkoutsMock = vi.fn();
 const apiPostMock = vi.fn();
+const apiGetMock = vi.fn();
 
 vi.mock("capacitor-health", () => ({
   Health: {
@@ -31,7 +32,7 @@ vi.mock("~client/lib/platform", () => ({
 }));
 
 vi.mock("~client/lib/api", () => ({
-  api: { post: apiPostMock },
+  api: { post: apiPostMock, get: apiGetMock },
   ApiError: class ApiError extends Error {
     constructor(
       message: string,
@@ -86,6 +87,7 @@ beforeEach(() => {
   isHealthAvailableMock.mockReset();
   queryWorkoutsMock.mockReset();
   apiPostMock.mockReset();
+  apiGetMock.mockReset().mockResolvedValue({ ok: true });
   isHealthAvailableMock.mockResolvedValue({ available: true });
   localStorage.clear();
 });
@@ -540,6 +542,7 @@ describe("an unreachable server", () => {
     ["a timeout", () => apiError(0, "timeout")],
     ["a network error", async () => new TypeError("Failed to fetch")],
   ])("stops uploading after %s and counts the rest as failed", async (_name, error) => {
+    apiGetMock.mockRejectedValue(new TypeError("Failed to fetch"));
     queryWorkoutsMock.mockResolvedValue({
       workouts: [
         workout({ id: "hc-1" }),
@@ -552,7 +555,39 @@ describe("an unreachable server", () => {
     const result = await check();
 
     expect(apiPostMock).toHaveBeenCalledTimes(1);
+    expect(apiGetMock).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ failed: 2, skipped: 1 });
+  });
+});
+
+describe("a workout whose upload always fails without an answer", () => {
+  const failOnlyBad = () =>
+    apiPostMock.mockImplementation(async (_path: string, body: { platformId: string }) => {
+      if (body.platformId === "hc-bad") throw new TypeError("Failed to fetch");
+      return { id: "run-1" };
+    });
+
+  it("does not block the later ones while the server answers", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout({ id: "hc-bad" }), workout({ id: "hc-good" })] });
+    failOnlyBad();
+
+    const result = await check();
+
+    expect(apiGetMock).toHaveBeenCalledWith("/api/health", { timeoutMs: 5000 });
+    expect(result).toMatchObject({ imported: 1, failed: 1 });
+  });
+
+  it("is sent after the others on a later check", async () => {
+    queryWorkoutsMock.mockResolvedValue({ workouts: [workout({ id: "hc-bad" }), workout({ id: "hc-good" })] });
+    failOnlyBad();
+    apiGetMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    await check();
+    apiPostMock.mockClear();
+
+    const second = await check();
+
+    expect(uploadedIds()).toEqual(["hc-good", "hc-bad"]);
+    expect(second).toMatchObject({ imported: 1, failed: 1 });
   });
 });
 

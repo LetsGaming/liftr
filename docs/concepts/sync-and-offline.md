@@ -60,7 +60,8 @@ the ids of the imported workouts and does not send them again, so a deleted run 
 
 An upload that the server rejects for good (400 or 413) counts as skipped, does not hold back the scan
 time and is not sent again. The recheck buttons on the Diagnostics page forget both lists. Without a
-connection or after a timeout, a check stops uploading and counts the rest as failed.
+answer to an upload, a check asks the server for its health. If that fails too, it stops uploading and
+counts the rest as failed. Workouts whose upload failed before go last.
 
 ## The unsent changes screen
 

@@ -19,7 +19,14 @@ import { RUN_LIMITS } from "@liftr/shared";
 import { Health } from "capacitor-health";
 import { ApiError, api } from "../lib/api";
 import { serverErrorMessage } from "../lib/errorMessages";
-import { currentScope, IMPORTED_WORKOUTS_KEY, LAST_CHECK_KEY, REJECTED_WORKOUTS_KEY, scopedKey } from "../lib/ownerScope";
+import {
+  currentScope,
+  FAILED_WORKOUTS_KEY,
+  IMPORTED_WORKOUTS_KEY,
+  LAST_CHECK_KEY,
+  REJECTED_WORKOUTS_KEY,
+  scopedKey,
+} from "../lib/ownerScope";
 import { isAndroid } from "../lib/platform";
 import { recordSyncReport, type SyncTrigger } from "../lib/syncLog";
 import { t } from "../i18n";
@@ -31,6 +38,7 @@ const SCAN_OVERLAP_DAYS = 7;
 /** A route of up to 10 MiB needs about 3 minutes on a 0.5 Mbit/s uplink. */
 const UPLOAD_TIMEOUT_MS = 180_000;
 const HR_MAX_GAP_MS = 30_000;
+const PROBE_TIMEOUT_MS = 5000;
 
 /** Only meaningful on Android: Health Connect doesn't exist on iOS/web. Also initializes the
  *  plugin's native `healthConnectClient` (a Kotlin `lateinit`), which nothing else in this file
@@ -259,9 +267,20 @@ function rejectionOf(err: unknown, message: string): SkippedOutcome | null {
   return err.status === 400 ? { kind: "skipped", reason: "upload_rejected", message } : null;
 }
 
-/** fetch rejects with a TypeError without a connection, and api.ts reports a timeout as status 0. */
-function isUnreachable(err: unknown): boolean {
+/** fetch rejects with a TypeError if no answer arrives, and api.ts reports a timeout as status 0. */
+function isUnanswered(err: unknown): boolean {
   return err instanceof TypeError || (err instanceof ApiError && err.status === 0);
+}
+
+/** An unanswered upload can be the fault of that one workout, for example behind a proxy that cuts
+ *  off a large body, so only a second request tells whether the server is gone. */
+async function serverAnswers(): Promise<boolean> {
+  try {
+    await api.get("/api/health", { timeoutMs: PROBE_TIMEOUT_MS });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 let inFlightImport: Promise<HealthConnectImportResult> | null = null;
@@ -312,8 +331,11 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
   const done = new Set(readList(IMPORTED_WORKOUTS_KEY, scope) as string[]);
   const rejected = new Map(readList(REJECTED_WORKOUTS_KEY, scope) as [string, SkippedOutcome][]);
   let unreachable: unknown;
+  const failedBefore = new Set(readList(FAILED_WORKOUTS_KEY, scope) as string[]);
+  // Those that failed before go last, so that one that always fails does not hold up the others.
+  const ordered = [...workouts].sort((a, b) => Number(failedBefore.has(a.id ?? "")) - Number(failedBefore.has(b.id ?? "")));
 
-  for (const workout of workouts) {
+  for (const workout of ordered) {
     // A logout or user switch during the run: the rest belongs to the next run of this user.
     if (currentScope() !== scope) return { imported, skipped, failed, workouts: reports };
     if (workout.id && done.has(workout.id)) continue;
@@ -392,11 +414,13 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
       if (unreachable) throw unreachable;
       const run = await api.post<{ id: string }>("/api/runs/healthconnect", body, { timeoutMs: UPLOAD_TIMEOUT_MS });
       done.add(workout.id);
+      failedBefore.delete(workout.id);
       writeList(IMPORTED_WORKOUTS_KEY, scope, done);
       imported++;
       reports.push({ ...base, outcome: { kind: "imported", runId: run.id } });
     } catch (err) {
-      if (isUnreachable(err)) unreachable = err;
+      const sent = !unreachable;
+      if (sent && isUnanswered(err) && !(await serverAnswers())) unreachable = err;
       // POST /api/runs/healthconnect's `detail` is either a machine-readable code (e.g.
       // "no_route_or_distance": see runImportService.ts) or plain prose for other parse
       // failures; serverErrorMessage() only translates the codes it recognizes and otherwise
@@ -415,6 +439,11 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
       } else {
         failed++;
       }
+      if (sent) {
+        if (refused) failedBefore.delete(workout.id);
+        else failedBefore.add(workout.id);
+        writeList(FAILED_WORKOUTS_KEY, scope, failedBefore);
+      }
       reports.push({ ...base, outcome: refused ?? { kind: "failed", message } });
     }
   }
@@ -424,6 +453,7 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
   const returned = new Set(workouts.map((w) => w.id));
   writeList(IMPORTED_WORKOUTS_KEY, scope, [...done].filter((id) => returned.has(id)));
   writeList(REJECTED_WORKOUTS_KEY, scope, [...rejected].filter(([id]) => returned.has(id)));
+  writeList(FAILED_WORKOUTS_KEY, scope, [...failedBefore].filter((id) => returned.has(id)));
   const result: HealthConnectImportResult = { imported, skipped, failed, workouts: reports };
   recordSyncReport(trigger, startDate, endDate, result, scope);
   return result;
