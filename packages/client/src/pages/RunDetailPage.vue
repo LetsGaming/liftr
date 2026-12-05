@@ -190,7 +190,6 @@ const routeSeedName = computed(() => detail.value?.name ?? formatDateLong(detail
       :seed-waypoints="routeSeedWaypoints"
       :seed-name="routeSeedName"
       @close="showRouteWizard = false"
-      @saved="showRouteWizard = false"
     />
   </BasePage>
 </template>

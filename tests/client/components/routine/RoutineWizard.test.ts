@@ -37,6 +37,8 @@ vi.mock("~client/services/routineService", () => ({
 }));
 
 const SheetModalStub = defineComponent({
+  name: "SheetModal",
+  props: { backAction: { type: Function, default: undefined } },
   emits: ["close"],
   methods: {
     dismiss() {
@@ -529,5 +531,20 @@ describe("RoutineWizard: closing", () => {
     await closeBtn.trigger("click");
     expect(sheetDismissSpy).toHaveBeenCalledTimes(1);
     expect(wrapper.emitted("created")).toHaveLength(1);
+  });
+});
+
+describe("RoutineWizard: Android back button", () => {
+  it("goes through the same discard guard as the close button", async () => {
+    const wrapper = mountWizard();
+    await wrapper.find(".choose-manual").trigger("click");
+    await wrapper.find(".toggle-ex1").trigger("click");
+    const back = wrapper.findComponent(SheetModalStub).props("backAction") as () => void;
+
+    back();
+    expect(sheetDismissSpy).not.toHaveBeenCalled();
+
+    back();
+    expect(sheetDismissSpy).toHaveBeenCalledTimes(1);
   });
 });

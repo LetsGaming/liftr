@@ -36,6 +36,7 @@ export function stubSheetModal() {
       sheet: { type: Boolean, default: undefined },
       desktopVariant: { type: String, default: undefined },
       backdropDismiss: { type: Boolean, default: undefined },
+      backAction: { type: Function, default: undefined },
     },
     emits: ["close"],
     methods: { dismiss },

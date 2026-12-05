@@ -6,7 +6,7 @@
  * built anything.
  */
 import BasePage from "../components/patterns/BasePage.vue";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ExerciseDetailContent from "../components/exercise/ExerciseDetailContent.vue";
 import ExerciseIcon from "../components/exercise/ExerciseIcon.vue";
@@ -36,7 +36,7 @@ import { useAddExerciseToSession } from "../composables/useAddExerciseToSession"
 import { useMesocycleControls } from "../composables/useMesocycleControls";
 import { useStartRoutine } from "../composables/useStartRoutine";
 import { useWorkoutFinish } from "../composables/useWorkoutFinish";
-import { showingFinishRecap } from "../composables/useWorkoutChrome";
+import { refusedStartWorkoutId, showingFinishRecap } from "../composables/useWorkoutChrome";
 import { useWorkoutShareCard } from "../composables/useWorkoutShareCard";
 import { useToast } from "../composables/useToast";
 import { useXpChip } from "../composables/useXpChip";
@@ -176,6 +176,21 @@ async function onCopyFinished() {
  *  lifter touches every set (clock/pause, current exercise, weight/reps entry) stays exactly
  *  where it was. */
 const showWorkoutMenu = ref(false);
+const workoutMenuRef = ref<InstanceType<typeof SheetModal> | null>(null);
+/** Runs only once the menu is gone: a second sheet mounted beside an open one breaks Vue's
+ *  patching, because Ionic moves a presented modal out of this page. */
+let afterWorkoutMenu: (() => void) | null = null;
+function pickFromWorkoutMenu(action: () => void) {
+  afterWorkoutMenu = action;
+  workoutMenuRef.value?.dismiss();
+}
+async function onWorkoutMenuClosed() {
+  showWorkoutMenu.value = false;
+  const action = afterWorkoutMenu;
+  afterWorkoutMenu = null;
+  await nextTick();
+  action?.();
+}
 
 /** "Workout abbrechen" confirmation: a visible inline banner the user must explicitly dismiss
  *  or confirm: no auto-expiring timer. Was previously a silent tap-twice-within-3s pattern
@@ -185,7 +200,6 @@ const showWorkoutMenu = ref(false);
 const showCancelConfirm = ref(false);
 function confirmCancelWorkout() {
   showCancelConfirm.value = false;
-  showWorkoutMenu.value = false;
   void store.cancelWorkout();
 }
 
@@ -271,6 +285,12 @@ const supersetLabel = computed(() => {
  *  nudges once per app open/reload instead of re-appearing on every navigation back to this tab
  *  while the user is deliberately still mid-session. */
 const showStalePrompt = ref(false);
+const startRefused = computed(() => refusedStartWorkoutId.value !== null && refusedStartWorkoutId.value === store.workoutId);
+function closeRunningPrompts() {
+  refusedStartWorkoutId.value = null;
+  showStalePrompt.value = false;
+}
+onUnmounted(() => (refusedStartWorkoutId.value = null));
 /** Older than the server accepts sets for: the banner then offers only finish or discard. Checked
  *  on mount and on each save tap, because a page can stay mounted past the limit. */
 const expired = ref(false);
@@ -284,19 +304,26 @@ watch(
   },
 );
 
+async function showBanner() {
+  await nextTick();
+  staleBannerRef.value?.scrollIntoView?.({ block: "nearest" });
+}
+
 async function checkExpired(): Promise<boolean> {
   expired.value = store.isExpired();
-  if (expired.value) {
-    await nextTick();
-    staleBannerRef.value?.scrollIntoView?.({ block: "nearest" });
-  }
+  if (expired.value) await showBanner();
   return expired.value;
 }
+
+watch(startRefused, (refused) => {
+  if (refused) void showBanner();
+});
 
 onMounted(async () => {
   await Promise.all([catalog.load(), store.restore(), routineStore.load(), ranksStore.load(), historyStore.load(), overallRank.load()]);
   showStalePrompt.value = store.isStale;
-  if (!(await checkExpired())) await ensureLogButtonVisible();
+  if (await checkExpired()) return;
+  await (startRefused.value ? showBanner() : ensureLogButtonVisible());
 });
 
 /** On a short exercise, "Satz speichern" can render entirely within the fixed mobile tab bar's
@@ -331,6 +358,11 @@ const nextExercisePreview = computed(() => {
  *  store.jumpToExercise(i)'s jump-to-any capability, just moved behind a deliberate tap instead
  *  of an always-visible rail. */
 const showExerciseOverview = ref(false);
+const exerciseOverviewRef = ref<InstanceType<typeof SheetModal> | null>(null);
+function onOverviewJump() {
+  exerciseOverviewRef.value?.dismiss();
+  void ensureLogButtonVisible();
+}
 
 /** The rank/XP display keeps its exact existing presentation (RankProgress, variant="inline",
  *  below) rather than being folded into ExerciseInfoPanel's Rang tab. It's hidden by default and
@@ -505,14 +537,19 @@ const WORKOUT_RUNS_TABS = computed(() => [
     </div>
 
     <div v-else class="active-workout">
-      <div v-if="showStalePrompt || expired" ref="staleBannerRef" class="stale-banner panel">
-        <p>
-          {{ expired ? t("workout.stale.expired") : t("workout.stale.banner", { hours: Math.floor(store.elapsedSeconds / 3600) }) }}
-        </p>
+      <div v-if="showStalePrompt || expired || startRefused" ref="staleBannerRef" class="stale-banner panel" role="status">
+        <p v-if="expired">{{ t("workout.stale.expired") }}</p>
+        <p v-else-if="startRefused">{{ t("workout.running.message", { name: store.routineName || t("common.workout") }) }}</p>
+        <p v-else>{{ t("workout.stale.banner", { hours: Math.floor(store.elapsedSeconds / 3600) }) }}</p>
         <div class="stale-actions">
           <Button v-if="expired" variant="secondary" :disabled="store.finishing" @click="showCancelConfirm = true">{{ t("workout.stale.discard") }}</Button>
-          <Button v-else variant="secondary" @click="showStalePrompt = false">{{ t("workout.stale.stillRunning") }}</Button>
-          <Button :disabled="store.finishing" @click="showStalePrompt = false; finishWorkout()">{{ t("workout.stale.finishNow") }}</Button>
+          <Button v-else variant="secondary" @click="closeRunningPrompts">
+            {{ startRefused ? t("workout.running.resume") : t("workout.stale.stillRunning") }}
+          </Button>
+          <Button :disabled="store.finishing" @click="closeRunningPrompts(); finishWorkout()">{{ t("workout.stale.finishNow") }}</Button>
+          <Button v-if="startRefused && !expired" variant="secondary" :disabled="store.finishing" @click="showCancelConfirm = true">
+            {{ t("workout.stale.discard") }}
+          </Button>
         </div>
       </div>
 
@@ -675,16 +712,8 @@ const WORKOUT_RUNS_TABS = computed(() => [
         :workout-exercise-id="kindPickerFor.workoutExerciseId"
         :set-index="kindPickerFor.setIndex"
         @close="kindPickerFor = null"
-        @remove="
-          store.removeSet(kindPickerFor.workoutExerciseId, kindPickerFor.setIndex);
-          kindPickerFor = null;
-        "
-        @pick="
-          (kind) => {
-            store.setSetKind(kindPickerFor!.workoutExerciseId, kindPickerFor!.setIndex, kind);
-            kindPickerFor = null;
-          }
-        "
+        @remove="store.removeSet(kindPickerFor.workoutExerciseId, kindPickerFor.setIndex)"
+        @pick="(kind) => store.setSetKind(kindPickerFor!.workoutExerciseId, kindPickerFor!.setIndex, kind)"
       />
 
       <RpeCapture
@@ -702,18 +731,18 @@ const WORKOUT_RUNS_TABS = computed(() => [
         @save="saveNoteCapture"
       />
 
-      <SheetModal v-if="showWorkoutMenu" :title="t('workout.moreSheetTitle')" @close="showWorkoutMenu = false">
+      <SheetModal v-if="showWorkoutMenu" ref="workoutMenuRef" :title="t('workout.moreSheetTitle')" @close="onWorkoutMenuClosed">
         <div class="workout-menu">
-          <button class="menu-item" @click="showWorkoutMenu = false; showAddExercise = true">
+          <button class="menu-item" @click="pickFromWorkoutMenu(() => (showAddExercise = true))">
             {{ t("workout.menu.addExercise") }}
           </button>
-          <button class="menu-item" @click="showWorkoutMenu = false; noteCaptureTarget = 'workout'">
+          <button class="menu-item" @click="pickFromWorkoutMenu(() => (noteCaptureTarget = 'workout'))">
             {{ store.workoutNotes ? t("workout.menu.workoutNotePrefix", { note: store.workoutNotes }) : t("workout.menu.addWorkoutNote") }}
           </button>
           <button
             v-if="store.canInsertWarmup"
             class="menu-item"
-            @click="showWorkoutMenu = false; store.insertWarmupSets()"
+            @click="pickFromWorkoutMenu(() => store.insertWarmupSets())"
           >
             {{ t("workout.menu.addWarmupSets") }}
           </button>
@@ -726,8 +755,8 @@ const WORKOUT_RUNS_TABS = computed(() => [
       </div>
     </div>
 
-    <SheetModal v-if="showExerciseOverview" :title="t('workout.exercisesSheetTitle')" @close="showExerciseOverview = false">
-      <ExerciseRail @jump="showExerciseOverview = false; ensureLogButtonVisible()" />
+    <SheetModal v-if="showExerciseOverview" ref="exerciseOverviewRef" :title="t('workout.exercisesSheetTitle')" @close="showExerciseOverview = false">
+      <ExerciseRail @jump="onOverviewJump" />
     </SheetModal>
 
     <SheetModal
@@ -883,6 +912,7 @@ const WORKOUT_RUNS_TABS = computed(() => [
 }
 .stale-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp2);
 }
 

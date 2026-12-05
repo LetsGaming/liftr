@@ -466,7 +466,7 @@ function useFullArrange() {
 </script>
 
 <template>
-  <SheetModal ref="sheetRef" :sheet="false" background="var(--bg)" @close="emit('created')">
+  <SheetModal ref="sheetRef" :sheet="false" background="var(--bg)" :back-action="requestClose" @close="emit('created')">
     <template #header>
       <WizardHeader
         v-model:title="name"

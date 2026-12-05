@@ -20,7 +20,7 @@ import type { SuggestedExercise } from "~client/services/routineService";
 // const initializes. vi.hoisted() hoists the declaration itself right alongside the vi.mock()
 // calls, in source order, so it's guaranteed to be initialized first: the documented fix for
 // exactly this ordering hazard.
-const { getExerciseHistoryMock, recommendExercisesMock, startMock, catalogExercisesMock } = vi.hoisted(() => {
+const { getExerciseHistoryMock, recommendExercisesMock, startMock, activeStore, catalogExercisesMock } = vi.hoisted(() => {
   const catalogExercisesMock: CatalogExercise[] = Array.from({ length: 6 }, (_, i) => ({
     id: `ex-${i}`,
     slug: `exercise-${i}`,
@@ -40,6 +40,7 @@ const { getExerciseHistoryMock, recommendExercisesMock, startMock, catalogExerci
     getExerciseHistoryMock: vi.fn(),
     recommendExercisesMock: vi.fn(),
     startMock: vi.fn(),
+    activeStore: { isActive: false, otherTab: false, workoutId: null as string | null, refusesStart: vi.fn() },
     catalogExercisesMock,
   };
 });
@@ -51,13 +52,14 @@ vi.mock("~client/services/routineService", () => ({
   recommendExercises: recommendExercisesMock,
 }));
 vi.mock("~client/stores/activeWorkoutStore", () => ({
-  useActiveWorkoutStore: () => ({ start: startMock }),
+  useActiveWorkoutStore: () => Object.assign(activeStore, { start: startMock }),
 }));
 vi.mock("~client/stores/catalogStore", () => ({
   useCatalogStore: () => ({ exercises: catalogExercisesMock }),
 }));
 
 import { useStartRoutine } from "~client/composables/useStartRoutine";
+import { refusedStartWorkoutId } from "~client/composables/useWorkoutChrome";
 
 function makeRoutine(overrides: Partial<Routine> = {}): Routine {
   return {
@@ -368,5 +370,21 @@ describe("exerciseName", () => {
     const { result, unmount } = mount();
     expect(result.exerciseName("totally-unknown-slug")).toBe("totally-unknown-slug");
     unmount();
+  });
+});
+
+describe("useStartRoutine while a workout is active", () => {
+  it.each(["startRoutine", "quickStart"] as const)("%s starts nothing and offers the running workout", async (action) => {
+    activeStore.refusesStart.mockResolvedValueOnce(true);
+    Object.assign(activeStore, { isActive: true, workoutId: "workout-1" });
+    const { result } = mount();
+
+    await result[action](makeRoutine());
+
+    expect(startMock).not.toHaveBeenCalled();
+    expect(getExerciseHistoryMock).not.toHaveBeenCalled();
+    expect(refusedStartWorkoutId.value).toBe("workout-1");
+    Object.assign(activeStore, { isActive: false, workoutId: null });
+    refusedStartWorkoutId.value = null;
   });
 });

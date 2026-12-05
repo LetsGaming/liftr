@@ -1,4 +1,5 @@
-import { mount } from "@vue/test-utils";
+/* eslint-disable vue/one-component-per-file -- test stubs */
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, reactive, ref } from "vue";
@@ -12,6 +13,7 @@ import SheetModal from "~client/components/patterns/SheetModal.vue";
 import RankProgress from "~client/components/rank/RankProgress.vue";
 import RoutineList from "~client/components/routine/RoutineList.vue";
 import { i18n } from "~client/i18n";
+import { refusedStartWorkoutId } from "~client/composables/useWorkoutChrome";
 import WorkoutPage from "~client/pages/WorkoutPage.vue";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 
@@ -36,6 +38,8 @@ interface ActiveExercise {
 
 const store = reactive({
   isActive: false,
+  workoutId: null as string | null,
+  routineName: "",
   currentExercise: null as ActiveExercise | null,
   currentExerciseIndex: 0,
   exercises: [] as ActiveExercise[],
@@ -482,3 +486,106 @@ async function flushAsync() {
   await Promise.resolve();
   await Promise.resolve();
 }
+
+describe("WorkoutPage: sheets close through dismiss()", () => {
+  const dismissed = vi.fn();
+  const DismissableModal = defineComponent({
+    name: "IonModal",
+    emits: ["did-dismiss"],
+    mounted() {
+      (this.$el as HTMLElement & { dismiss?: () => Promise<boolean> }).dismiss = () => {
+        dismissed();
+        return Promise.resolve(true);
+      };
+    },
+    template: `<div class="ion-modal-stub"><slot /></div>`,
+  });
+
+  function mountActive() {
+    const exercise = makeExercise();
+    Object.assign(store, { isActive: true, workoutId: "w1", exercises: [exercise, makeExercise({ workoutExerciseId: "we2" })], currentExercise: exercise });
+    return mountWithProviders(WorkoutPage, { global: { stubs: { ...STUBS, SheetModal: false, IonModal: DismissableModal } } });
+  }
+
+  it("the workout menu, which opens the next sheet only once it is gone", async () => {
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 0;
+    });
+    dismissed.mockClear();
+    const wrapper = mountActive();
+    const noteCapture = () => wrapper.findComponent({ name: "NoteCapture" });
+    await wrapper.find(".overflow-btn").trigger("click");
+
+    await wrapper.findAll(".menu-item")[1]!.trigger("click");
+
+    expect(dismissed).toHaveBeenCalledOnce();
+    expect(noteCapture().exists()).toBe(false);
+
+    wrapper.findComponent(SheetModal).findComponent(DismissableModal).vm.$emit("did-dismiss");
+    await flushPromises();
+    expect(wrapper.findComponent(SheetModal).exists()).toBe(false);
+    expect(noteCapture().exists()).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("the exercise overview after a jump", async () => {
+    const wrapper = mountActive();
+    await wrapper.find(".next-ex-overview-btn").trigger("click");
+
+    wrapper.findComponent(SheetModal).findComponent(ExerciseRail).vm.$emit("jump");
+    await wrapper.vm.$nextTick();
+
+    expect(dismissed).toHaveBeenCalledOnce();
+    expect(wrapper.findComponent(SheetModal).exists()).toBe(true);
+  });
+
+  it("the set kind picker stays mounted until it has closed", async () => {
+    const wrapper = mountActive();
+    await wrapper.find("button.sn").trigger("click");
+    const picker = wrapper.findComponent({ name: "SetKindPicker" });
+
+    picker.vm.$emit("pick", "warmup");
+    await wrapper.vm.$nextTick();
+
+    expect(store.setSetKind).toHaveBeenCalledWith("we1", 0, "warmup");
+    expect(wrapper.findComponent({ name: "SetKindPicker" }).exists()).toBe(true);
+  });
+});
+
+describe("WorkoutPage: a refused start", () => {
+  it("keeps the offer in view instead of scrolling to the log button", async () => {
+    const scrolled: string[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.className);
+    };
+    const exercise = makeExercise();
+    Object.assign(store, { isActive: true, workoutId: "w1", exercises: [exercise], currentExercise: exercise });
+    refusedStartWorkoutId.value = "w1";
+
+    const wrapper = mountWithProviders(WorkoutPage, { global: { stubs: STUBS } });
+    await flushPromises();
+
+    expect(scrolled.at(-1)).toContain("stale-banner");
+    wrapper.unmount();
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it("offers to resume, finish or discard the running workout", async () => {
+    Object.assign(store, { isActive: true, workoutId: "w1", routineName: "Push Day" });
+    refusedStartWorkoutId.value = "w1";
+    const wrapper = mountWithProviders(WorkoutPage, { global: { stubs: STUBS } });
+
+    const banner = wrapper.find(".stale-banner");
+    expect(banner.text()).toContain("Push Day");
+    expect(banner.findAll("button").map((b) => b.text())).toEqual(["Weitermachen", "Jetzt beenden", "Verwerfen"]);
+
+    await banner.findAll("button")[2]!.trigger("click");
+    expect(wrapper.find(".cancel-confirm").exists()).toBe(true);
+    expect(store.cancelWorkout).not.toHaveBeenCalled();
+
+    await banner.findAll("button")[0]!.trigger("click");
+    expect(wrapper.find(".stale-banner").exists()).toBe(false);
+    expect(refusedStartWorkoutId.value).toBeNull();
+  });
+});

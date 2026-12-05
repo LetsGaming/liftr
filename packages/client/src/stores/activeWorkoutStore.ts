@@ -321,7 +321,17 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       }
     },
 
-    async start(routineId: string | null, routineName: string, inputs: StartExerciseInput[]) {
+    /** True while a workout is active, also one that only the device storage knows yet. */
+    async refusesStart(): Promise<boolean> {
+      // An active session is not read again: that would undo a finish in progress.
+      if (!this.isActive) await this.restore();
+      return this.isActive;
+    },
+
+    /** False if nothing started: a running workout is never replaced. */
+    async start(routineId: string | null, routineName: string, inputs: StartExerciseInput[]): Promise<boolean> {
+      if (await this.refusesStart()) return false;
+
       // Requested lazily on the first real engagement, not on page load, to avoid a naggy
       // permission popup before the user has done anything. RestTimer.vue's Notification call
       // was previously a dead branch since nothing requested this; closes that gap.
@@ -333,18 +343,20 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
 
       // A session can end while the caller prepares the workout.
       let scope = recordScope();
-      if (!scope) return;
+      if (!scope) return false;
       const writer = await claimWriter(lockName(scope));
       const saved = await loadActiveWorkout<ActiveWorkoutState>(isActiveWorkoutState, scope);
       if (resolveScope(scope) !== recordScope()) {
         releaseWriter();
-        return;
+        return false;
       }
       // Never replace a workout that another tab runs, or one that this tab has not seen.
-      if (!writer || (saved?.workoutId && saved.workoutId !== this.workoutId)) {
+      if (!writer || saved?.workoutId) {
         await this.restore();
-        return;
+        return false;
       }
+      // Another start() in this tab can have finished during the waits above.
+      if (this.isActive) return false;
 
       scope = recordScope();
       const workoutId = crypto.randomUUID();
@@ -395,6 +407,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         snapshot(this.$state),
         scope,
       );
+      return true;
     },
 
     adjustCurrentSet(field: "weightKg" | "reps", direction: 1 | -1) {

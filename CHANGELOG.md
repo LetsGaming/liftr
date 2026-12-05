@@ -52,6 +52,9 @@ cut.
 - A GPX or FIT file that is slightly too large is no longer saved as a shortened run.
 - A request that the server refuses, such as a malformed address or an upload that is too large, is no longer answered and recorded as a server error. Such requests can no longer push real errors out of the Diagnostics page.
 - A FIT file with a broken position value in some records is now imported without those records.
+- Starting a routine or a Quick Start no longer replaces a workout that is still running. Liftr opens the running workout instead and offers to resume, end or discard it.
+- The Android back button now closes the open dialog or menu first, then goes to the previous page, and on the first page it moves Liftr to the background. It never discards a live run or an unsaved route or routine without asking.
+- Keyboard and screen reader users no longer reach the hidden side of a rank card.
 
 ## [1.10.0] - 2026-12-04
 

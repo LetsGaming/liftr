@@ -5,6 +5,7 @@
  * kind for the given set, or remove it. Both actions only apply to unlogged sets: see
  * activeWorkoutStore.ts's setSetKind()/removeSet() for why.
  */
+import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { type SetKind } from "../../stores/activeWorkoutStore";
 import { setKindLabel } from "../../lib/setKindLabels";
@@ -16,6 +17,16 @@ const { t } = useI18n();
 defineProps<{ workoutExerciseId: string; setIndex: number }>();
 const emit = defineEmits<{ close: []; pick: [kind: SetKind]; remove: [] }>();
 
+const sheetRef = ref<InstanceType<typeof SheetModal> | null>(null);
+function pick(kind: SetKind) {
+  emit("pick", kind);
+  sheetRef.value?.dismiss();
+}
+function remove() {
+  emit("remove");
+  sheetRef.value?.dismiss();
+}
+
 // Letter = the shared label's first character (same convention WorkoutPage.vue's set-row
 // badge uses): one definition (setKindLabel) instead of a second hand-typed letter/label
 // pair here that could drift from the badge's own mapping.
@@ -25,13 +36,13 @@ const OPTIONS: { kind: SetKind; letter: string; label: string }[] = (
 </script>
 
 <template>
-  <SheetModal :title="t('workoutUi.setKindPicker.title')" height="45%" @close="emit('close')">
+  <SheetModal ref="sheetRef" :title="t('workoutUi.setKindPicker.title')" height="45%" @close="emit('close')">
     <div class="kind-list">
-      <ListRow v-for="opt in OPTIONS" :key="opt.kind" as="button" class="kind-row surface-hybrid" @click="emit('pick', opt.kind)">
+      <ListRow v-for="opt in OPTIONS" :key="opt.kind" as="button" class="kind-row surface-hybrid" @click="pick(opt.kind)">
         <template #leading><span class="kind-letter" :class="`k-${opt.kind}`">{{ opt.letter }}</span></template>
         {{ opt.label }}
       </ListRow>
-      <ListRow as="button" class="kind-row danger surface-hybrid" @click="emit('remove')">
+      <ListRow as="button" class="kind-row danger surface-hybrid" @click="remove">
         <template #leading><span class="kind-letter k-remove"><AppIcon name="trash" /></span></template>
         {{ t("routine.arrangeStep.removeSetAriaLabel") }}
       </ListRow>

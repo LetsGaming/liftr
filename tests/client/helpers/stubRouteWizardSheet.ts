@@ -10,6 +10,8 @@ import { defineComponent } from "vue";
  *  RouteWizard.vue's own usage needs. */
 export function createSheetModalStub(dismissSpy: () => void) {
   return defineComponent({
+    name: "SheetModal",
+    props: { backAction: { type: Function, default: undefined } },
     emits: ["close"],
     methods: {
       dismiss() {

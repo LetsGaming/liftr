@@ -12,3 +12,6 @@
 import { ref } from "vue";
 
 export const showingFinishRecap = ref(false);
+
+/** The running workout that refused a new one: WorkoutPage.vue then offers what to do with it. */
+export const refusedStartWorkoutId = ref<string | null>(null);

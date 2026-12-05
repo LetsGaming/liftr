@@ -27,6 +27,7 @@ vi.mock("~client/stores/syncStore", () => ({
   }),
 }));
 
+import { loadActiveWorkout } from "~client/lib/idb";
 import { useActiveWorkoutStore, type ActiveExercise } from "~client/stores/activeWorkoutStore";
 
 /** Builds a minimal one-exercise, one-set active session directly via $patch: avoids
@@ -292,5 +293,44 @@ describe("activeWorkoutStore: server limits", () => {
     await store.addExercise(outOfRange);
 
     expect(targets(store.exercises[1]!)).toEqual(clamped);
+  });
+});
+
+describe("activeWorkoutStore: one workout at a time", () => {
+  const bench = { exerciseId: "ex-2", name: "Squat", isBodyweight: false, targetSets: [{ reps: 5, weightKg: 100 }] };
+
+  it("start refuses while a workout is active", async () => {
+    const store = useActiveWorkoutStore();
+    seedOneSetExercise(store);
+
+    await expect(store.start("routine-2", "Legs", [bench])).resolves.toBe(false);
+
+    expect(store.workoutId).toBe("workout-1");
+    expect(store.routineName).toBe("Test");
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
+  it("start restores the stored workout before it decides", async () => {
+    const running = useActiveWorkoutStore();
+    seedOneSetExercise(running);
+    const saved = JSON.parse(JSON.stringify(running.$state));
+    setActivePinia(createPinia());
+    vi.mocked(loadActiveWorkout).mockResolvedValue(saved);
+    const cold = useActiveWorkoutStore();
+
+    await expect(cold.start("routine-2", "Legs", [bench])).resolves.toBe(false);
+
+    expect(cold.workoutId).toBe("workout-1");
+    expect(enqueueMock).not.toHaveBeenCalled();
+    vi.mocked(loadActiveWorkout).mockReset();
+  });
+
+  it("starts only one of two workouts requested at once", async () => {
+    const store = useActiveWorkoutStore();
+
+    const results = await Promise.all([store.start(null, "Push", [bench]), store.start(null, "Legs", [bench])]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(enqueueMock).toHaveBeenCalledOnce();
   });
 });

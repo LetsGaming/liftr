@@ -34,6 +34,9 @@ import OnboardingGuide from "~client/components/shell/OnboardingGuide.vue";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 import { stubSheetModal } from "../../helpers/stubSheetModal";
 
+const { minimizeMock } = vi.hoisted(() => ({ minimizeMock: vi.fn() }));
+vi.mock("@capacitor/app", () => ({ App: { minimizeApp: minimizeMock } }));
+
 function mountGuide() {
   const { SheetModalStub, dismiss } = stubSheetModal();
   const wrapper = mountWithProviders(OnboardingGuide, { global: { stubs: { SheetModal: SheetModalStub } } });
@@ -189,5 +192,22 @@ describe("OnboardingGuide", () => {
     await flushPromises();
 
     expect(saveGymSetupMock).toHaveBeenCalledWith({ barWeights: { barbell: 21 }, plates: [] });
+  });
+});
+
+describe("OnboardingGuide: Android back button", () => {
+  it("goes one step back and never skips the setup", async () => {
+    const { wrapper, dismiss } = mountGuide();
+    const back = () => (wrapper.findComponent({ name: "SheetModal" }).props("backAction") as () => void)();
+    const first = stepLabel(wrapper);
+    await clickNext(wrapper);
+
+    back();
+    await wrapper.vm.$nextTick();
+    expect(stepLabel(wrapper)).toBe(first);
+
+    back();
+    expect(minimizeMock).toHaveBeenCalledOnce();
+    expect(dismiss).not.toHaveBeenCalled();
   });
 });

@@ -65,6 +65,9 @@ workout:
     expired: "Dieses Workout wurde vor über 24 Stunden gestartet. Es nimmt keine neuen Sätze mehr an. Beende es oder verwirf es."
     discard: Verwerfen
   cancelAriaLabel: Workout abbrechen
+  running:
+    message: "„{name}“ läuft noch. Beende oder verwirf dieses Workout, bevor du ein neues startest."
+    resume: Weitermachen
   otherTab:
     message: "Dieses Workout ist in einem anderen Tab geöffnet. Schließe den anderen Tab und prüfe dann erneut."
     retry: Erneut prüfen

@@ -12,6 +12,7 @@ import { useActiveWorkoutStore, type StartExerciseInput } from "../stores/active
 import { useCatalogStore } from "../stores/catalogStore";
 import type { Routine } from "../stores/routineStore";
 import { useExerciseName } from "./useExerciseName";
+import { refusedStartWorkoutId } from "./useWorkoutChrome";
 
 export function useStartRoutine() {
   const store = useActiveWorkoutStore();
@@ -36,9 +37,21 @@ export function useStartRoutine() {
     }
   }
 
+  /** A workout that another tab runs gets that page's own notice instead. */
+  function offerRunningWorkout() {
+    if (store.isActive && !store.otherTab) refusedStartWorkoutId.value = store.workoutId;
+  }
+
+  async function refused(): Promise<boolean> {
+    if (!(await store.refusesStart())) return false;
+    offerRunningWorkout();
+    return true;
+  }
+
   async function startRoutine(routine: Routine) {
     starting.value = true;
     try {
+      if (await refused()) return;
       // This week's mesocycle intensity % scales the suggested starting weight.
       const weekPercent = routine.mesocycle?.weekPercents[routine.mesocycle.currentWeek - 1] ?? 100;
 
@@ -64,7 +77,7 @@ export function useStartRoutine() {
             };
           }),
       );
-      await store.start(routine.id, routine.name, inputs);
+      if (!(await store.start(routine.id, routine.name, inputs))) offerRunningWorkout();
     } finally {
       starting.value = false;
     }
@@ -73,6 +86,7 @@ export function useStartRoutine() {
   async function quickStart() {
     starting.value = true;
     try {
+      if (await refused()) return;
       const exercises = catalog.exercises.slice(0, 4);
 
       // Was a flat "8 reps, 0 kg" regardless of the lifter's stated experience level or
@@ -92,7 +106,7 @@ export function useStartRoutine() {
           lastTime: await fetchLastTime(ex.id),
         })),
       );
-      await store.start(null, "Quick Start", inputs);
+      if (!(await store.start(null, "Quick Start", inputs))) offerRunningWorkout();
     } finally {
       starting.value = false;
     }

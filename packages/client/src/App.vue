@@ -10,6 +10,7 @@ import OnboardingGuide from "./components/shell/OnboardingGuide.vue";
 import ServerGate from "./components/shell/ServerGate.vue";
 import ToastHost from "./components/shell/ToastHost.vue";
 import { useAppUpdate } from "./composables/useAppUpdate";
+import { useBackButton } from "./composables/useBackButton";
 import { checkVersionMismatch } from "./composables/useServerConnection";
 import { useToast } from "./composables/useToast";
 import { showingFinishRecap } from "./composables/useWorkoutChrome";
@@ -31,6 +32,7 @@ const xp = useXpStore();
 const settingsStore = useSettingsStore();
 const overallRank = useOverallRankStore();
 const activeWorkout = useActiveWorkoutStore();
+useBackButton();
 /** Re-run after `AuthGate` swaps in a fresh token (setup/login/join) too, not just on first mount.
  *  Otherwise these four stores stay stale-empty for the rest of that session: the very first
  *  App-mount pass always races an unauthenticated 401 (no token exists yet pre-login), which

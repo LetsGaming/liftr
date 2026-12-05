@@ -86,7 +86,9 @@ const RunReplayStub = {
 // file only tests that RunDetailPage opens it with the right seed props, not the wizard itself
 // (covered by tests/client/components/route/RouteWizard.test.ts).
 const RouteWizardStub = {
+  name: "RouteWizard",
   props: ["seedWaypoints", "seedName"],
+  emits: ["saved", "close"],
   template: `<div class="route-wizard-stub" :data-seed-name="seedName" :data-seed-count="seedWaypoints?.length ?? 0"></div>`,
 };
 
@@ -319,6 +321,11 @@ describe("RunDetailPage", () => {
 
     const wizard = wrapper.find(".route-wizard-stub");
     expect(wizard.exists()).toBe(true);
+
+    // The wizard unmounts only once its sheet has closed, never on `saved`.
+    wrapper.findComponent(RouteWizardStub).vm.$emit("saved");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(".route-wizard-stub").exists()).toBe(true);
     expect(wizard.attributes("data-seed-name")).toBe("Sunday Long Run");
     // Downsampled to a manageable handful of waypoints, not all 45 raw points, but including the
     // final point (not truncated mid-track).

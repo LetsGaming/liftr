@@ -93,6 +93,19 @@ async function requestClose() {
   showDiscardConfirm.value = true;
 }
 
+/** Android's back button never discards or stops a recording: it asks, or takes the question back. */
+function onBackButton() {
+  if (submitting.value) return;
+  if (showDiscardConfirm.value) {
+    showDiscardConfirm.value = false;
+  } else if (live.status.value !== "idle" || live.readFailed.value) {
+    showDiscardConfirm.value = true;
+  } else if (!live.session.value) {
+    // With a session but still idle, a start or a restore is under way: leave it alone.
+    close();
+  }
+}
+
 const submitting = ref(false);
 const submitError = ref<string | null>(null);
 const nothingRecorded = ref(false);
@@ -136,7 +149,7 @@ const finishLabel = computed(() => {
 </script>
 
 <template>
-  <SheetModal ref="sheet" :sheet="false" fill-body background="var(--bg)" @close="onClosed">
+  <SheetModal ref="sheet" :sheet="false" fill-body :back-action="onBackButton" background="var(--bg)" @close="onClosed">
     <template #header>
       <header class="live-head">
         <div class="live-head-title">

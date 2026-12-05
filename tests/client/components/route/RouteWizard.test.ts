@@ -566,3 +566,17 @@ describe("RouteWizard makes no network calls while editing (ADR-0009)", () => {
     expect(previewMock).not.toHaveBeenCalled();
   });
 });
+
+describe("RouteWizard: Android back button", () => {
+  it("goes through the same discard guard as the close button", async () => {
+    const wrapper = mountWizard();
+    await tap(wrapper, A);
+    const back = wrapper.findComponent(SheetModalStub).props("backAction") as () => void;
+
+    back();
+    expect(sheetDismissSpy).not.toHaveBeenCalled();
+
+    back();
+    expect(sheetDismissSpy).toHaveBeenCalledTimes(1);
+  });
+});

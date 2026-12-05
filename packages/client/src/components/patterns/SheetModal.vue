@@ -67,13 +67,17 @@
  * which can race Ionic's own cleanup of that same subtree. `requestAnimationFrame` (not
  * `nextTick`, which can still land in the same microtask queue Ionic's teardown promise resolves
  * through) gives real separation from that race for every caller at once.
+ *
+ * Android's back button goes to the topmost sheet and runs `dismiss()`. A caller with its own
+ * close guard passes it as `backAction`.
  */
 import { IonModal } from "@ionic/vue";
 import { ref, useSlots } from "vue";
 import { useI18n } from "vue-i18n";
+import { useBackHandler } from "../../composables/useBackButton";
 import AppIcon from "../base/AppIcon.vue";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title?: string;
     width?: string;
@@ -102,6 +106,8 @@ withDefaults(
      *  shouldn't, since that would bypass whatever confirm-before-discarding guard the caller
      *  built around its own close button). Set explicitly to override either way. */
     backdropDismiss?: boolean;
+    /** What Android's back button does instead of `dismiss()`. */
+    backAction?: () => void;
   }>(),
   {
     title: "",
@@ -115,6 +121,7 @@ withDefaults(
     fillBody: false,
     desktopVariant: "card",
     backdropDismiss: undefined,
+    backAction: undefined,
   },
 );
 const emit = defineEmits<{ close: [] }>();
@@ -134,6 +141,7 @@ function onDidDismiss() {
   window.requestAnimationFrame(() => emit("close"));
 }
 defineExpose({ dismiss });
+useBackHandler(() => (props.backAction ?? dismiss)());
 </script>
 
 <template>

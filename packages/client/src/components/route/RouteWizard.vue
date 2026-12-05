@@ -321,7 +321,7 @@ async function save() {
 </script>
 
 <template>
-  <SheetModal ref="sheetRef" :sheet="false" fill-body background="var(--bg)" @close="emit('close')">
+  <SheetModal ref="sheetRef" :sheet="false" fill-body background="var(--bg)" :back-action="requestClose" @close="emit('close')">
     <template #header>
       <WizardHeader
         v-model:title="name"

@@ -62,6 +62,9 @@ workout:
     expired: "This workout started more than 24 hours ago. It accepts no new sets. End it or discard it."
     discard: Discard
   cancelAriaLabel: Cancel workout
+  running:
+    message: "“{name}” is still running. End or discard this workout before you start a new one."
+    resume: Resume
   otherTab:
     message: "This workout is open in another tab. Close the other tab, then check again."
     retry: Check again

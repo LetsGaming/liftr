@@ -13,6 +13,7 @@
  */
 import { computed, provide, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { minimizeApp } from "../../composables/useBackButton";
 import { useSettingsStore } from "../../stores/settingsStore";
 import Button from "../base/Button.vue";
 import AboutStep from "../onboarding/AboutStep.vue";
@@ -88,6 +89,12 @@ function goBack() {
   stepIndex.value -= 1;
 }
 
+/** Back never skips the setup: that would save an empty profile. */
+function onBackButton() {
+  if (isFirst.value) minimizeApp();
+  else if (!saving.value) goBack();
+}
+
 async function finish() {
   if (saving.value) return;
   saving.value = true;
@@ -135,7 +142,7 @@ async function skip() {
 </script>
 
 <template>
-  <SheetModal ref="sheetRef" :sheet="false" :backdrop-dismiss="false" background="var(--bg)" @close="emit('close')">
+  <SheetModal ref="sheetRef" :sheet="false" :backdrop-dismiss="false" :back-action="onBackButton" background="var(--bg)" @close="emit('close')">
     <template #header>
       <header class="wizard-head">
         <div class="head-row">

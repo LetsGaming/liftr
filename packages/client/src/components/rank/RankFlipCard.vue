@@ -23,11 +23,12 @@
  * (`.card-grid > .card`): the two inner faces are plain positioned panes, not `.card`s themselves,
  * so they don't double up on that styling or break the grid's direct-child selectors.
  */
+import { nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     name: string;
     /** Null for a card with no rank yet (e.g. a running category never raced): renders with no
@@ -45,10 +46,22 @@ withDefaults(
   { flippable: true },
 );
 defineEmits<{ flip: [] }>();
+
+const root = ref<HTMLElement | null>(null);
+/** The face that turns away becomes inert, which would drop keyboard focus to the page. */
+watch(
+  () => props.flipped,
+  async (flipped) => {
+    // Read before the update: afterwards the focused face is inert.
+    if (!root.value?.contains(document.activeElement)) return;
+    await nextTick();
+    root.value?.querySelector<HTMLElement>(flipped ? ".flip-face-overlay" : ".flip-face-front")?.focus({ preventScroll: true });
+  },
+);
 </script>
 
 <template>
-  <div class="rank-flip-card card surface-hybrid" :class="[tier ? `t-${tier}` : '', { flipped }]">
+  <div ref="root" class="rank-flip-card card surface-hybrid" :class="[tier ? `t-${tier}` : '', { flipped }]">
     <!-- No aria-label: the accessible name comes from this button's own visible text content
          (name, tier, LP, target fields), same as ListCard's own role="button" pattern: an
          explicit label here would override that and silently drop the tier/LP/target context a
@@ -58,8 +71,9 @@ defineEmits<{ flip: [] }>();
       :role="flippable ? 'button' : undefined"
       :tabindex="flippable ? 0 : undefined"
       :class="{ 'flip-face-inert': !flippable }"
+      :inert="flipped || undefined"
       @click="flippable && $emit('flip')"
-      @keydown.enter="flippable && $emit('flip')"
+      @keydown.enter.prevent="flippable && $emit('flip')"
     >
       <b class="rfc-name">{{ name }}</b>
       <div class="rfc-content">
@@ -71,7 +85,7 @@ defineEmits<{ flip: [] }>();
          button's accessible name and tab stop. The overlay button is the keyboard and screen-reader
          "flip back" control. Its click bubbles to the div, which also catches taps on the content
          that covers the overlay. Nested controls must use @click.stop. -->
-    <div v-if="backActivated" class="flip-face flip-face-back" @click="$emit('flip')">
+    <div v-if="backActivated" class="flip-face flip-face-back" :inert="!flipped || undefined" @click="$emit('flip')">
       <button type="button" class="flip-face-overlay" :aria-label="t('rank.flipCard.flipBackAriaLabel', { name })" />
       <b class="rfc-name">{{ name }}</b>
       <div class="rfc-content">

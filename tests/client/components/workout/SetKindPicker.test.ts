@@ -6,10 +6,7 @@ import SetKindPicker from "~client/components/workout/SetKindPicker.vue";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 
 /** See RpeCapture.test.ts for why only IonModal (not SheetModal itself) is stubbed: same
- *  stub as tests/client/components/patterns/SheetModal.test.ts uses on itself. Even though
- *  SetKindPicker never calls dismiss() itself, SheetModal's own "X" close button does (its
- *  internal dismiss() -> modalRef.value.$el?.dismiss()), so this still needs the fuller
- *  dismiss()-emitting stub, not the bare-slot version. */
+ *  stub as tests/client/components/patterns/SheetModal.test.ts uses on itself. */
 const IonModalStub = defineComponent({
   name: "IonModal",
   props: {
@@ -87,6 +84,14 @@ describe("SetKindPicker", () => {
 
     expect(wrapper.emitted("remove")).toHaveLength(1);
     expect(wrapper.emitted("pick")).toBeUndefined();
+  });
+
+  it.each([0, 4])("closes its sheet through dismiss() after row %i", async (row) => {
+    const wrapper = mountPicker();
+
+    await wrapper.findAll(".kind-row")[row]!.trigger("click");
+
+    expect(wrapper.emitted("close")).toHaveLength(1);
   });
 
   it("forwards the sheet's close event when its own close button is tapped", async () => {

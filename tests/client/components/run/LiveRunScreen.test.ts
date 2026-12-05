@@ -37,6 +37,7 @@ import LiveRunScreen from "~client/components/run/LiveRunScreen.vue";
 /** SheetModal's real `close` follows Ionic's teardown; here `dismiss()` emits it at once. */
 const SheetModalStub = defineComponent({
   name: "SheetModal",
+  props: { backAction: { type: Function, default: undefined } },
   emits: ["close"],
   methods: {
     dismiss() {
@@ -236,6 +237,37 @@ describe("LiveRunScreen", () => {
     wrapper = await open({ restoreOnly: true });
 
     expect(geo.watchPosition).not.toHaveBeenCalled();
+    expect(wrapper.emitted("close")).toHaveLength(1);
+  });
+});
+
+describe("LiveRunScreen: Android back button", () => {
+  const back = async (screen: Awaited<ReturnType<typeof open>>) => {
+    (screen.findComponent(SheetModalStub).props("backAction") as () => void)();
+    await flushPromises();
+  };
+
+  it.each([["with", true], ["without", false]])("asks and keeps a recording %s points", async (_label, withFix) => {
+    wrapper = await open();
+    if (withFix) await fix(52);
+
+    await back(wrapper);
+    expect(wrapper.text()).toContain("Lauf wirklich verwerfen?");
+
+    await back(wrapper);
+    expect(wrapper.text()).not.toContain("Lauf wirklich verwerfen?");
+    expect(wrapper.emitted("close")).toBeUndefined();
+    expect(geo.clearWatch).not.toHaveBeenCalled();
+    expect(fakeIdb.stores.liveRun!.size).toBeGreaterThan(0);
+  });
+
+  it("closes a screen on which no run started", async () => {
+    geo.checkPermissions.mockResolvedValue({ location: "denied", coarseLocation: "denied" });
+    geo.requestPermissions.mockResolvedValue({ location: "denied", coarseLocation: "denied" });
+    wrapper = await open();
+
+    await back(wrapper);
+
     expect(wrapper.emitted("close")).toHaveLength(1);
   });
 });
