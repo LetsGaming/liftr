@@ -94,6 +94,9 @@ scored against the running ladder), plus any other cardio activity as XP/streak-
   sync's outcome per workout, including why one was skipped, with a re-scan control to re-check
   the last 30/90 days.
 - **Run detail view** with a rendered route map and a **replay** of the run.
+- **Live GPS tracking** of a run. The Android app keeps recording with the screen off. A run that
+  could not be saved, for example offline or after an app restart, stays on the device until you
+  save or discard it.
 - **Manual run entry** as a fallback when there's no file/device data, with real inline
   validation errors instead of just disabling the save button.
 - A combined **workout/runs switcher** so both disciplines live in one place in the UI.

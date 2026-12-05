@@ -44,12 +44,15 @@ function render() {
   map.panTo(last, { animate: true });
 }
 
+// `render` also runs on resize: a restored run has no further fix that would re-center a map which
+// was first centered while the sheet was still opening.
 function handleReady(m: L.Map) {
   map = m;
   render();
 }
 
-watch(() => props.points, render, { deep: true });
+// The recorder replaces the array, and a long run has too many points to compare each of them.
+watch(() => props.points, render);
 
 defineExpose({ invalidateSize: () => map?.invalidateSize() });
 </script>
@@ -60,6 +63,7 @@ defineExpose({ invalidateSize: () => map?.invalidateSize() });
       class="map-surface"
       :initial-view="{ center: [initialCenter?.lat ?? points[0]?.lat ?? 52.52, initialCenter?.lon ?? points[0]?.lon ?? 13.405], zoom: 16 }"
       @ready="handleReady"
+      @resize="render"
     />
     <BasemapToggle class="basemap-toggle-slot" />
   </div>

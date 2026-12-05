@@ -8,12 +8,17 @@
  * still unknown reads such a workout, and its first write replaces it.
  * A second database, `liftr-offline`, holds copies of server answers (lib/offlineCopy.ts). It can be
  * emptied at any time, and its changes never touch the database with the unsent data.
+ * A third database, `liftr-liverun`, holds the unsaved live run: one session per scope, and the GPS
+ * fixes that the browser recorded (the Android app keeps those in a native file). It is its own
+ * database so that an open tab of an older version cannot block it behind a version change.
  * This is the only place raw IndexedDB access happens: everything else goes through the
- * Pinia stores in ./stores/, or lib/offlineCopy.ts for the copies.
+ * Pinia stores in ./stores/, lib/offlineCopy.ts for the copies, or the live-run modules.
  */
 import type { SyncItem } from "@liftr/shared";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { isPendingScope } from "./id";
+import type { LiveRunSession } from "./liveRunSession";
+import type { RawFix } from "./runRecorder";
 
 /** `firstRejectedAt` is set on the first per-item error from the server, `rejectedError` holds the
  *  code of the latest one. Items stored by older versions can lack all three optional fields. */
@@ -70,6 +75,60 @@ export async function deleteResponseCopies(matches: (key: string) => boolean) {
 
 export async function clearResponseCopies() {
   await (await getCopyDb()).clear("responses");
+}
+
+let liveRunDbPromise: Promise<IDBPDatabase> | null = null;
+
+function getLiveRunDb() {
+  liveRunDbPromise ??= openDB("liftr-liverun", 1, {
+    upgrade(db) {
+      db.createObjectStore("liveRun");
+    },
+  });
+  return liveRunDbPromise;
+}
+
+const sessionKey = (scope: string) => `session|${scope}`;
+const fixPrefix = (clientId: string) => `fix|${clientId}|`;
+
+export async function saveLiveRunSession(session: LiveRunSession, scope: string) {
+  await (await getLiveRunDb()).put("liveRun", session, sessionKey(scope));
+}
+
+export async function loadLiveRunSession(scope: string): Promise<LiveRunSession | undefined> {
+  return (await (await getLiveRunDb()).get("liveRun", sessionKey(scope))) as LiveRunSession | undefined;
+}
+
+export async function deleteLiveRunSession(scope: string) {
+  await (await getLiveRunDb()).delete("liveRun", sessionKey(scope));
+}
+
+export async function saveLiveRunFix(clientId: string, fix: RawFix) {
+  await (await getLiveRunDb()).put("liveRun", fix, fixPrefix(clientId) + fix.id);
+}
+
+async function liveRunFixKeys(clientId: string): Promise<string[]> {
+  const keys = (await (await getLiveRunDb()).getAllKeys("liveRun")) as string[];
+  return keys.filter((key) => key.startsWith(fixPrefix(clientId)));
+}
+
+export async function loadLiveRunFixes(clientId: string): Promise<RawFix[]> {
+  const db = await getLiveRunDb();
+  const fixes = await Promise.all((await liveRunFixKeys(clientId)).map((key) => db.get("liveRun", key)));
+  return (fixes as RawFix[]).sort((a, b) => a.id - b.id);
+}
+
+export async function deleteLiveRunFixes(clientId: string) {
+  const db = await getLiveRunDb();
+  await Promise.all((await liveRunFixKeys(clientId)).map((key) => db.delete("liveRun", key)));
+}
+
+/** Gives the unsaved run of `from` to `to`, unless `to` has one of its own. */
+async function moveLiveRunSession(from: string, to: string) {
+  const source = await loadLiveRunSession(from);
+  if (!source || from === to || (await loadLiveRunSession(to))) return;
+  await saveLiveRunSession(source, to);
+  await deleteLiveRunSession(from);
 }
 
 const UNSCOPED_WORKOUT_KEY = "current";
@@ -186,4 +245,5 @@ export async function moveRecords(from: string, scope: string) {
     if (!own || own.workoutId === source.workoutId) await workouts.delete(activeWorkoutKey(from));
   }
   await tx.done;
+  await moveLiveRunSession(from, scope);
 }

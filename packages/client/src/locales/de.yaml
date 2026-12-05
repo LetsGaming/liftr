@@ -922,6 +922,18 @@ run:
     submitting: "Speichert…"
     finishRun: Lauf beenden
     saveFailed: "Speichern fehlgeschlagen. Der Lauf bleibt auf diesem Gerät, bis du es erneut versuchst."
+    saveRun: Lauf speichern
+    retrySave: Erneut speichern
+    saveLater: Später speichern
+    restored: "Nicht gespeicherter Lauf vom {date}."
+    interrupted: "Die Aufzeichnung wurde unterbrochen. Die Zeit seit der letzten Position zählt nicht."
+    waitingForFix: Warte auf ein genaues GPS-Signal…
+    waitingForFixAccuracy: "Warte auf ein genaues GPS-Signal… (derzeit ±{meters} m)"
+    nothingRecorded: Noch keine genaue Position aufgezeichnet, es gibt nichts zu speichern.
+  recovery:
+    unsaved: "Nicht gespeicherter Lauf vom {date}"
+    recording: Ein Lauf wird noch aufgezeichnet
+    open: Öffnen
 patterns:
   numberStepper:
     decrease: Weniger
@@ -950,6 +962,12 @@ liveRun:
   gpsSignalLost: "GPS-Signal verloren. Tracking läuft weiter, sobald es zurückkommt."
   startFailedDevice: "Standort konnte nicht gestartet werden. GPS auf dem Gerät prüfen."
   startFailedInsecure: "GPS braucht eine sichere (HTTPS-)Verbindung, im Browser nur über HTTPS verfügbar."
+  preciseLocationNeeded: "Für die Aufzeichnung braucht Liftr den genauen Standort. Erlaube ihn in den App-Einstellungen."
+  gpsDisabled: "Der Standort ist ausgeschaltet. Schalte ihn ein und versuche es erneut."
+  notification:
+    title: Liftr zeichnet deinen Lauf auf
+    text: Tippe, um zum Lauf zurückzukehren.
+    channel: Laufaufzeichnung
 healthConnect:
   permissionLabels:
     workouts: Aktivitäten

@@ -16,7 +16,7 @@ vi.mock("~client/lib/api", () => ({
 }));
 
 import { api, apiBase, getToken } from "~client/lib/api";
-import { deleteRun, getRunDetail, getRuns, importRunFile, logManualRun } from "~client/services/runService";
+import { deleteRun, getRunDetail, getRuns, importRunFile, logManualRun, submitLiveRun } from "~client/services/runService";
 
 const mockGet = vi.mocked(api.get);
 const mockPost = vi.mocked(api.post);
@@ -191,5 +191,39 @@ describe("importRunFile", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(importRunFile(new File(["x"], "run.gpx"))).rejects.toThrow("import failed: 500");
+  });
+});
+
+describe("submitLiveRun", () => {
+  async function upload(input: Partial<Parameters<typeof submitLiveRun>[0]>) {
+    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(201, {}));
+    vi.stubGlobal("fetch", fetchMock);
+    const point = { t: "2026-12-05T08:00:00.000Z", lat: 52.123456789012, lon: 13.5, ele: 34.56789, hr: null, cadence: null };
+    await submitLiveRun({ clientId: "client-123", name: "Loop", plannedRouteId: "route-1", points: [point], ...input });
+    return fetchMock.mock.calls[0]![1].body as FormData;
+  }
+
+  it("sends the name, route and clientId as fields before the file", async () => {
+    const form = await upload({});
+
+    expect([...form.keys()]).toEqual(["clientId", "name", "plannedRouteId", "file"]);
+    expect(form.get("clientId")).toBe("client-123");
+    expect(form.get("name")).toBe("Loop");
+    expect(form.get("plannedRouteId")).toBe("route-1");
+    expect((form.get("file") as File).name).toBe("live-run.gpx");
+  });
+
+  it("sends an empty name and no route for a free run", async () => {
+    const form = await upload({ name: null, plannedRouteId: null });
+
+    expect(form.get("name")).toBe("");
+    expect(form.has("plannedRouteId")).toBe(false);
+  });
+
+  it("keeps the file small enough for a long recording", async () => {
+    const form = await upload({});
+    const gpx = await (form.get("file") as File).text();
+
+    expect(gpx).toContain('<trkpt lat="52.1234568" lon="13.5"><ele>34.6</ele><time>2026-12-05T08:00:00.000Z</time></trkpt>');
   });
 });

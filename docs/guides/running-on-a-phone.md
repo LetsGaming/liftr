@@ -44,6 +44,14 @@ Because every release is signed with the same keystore, installing a newer relea
 will upgrade in place rather than requiring an uninstall, as long as that keystore hasn't
 changed (see the signing guide below).
 
+### Live runs with the screen off
+
+The installed app keeps recording a live run while the screen is off. Allow the precise location.
+It shows a notification while it records only if notifications are allowed for Liftr: on Android 13
+and newer the app does not ask for that when a run starts. Some phone makers stop background work to save the
+battery: if a recording has gaps or stops, set the battery use of Liftr to unrestricted in the
+system settings. The installed web app (option 1) records only while its screen is on.
+
 ### Checking for updates (Android only)
 
 The installed Android app checks `https://api.github.com/repos/LetsGaming/liftr/releases/latest`

@@ -54,9 +54,11 @@ export function getRunDetail(id: string): Promise<RunDetail> {
 /** Multipart upload: the one call in this service that can't go through the shared `api`
  *  wrapper (JSON-only), so it builds the request directly, same auth-header convention as
  *  every other call. */
-export async function importRunFile(file: File): Promise<RunSummary> {
+export async function importRunFile(file: File, fields: Record<string, string> = {}): Promise<RunSummary> {
   const token = getToken();
   const form = new FormData();
+  // The server reads only the fields that come before the file.
+  for (const [name, value] of Object.entries(fields)) form.append(name, value);
   form.append("file", file);
   const edit = beginEdit("POST", "/api/runs/import");
   const res = await fetch(apiBase() + "/api/runs/import", {
@@ -72,6 +74,9 @@ export async function importRunFile(file: File): Promise<RunSummary> {
   return (await res.json()) as RunSummary;
 }
 
+/** Keeps the upload far below the server's size limit: more digits than this are noise. */
+const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+
 /** Turns a live-tracked point buffer into a minimal single-segment GPX 1.1 document, so a
  *  phone-GPS live run can go through the exact same server-side import pipeline (parse ->
  *  plausibility gate -> rank recompute) a real GPX file upload does, instead of a second,
@@ -79,17 +84,24 @@ export async function importRunFile(file: File): Promise<RunSummary> {
 function buildGpxFromPoints(points: PhoneGpsRunPoint[]): string {
   const trkpts = points
     .map((p) => {
-      const ele = p.ele != null ? `<ele>${p.ele}</ele>` : "";
-      return `<trkpt lat="${p.lat}" lon="${p.lon}">${ele}<time>${p.t}</time></trkpt>`;
+      const ele = p.ele != null ? `<ele>${round(p.ele, 1)}</ele>` : "";
+      return `<trkpt lat="${round(p.lat, 7)}" lon="${round(p.lon, 7)}">${ele}<time>${p.t}</time></trkpt>`;
     })
     .join("");
   return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="liftr"><trk><trkseg>${trkpts}</trkseg></trk></gpx>`;
 }
 
-export function submitLiveRun(input: { clientId: string; name: string | null; points: PhoneGpsRunPoint[] }): Promise<RunSummary> {
-  const gpx = buildGpxFromPoints(input.points);
-  const file = new File([gpx], `${input.name ?? "live-run"}-${input.clientId}.gpx`, { type: "application/gpx+xml" });
-  return importRunFile(file);
+export interface LiveRunUpload {
+  /** The same value on every retry, so the server stores the run once. */
+  clientId: string;
+  name: string | null;
+  plannedRouteId: string | null;
+  points: PhoneGpsRunPoint[];
+}
+
+export function submitLiveRun({ clientId, name, plannedRouteId, points }: LiveRunUpload): Promise<RunSummary> {
+  const file = new File([buildGpxFromPoints(points)], "live-run.gpx", { type: "application/gpx+xml" });
+  return importRunFile(file, { clientId, name: name ?? "", ...(plannedRouteId ? { plannedRouteId } : {}) });
 }
 
 export function logManualRun(input: {

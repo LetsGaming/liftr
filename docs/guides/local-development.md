@@ -189,6 +189,19 @@ command line, the backend and dashboard by their start time. `dev-down.mjs` appl
 Otherwise the script says so and leaves the process running. The helper commands refuse to act on a
 serial that another emulator holds.
 
+To test the live-run recorder, start a run in the app, lock the screen, and feed positions with
+`adb -s <serial> emu geo fix <longitude> <latitude>`, about one a second. On a debuggable build you
+can look at the recording and the service:
+
+```bash
+adb -s <serial> shell run-as dev.liftr.app sh -c "wc -l no_backup/liverun/*.jsonl"
+adb -s <serial> shell dumpsys activity services dev.liftr.app
+adb -s <serial> shell dumpsys power | grep liftr:run-recorder
+```
+
+`dumpsys deviceidle force-idle` forces Doze. An emulator cannot show what a phone vendor's battery
+saver does, so a change to the recorder also needs a long screen-off run on real phones.
+
 `android-dev-down.mjs` stops the emulator through its console (or its recorded process id), stops the
 backend and dashboard, and deletes the session's data, logs and AVD. The adb server and the
 emulator's `netsimd` helper are shared by all emulators and stay running. A failed
@@ -268,3 +281,10 @@ session for them is deleted, in case the reset was needed because a session leak
 
 Not part of getting the app running, but worth knowing up front: `pnpm test` runs the full suite.
 See [writing-tests.md](./writing-tests.md) and `tests/README.md` if you're adding tests.
+
+The Android app has its own JVM tests under `packages/client/android/app/src/test/`. They are not
+part of `pnpm test`. Run `npx cap sync android` in `packages/client` first, then
+`./gradlew testDebugUnitTest` in `packages/client/android`.
+
+`dev-up.mjs` also prints a URL with `?devLiveRun=1`, which stores a live run that was never
+uploaded, to see the prompt that offers to save it.

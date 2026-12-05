@@ -52,6 +52,9 @@ async function main() {
   queueUrl.pathname = "/sync-queue";
   queueUrl.searchParams.set("devQueue", "1");
   console.log(`  Unsynced:   ${queueUrl}  (fills the browser's unsent entries)`);
+  const liveRunUrl = new URL(dashboardUrl);
+  liveRunUrl.searchParams.set("devLiveRun", "1");
+  console.log(`  Unsaved run: ${liveRunUrl}  (stores a live run that was never uploaded)`);
   console.log(`  Logs:       ${logDir}`);
   console.log(`  When done:  node scripts/dev-down.mjs --id ${id}`);
   // Deliberately no process.exit(0) here: both children are already detached + unref'd, so the

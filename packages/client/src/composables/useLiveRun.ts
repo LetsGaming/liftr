@@ -1,20 +1,22 @@
 /**
  * Live phone-GPS run tracking, as opposed to the manual-entry quick-start in
- * useStartPlannedRoute.ts. Records a run in real time via the device's own built-in GPS (`@capacitor/geolocation`'s
- * `watchPosition`), with zero dependency on a smartwatch: every requirement here (start/pause/
- * finish, live distance/pace, XP/LP on finish) has to work from phone GPS alone, since that's the
- * whole point: a watch is a bonus later (`reconcileWithHealthConnect` on the server), never a
- * prerequisite.
+ * useStartPlannedRoute.ts. Start/pause/finish, live distance and pace work from phone GPS alone,
+ * with zero dependency on a smartwatch.
  *
- * Deliberately a thin recorder, not a router: this composable only tracks and buffers points and
- * exposes live-computed stats. Submitting the finished run (via `runsStore.submitLiveRun`) and
- * navigating away from the tracking screen are the caller's job (RouteOverviewPage.vue /
- * RunsPage.vue via LiveRunScreen.vue).
+ * A run survives the screen lock, an app restart and a failed upload: the fixes are in the
+ * recorder's log (lib/runRecorder.ts), the times of the run in a stored session
+ * (lib/liveRunSession.ts), and both stay until the server has the run or the user discards it.
+ * `start()` takes up a stored run again before it ever begins a new one.
+ *
+ * Submitting the finished run and leaving the screen are the caller's job (LiveRunScreen.vue).
  */
 import { computed, onUnmounted, ref, shallowRef } from "vue";
-import { Geolocation, type Position } from "@capacitor/geolocation";
-import { pathDistanceM } from "@liftr/shared";
 import { t } from "../i18n";
+import { randomId } from "../lib/id";
+import { deleteLiveRunSession, loadLiveRunSession, saveLiveRunSession } from "../lib/idb";
+import { elapsedMsAt, isRecordedAt, openPause, trackDistanceM, type LiveRunSession } from "../lib/liveRunSession";
+import { recordScope, resolveScope } from "../lib/ownerScope";
+import { createRunRecorder, RecorderError, type RecorderErrorCode } from "../lib/runRecorder";
 import type { PhoneGpsRunPoint } from "../services/runService";
 
 export type LiveRunStatus = "idle" | "tracking" | "paused" | "finished";
@@ -25,146 +27,310 @@ export type LiveRunStatus = "idle" | "tracking" | "paused" | "finished";
  *  3–15m) never gets rejected. */
 const MAX_FIX_ACCURACY_M = 30;
 
+/** Without a usable fix for this long, the screen says that it waits for one. */
+const FIX_STALE_MS = 15_000;
+
+const RECORDER_ERROR_KEYS: Record<RecorderErrorCode, string> = {
+  permission_denied: "liveRun.locationDenied",
+  precise_location_needed: "liveRun.preciseLocationNeeded",
+  gps_disabled: "liveRun.gpsDisabled",
+};
+
+function startErrorMessage(err: unknown): string {
+  if (err instanceof RecorderError) return t(RECORDER_ERROR_KEYS[err.code]);
+  return globalThis.isSecureContext ? t("liveRun.startFailedDevice") : t("liveRun.startFailedInsecure");
+}
+
 export function useLiveRun() {
+  const recorder = createRunRecorder();
   const status = ref<LiveRunStatus>("idle");
+  const session = shallowRef<LiveRunSession | null>(null);
   const points = shallowRef<PhoneGpsRunPoint[]>([]);
   const error = ref<string | null>(null);
+  /** The screen shows a run that an earlier screen began. */
+  const restored = ref(false);
+  /** Recording stopped without the user asking, as after an app restart. */
+  const interrupted = ref(false);
+  const rejectedAccuracyM = ref<number | null>(null);
+  const lastAccurateMs = ref<number | null>(null);
+  const now = ref(Date.now());
 
-  let watchId: string | null = null;
-  let startedAtMs: number | null = null;
-  // Elapsed tracking excludes paused time: accumulated on each pause, resumed from on unpause,
-  // exactly like a stopwatch's lap/split bookkeeping.
-  let accumulatedMs = 0;
-  let lastResumeMs: number | null = null;
-
-  const distanceM = computed(() => pathDistanceM(points.value));
-
-  const elapsedS = ref(0);
+  let scope = "";
+  let lastReadId = 0;
+  let lastFixMs: number | null = null;
+  /** Raised when the screen closes, so that a pending start undoes itself. */
+  let generation = 0;
+  let starting = false;
   let tickTimer: ReturnType<typeof setInterval> | null = null;
-  function startTicking() {
-    stopTicking();
-    tickTimer = setInterval(() => {
-      const liveMs = lastResumeMs != null ? Date.now() - lastResumeMs : 0;
-      elapsedS.value = Math.floor((accumulatedMs + liveMs) / 1000);
-    }, 1000);
-  }
-  function stopTicking() {
-    if (tickTimer != null) clearInterval(tickTimer);
-    tickTimer = null;
-  }
+  let queuedRead: Promise<void> | null = null;
+  let reading: Promise<void> = Promise.resolve();
 
+  const distanceM = computed(() => trackDistanceM(points.value, session.value?.pauses ?? []));
+  const elapsedS = computed(() => (session.value ? Math.floor(elapsedMsAt(session.value, now.value) / 1000) : 0));
   const paceSPerKm = computed(() => {
     const km = distanceM.value / 1000;
     if (km < 0.05 || elapsedS.value === 0) return null; // too little distance yet for a meaningful pace
     return elapsedS.value / km;
   });
+  const waitingForFix = computed(
+    () => status.value === "tracking" && (lastAccurateMs.value === null || now.value - lastAccurateMs.value > FIX_STALE_MS),
+  );
 
-  function onFix(pos: Position) {
-    // Dropped while paused too: otherwise distance (computed from points.value) keeps growing
-    // against elapsed time that correctly excludes the paused interval, feeding an artificially
-    // fast, implausible pace into the server's plausibility gate on finish.
-    if (status.value !== "tracking") return;
-    if (pos.coords.accuracy != null && pos.coords.accuracy > MAX_FIX_ACCURACY_M) return;
-    points.value = [
-      ...points.value,
-      {
-        t: new Date(pos.timestamp).toISOString(),
-        lat: pos.coords.latitude,
-        lon: pos.coords.longitude,
-        ele: pos.coords.altitude ?? null,
-        hr: null, // phone GPS alone never has heart rate: a later Health Connect sync can add it
-        cadence: null,
-      },
-    ];
+  async function readNewFixes() {
+    const current = session.value;
+    if (!current) return;
+    const fixes = await recorder.readAfter(current.clientId, lastReadId);
+    const latest = session.value;
+    if (!latest || latest.clientId !== current.clientId || !fixes.length) return;
+
+    const accepted: PhoneGpsRunPoint[] = [];
+    for (const fix of fixes) {
+      if (fix.id <= lastReadId) continue;
+      lastReadId = fix.id;
+      lastFixMs = fix.t;
+      if (!isRecordedAt(latest, fix.t)) continue;
+      if (fix.accuracy != null && fix.accuracy > MAX_FIX_ACCURACY_M) {
+        rejectedAccuracyM.value = Math.round(fix.accuracy);
+        continue;
+      }
+      lastAccurateMs.value = fix.t;
+      error.value = null;
+      // Phone GPS has no heart rate or cadence: a later Health Connect sync can add them.
+      accepted.push({ t: new Date(fix.t).toISOString(), lat: fix.lat, lon: fix.lon, ele: fix.ele, hr: null, cadence: null });
+    }
+    now.value = Date.now();
+    if (accepted.length) points.value = points.value.concat(accepted);
   }
 
-  async function start() {
-    if (status.value !== "idle") return;
+  /** Appends everything that the recorder has written since the last read. Calls that arrive while
+   *  a read waits share it: a resumed web view delivers many held-back events at once. */
+  function catchUp(): Promise<void> {
+    if (queuedRead) return queuedRead;
+    queuedRead = reading
+      .then(() => {
+        queuedRead = null;
+        return readNewFixes();
+      })
+      .catch((err) => console.warn("reading recorded positions failed", err));
+    reading = queuedRead;
+    return queuedRead;
+  }
+
+  const events = {
+    // While the screen is off there is nothing to draw: the next look reads everything at once.
+    onUpdate: () => {
+      if (document.visibilityState === "visible") void catchUp();
+    },
+    onSignalLost: () => (error.value = t("liveRun.gpsSignalLost")),
+  };
+
+  function onVisibilityChange() {
+    if (document.visibilityState !== "visible") return;
+    now.value = Date.now();
+    void catchUp();
+  }
+
+  function watchClock() {
+    stopWatchingClock();
+    tickTimer = setInterval(() => (now.value = Date.now()), 1000);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
+  function stopWatchingClock() {
+    if (tickTimer !== null) clearInterval(tickTimer);
+    tickTimer = null;
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  }
+
+  async function store(next: LiveRunSession) {
+    session.value = next;
+    now.value = Date.now();
+    scope = resolveScope(scope);
+    await saveLiveRunSession(next, scope);
+  }
+
+  /** For changes during a run: a storage failure must not stop the recording. */
+  function storeQuietly(next: LiveRunSession) {
+    void store(next).catch((err) => console.warn("saving the live run failed", err));
+  }
+
+  function forget() {
+    stopWatchingClock();
+    session.value = null;
+    points.value = [];
+    status.value = "idle";
+    restored.value = false;
+    interrupted.value = false;
+    rejectedAccuracyM.value = null;
+    lastAccurateMs.value = null;
+    lastFixMs = null;
+    lastReadId = 0;
+  }
+
+  async function removeRun(clientId: string) {
+    await recorder.stop();
+    await recorder.clear(clientId);
+    await deleteLiveRunSession(resolveScope(scope));
+  }
+
+  async function restore(stored: LiveRunSession, startGeneration: number) {
+    session.value = stored;
+    restored.value = true;
+    await catchUp();
+    const finished = stored.finishedAtMs !== null;
+    const running = !finished && (await recorder.attach(stored.clientId, events));
+    if (startGeneration !== generation) return void (await recorder.detach());
+
+    watchClock();
+    if (finished) {
+      status.value = "finished";
+      return;
+    }
+    if (!running) {
+      interrupted.value = true;
+      if (!openPause(stored)) {
+        // The time since the last fix was not recorded, so it does not count.
+        const from = lastFixMs === null ? stored.startedAtMs : Math.max(stored.startedAtMs, lastFixMs + 1);
+        storeQuietly({ ...stored, pauses: [...stored.pauses, { from, to: null }] });
+      }
+    }
+    status.value = openPause(session.value!) ? "paused" : "tracking";
+  }
+
+  async function begin(meta: { name: string | null; plannedRouteId: string | null }, startGeneration: number) {
+    await recorder.requestPermission();
+    if (startGeneration !== generation) return;
+    const next: LiveRunSession = {
+      clientId: randomId(),
+      ...meta,
+      startedAtMs: Date.now(),
+      pauses: [],
+      finishedAtMs: null,
+    };
+    try {
+      await store(next);
+      await recorder.start(next.clientId, events);
+    } catch (err) {
+      session.value = null;
+      await removeRun(next.clientId).catch(() => {});
+      throw err;
+    }
+    if (startGeneration !== generation) {
+      session.value = null;
+      await removeRun(next.clientId);
+      return;
+    }
+    status.value = "tracking";
+    watchClock();
+    void catchUp();
+  }
+
+  async function start(meta: { name: string | null; plannedRouteId: string | null } = { name: null, plannedRouteId: null }) {
+    if (status.value !== "idle" || starting) return;
+    starting = true;
+    const startGeneration = generation;
     error.value = null;
     try {
-      const perms = await Geolocation.checkPermissions();
-      if (perms.location !== "granted" && perms.coarseLocation !== "granted") {
-        const requested = await Geolocation.requestPermissions();
-        if (requested.location !== "granted" && requested.coarseLocation !== "granted") {
-          error.value = t("liveRun.locationDenied");
-          return;
-        }
-      }
-      watchId = await Geolocation.watchPosition({ enableHighAccuracy: true, timeout: 10000 }, (pos: Position | null, err?: Error) => {
-        if (err) {
-          error.value = t("liveRun.gpsSignalLost");
-          return;
-        }
-        if (pos) onFix(pos);
-      });
-      startedAtMs = Date.now();
-      lastResumeMs = startedAtMs;
-      accumulatedMs = 0;
-      points.value = [];
-      status.value = "tracking";
-      startTicking();
-    } catch {
-      error.value = globalThis.isSecureContext
-        ? t("liveRun.startFailedDevice")
-        : t("liveRun.startFailedInsecure");
+      scope = recordScope();
+      const stored = await loadLiveRunSession(scope);
+      if (startGeneration !== generation) return;
+      if (stored) await restore(stored, startGeneration);
+      else await begin(meta, startGeneration);
+    } catch (err) {
+      console.warn("starting the live run failed", err);
+      error.value = startErrorMessage(err);
+    } finally {
+      starting = false;
     }
   }
 
   function pause() {
-    if (status.value !== "tracking") return;
-    if (lastResumeMs != null) accumulatedMs += Date.now() - lastResumeMs;
-    lastResumeMs = null;
+    const current = session.value;
+    if (status.value !== "tracking" || !current) return;
     status.value = "paused";
-    stopTicking();
+    storeQuietly({ ...current, pauses: [...current.pauses, { from: Date.now(), to: null }] });
   }
 
-  function resume() {
-    if (status.value !== "paused") return;
-    lastResumeMs = Date.now();
+  async function resume() {
+    const current = session.value;
+    if (status.value !== "paused" || !current) return;
+    error.value = null;
+    const to = Date.now();
+    storeQuietly({ ...current, pauses: current.pauses.map((p) => (p.to === null ? { ...p, to } : p)) });
     status.value = "tracking";
-    startTicking();
-  }
-
-  async function clearWatch() {
-    if (watchId != null) {
-      await Geolocation.clearWatch({ id: watchId });
-      watchId = null;
+    const resumeGeneration = generation;
+    try {
+      await recorder.start(current.clientId, events);
+      if (resumeGeneration !== generation) return void (await recorder.detach());
+      interrupted.value = false;
+    } catch (err) {
+      status.value = "paused";
+      storeQuietly(current);
+      error.value = startErrorMessage(err);
     }
-    stopTicking();
   }
 
-  /** Stops tracking and returns everything needed to submit the run: does not itself call the
-   *  API, leaving that (and any error handling/toast) to the caller (see LiveRunScreen.vue). */
-  async function finish() {
-    if (status.value === "tracking") pause();
-    await clearWatch();
-    status.value = "finished";
+  function result() {
+    const current = session.value!;
     return {
-      startedAt: startedAtMs != null ? new Date(startedAtMs).toISOString() : new Date().toISOString(),
+      clientId: current.clientId,
+      name: current.name,
+      plannedRouteId: current.plannedRouteId,
       durationS: elapsedS.value,
       distanceM: distanceM.value,
       points: points.value,
     };
   }
 
-  async function discard() {
-    await clearWatch();
-    status.value = "idle";
-    points.value = [];
-    elapsedS.value = 0;
-    accumulatedMs = 0;
-    startedAtMs = null;
-    lastResumeMs = null;
+  /** Stops recording and returns the run to submit, or null while there is nothing to save. The
+   *  recording stays until `markSaved()` or `discard()`, so a failed upload can run again. */
+  async function finish() {
+    if (status.value === "idle") return null;
+    await catchUp();
+    const current = session.value;
+    if (!current || !points.value.length) return null;
+    if (status.value === "finished") return result();
+
+    status.value = "finished";
+    interrupted.value = false;
+    storeQuietly({ ...current, finishedAtMs: Date.now() });
+    await recorder.stop().catch((err) => console.warn("stopping the recorder failed", err));
+    await catchUp();
+    return result();
   }
 
-  onUnmounted(() => {
-    void clearWatch();
-  });
+  /** The server has the run: the recording can go. */
+  async function markSaved() {
+    const current = session.value;
+    if (!current) return;
+    stopWatchingClock();
+    await removeRun(current.clientId);
+  }
+
+  async function discard() {
+    generation++;
+    const current = session.value;
+    forget();
+    if (current) await removeRun(current.clientId);
+  }
+
+  /** The screen closes without a decision about the run, so it stays. */
+  async function dispose() {
+    generation++;
+    stopWatchingClock();
+    await recorder.detach();
+  }
+
+  onUnmounted(() => void dispose());
 
   return {
     status,
+    session,
     points,
     error,
+    restored,
+    interrupted,
+    waitingForFix,
+    rejectedAccuracyM,
     distanceM,
     elapsedS,
     paceSPerKm,
@@ -172,6 +338,9 @@ export function useLiveRun() {
     pause,
     resume,
     finish,
+    markSaved,
     discard,
+    dispose,
+    catchUp,
   };
 }

@@ -98,6 +98,11 @@ flushes them once connectivity returns: see
 [concepts/sync-and-offline.md](concepts/sync-and-offline.md) for the queue/chunking/retry design
 (there's a real prior-bug story behind why it chunks).
 
+A live run is recorded behind one interface (`src/lib/runRecorder.ts`): on Android by a foreground
+service that writes each GPS fix to a file, also with the screen off, and in a browser by the
+page's own geolocation watch with IndexedDB as the log. `useLiveRun.ts` reads that log, and keeps it
+until the server has the run. See [ADR 0014](adr/0014-android-run-recorder.md).
+
 ## Testing
 
 `tests/` mirrors `packages/*/src` at the top level: see [tests/README.md](../tests/README.md) for

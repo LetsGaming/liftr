@@ -5,6 +5,7 @@ import { IonicVue } from "@ionic/vue";
 import { createPinia } from "pinia";
 import { createApp } from "vue";
 import App from "./App.vue";
+import { useLiveRunRecovery } from "./composables/useLiveRunRecovery";
 import { i18n } from "./i18n";
 import { router } from "./router";
 import { applyLocale, getStoredLocale } from "./stores/localeStore";
@@ -39,7 +40,14 @@ app.use(IonicVue).use(pinia).use(router).use(i18n).mount("#app");
 useSyncStore(pinia).startAutoFlush();
 
 // scripts/dev-up.mjs prints a URL with ?devQueue=1: the unsent entries exist only in the browser,
-// so the server seed cannot create them.
+// so the server seed cannot create them. The same holds for an unsaved live run (?devLiveRun=1),
+// which must be stored before the app looks for one.
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("devLiveRun")) {
+  void import("./lib/devSeedQueue").then(async ({ seedDevLiveRun }) => {
+    await seedDevLiveRun();
+    await useLiveRunRecovery().refresh();
+  });
+}
 if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("devQueue")) {
   void import("./lib/devSeedQueue").then(async ({ seedDevQueue }) => {
     await seedDevQueue();

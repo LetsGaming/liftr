@@ -918,6 +918,18 @@ run:
     submitting: "Saving…"
     finishRun: Finish run
     saveFailed: "Save failed. The run stays on this device until you try again."
+    saveRun: Save run
+    retrySave: Try saving again
+    saveLater: Save later
+    restored: "Unsaved run from {date}."
+    interrupted: "Recording was interrupted. The time since the last position does not count."
+    waitingForFix: Waiting for an accurate GPS fix…
+    waitingForFixAccuracy: "Waiting for an accurate GPS fix… (currently ±{meters} m)"
+    nothingRecorded: No accurate position recorded yet, so there is nothing to save.
+  recovery:
+    unsaved: "Unsaved run from {date}"
+    recording: A run is still recording
+    open: Open
 patterns:
   numberStepper:
     decrease: Decrease
@@ -945,6 +957,12 @@ liveRun:
   locationDenied: "Location access wasn't granted. A run can't be tracked without GPS."
   gpsSignalLost: "GPS signal lost. Tracking will resume once it's back."
   startFailedDevice: "Couldn't start location tracking. Check GPS on this device."
+  preciseLocationNeeded: "Liftr needs your precise location to record. Allow it in the app settings."
+  gpsDisabled: "Location is switched off. Switch it on and try again."
+  notification:
+    title: Liftr is recording your run
+    text: Tap to return to the run.
+    channel: Run recording
   startFailedInsecure: "GPS needs a secure (HTTPS) connection, only available over HTTPS in the browser."
 healthConnect:
   permissionLabels:

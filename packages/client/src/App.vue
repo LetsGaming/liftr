@@ -5,6 +5,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import AppIcon from "./components/base/AppIcon.vue";
 import AuthGate from "./components/shell/AuthGate.vue";
 import Chip from "./components/base/Chip.vue";
+import LiveRunRecovery from "./components/run/LiveRunRecovery.vue";
 import OnboardingGuide from "./components/shell/OnboardingGuide.vue";
 import ServerGate from "./components/shell/ServerGate.vue";
 import ToastHost from "./components/shell/ToastHost.vue";
@@ -294,6 +295,7 @@ const forceActiveTo = computed(() => {
             </Transition>
           </RouterView>
         </main>
+        <LiveRunRecovery />
         <div class="bottom-chrome">
           <nav class="tab-bar" :aria-label="t('app.mainNavAriaLabel')">
             <RouterLink

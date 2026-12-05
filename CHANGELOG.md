@@ -9,7 +9,14 @@ cut.
 
 ## [Unreleased]
 
+### Added
+
+- The Android app now keeps recording a live run while the screen is off. It needs your precise location, and shows a notification while it records if notifications are allowed for Liftr. Some phones still stop background apps to save the battery, so set the battery use of Liftr to unrestricted if a recording has gaps.
+- A live run that is not saved yet now survives a restart of the app, and Liftr offers to continue or save it. The web app keeps the screen on while it records, where the browser allows it.
+
 ### Changed
+
+- A live run now shows that it waits for an accurate GPS signal, and the Android app records a position about every second instead of about every 10 seconds.
 
 - Offline, the web app no longer shows the details of a single workout, run or planned route, older history pages or your account data. Routines, ranks, records, settings, the latest history and the other overview lists still show what this device loaded last, and now also in the Android app. Open each screen once with a connection after this update, because the update removes the old stored data.
 - The server image now runs on Node 26, the current long-term support release, and running Liftr from source needs Node 22.22.2 or newer. Docker users only need to update as usual.
@@ -38,6 +45,9 @@ cut.
 - A run shorter than 1 m is now rejected.
 - Security: a crafted GPX or FIT file could keep the server from answering for many seconds. The server now reads each file in a separate process and gives up on one that needs too much memory or time.
 - A failed file import or live run now says why, for example that the file is too large.
+- A live run is no longer lost when it cannot be saved, for example offline: it stays until you save or discard it, closing the screen asks first, and a retry cannot save it twice.
+- A saved live run now has the name of its planned route and is linked to it, instead of a random code as its name.
+- Finishing a live run without any recorded position now says so instead of closing the screen, and closing the screen while GPS starts no longer leaves it running.
 - A GPX or FIT file that is slightly too large is no longer saved as a shortened run.
 - A request that the server refuses, such as a malformed address or an upload that is too large, is no longer answered and recorded as a server error. Such requests can no longer push real errors out of the Diagnostics page.
 - A FIT file with a broken position value in some records is now imported without those records.

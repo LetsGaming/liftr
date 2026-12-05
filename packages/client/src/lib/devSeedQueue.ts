@@ -1,8 +1,11 @@
 /**
- * Dev only (main.ts, `?devQueue=1`): fills every section of SyncQueuePage.vue. The fixed ids make a
+ * Dev only (main.ts): offline records that the server seed cannot create. The fixed ids make a
  * second run replace the same records.
+ *
+ * `?devQueue=1` fills every section of SyncQueuePage.vue. `?devLiveRun=1` stores a finished live
+ * run that was never uploaded, which the app then offers to save (LiveRunRecovery.vue).
  */
-import { enqueueOutboxItem, saveActiveWorkout, type OutboxItem } from "./idb";
+import { enqueueOutboxItem, saveActiveWorkout, saveLiveRunFix, saveLiveRunSession, type OutboxItem } from "./idb";
 import { learnScope, parseScope } from "./ownerScope";
 
 const OLD_ADDRESS = "http://192.168.0.10:8080";
@@ -64,4 +67,27 @@ export async function seedDevQueue(): Promise<void> {
     },
     DEAD_MARKER,
   );
+}
+
+export async function seedDevLiveRun(): Promise<void> {
+  const scope = await learnScope();
+  if (!scope) return;
+  const clientId = "dev-live-run";
+  const startedAtMs = Date.now() - 2 * HOUR;
+  const seconds = Array.from({ length: 60 }, (_, i) => i * 5);
+
+  for (const [i, s] of seconds.entries()) {
+    // About 3 m/s on a loop of 150 m radius.
+    const angle = (s * 3) / 150;
+    await saveLiveRunFix(clientId, {
+      id: i + 1,
+      t: startedAtMs + s * 1000,
+      lat: 52.4732 + 0.00135 * Math.sin(angle),
+      lon: 13.4039 + 0.0022 * Math.cos(angle),
+      ele: 48,
+      accuracy: 6,
+    });
+  }
+  const finishedAtMs = startedAtMs + seconds.at(-1)! * 1000;
+  await saveLiveRunSession({ clientId, name: null, plannedRouteId: null, startedAtMs, pauses: [], finishedAtMs }, scope);
 }
