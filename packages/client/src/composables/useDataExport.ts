@@ -12,7 +12,7 @@ import { localDateString } from "@liftr/shared";
 import { ref } from "vue";
 import { t } from "../i18n";
 import { shareOrDownloadBlob } from "../lib/shareCard";
-import { fetchExportZip } from "../services/exportService";
+import { ExportError, fetchExportZip } from "../services/exportService";
 
 export function useDataExport() {
   const exporting = ref(false);
@@ -25,7 +25,7 @@ export function useDataExport() {
       const blob = await fetchExportZip();
       await shareOrDownloadBlob(blob, `liftr-export-${localDateString()}.zip`, t("profile.export.shareTitle"));
     } catch (err) {
-      exportError.value = err instanceof Error ? err.message : "Export fehlgeschlagen";
+      exportError.value = t(`profile.export.errors.${err instanceof ExportError ? err.reason : "failed"}`);
     } finally {
       exporting.value = false;
     }

@@ -268,6 +268,12 @@ profile:
     creating: "Creating…"
     download: Download export
     shareTitle: My Liftr export
+    errors:
+      failed: "The export did not work. Try again."
+      busy: "An export is already running. Wait until it is done."
+      rateLimited: "Too many exports in a short time. Wait a minute."
+      incomplete: "The export did not download completely. The connection broke off, or the file is too large for this device."
+      tooLarge: "Your history is too large for one ZIP file. Talk to the operator of your server."
   about:
     attributions: "Sources & Licenses →"
 recordsPage:

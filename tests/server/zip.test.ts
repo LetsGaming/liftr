@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ZIP_MAX_ENTRIES, zipStream } from "~server/zip.js";
+import { zipStream } from "~server/zip.js";
 import { parseGpx } from "~server/gpx.js";
 import { GPX_FOOTER, gpxHeader, gpxPoints } from "~server/lib/gpxWriter.js";
 import { readZip } from "./helpers/readZip.js";
@@ -47,10 +47,10 @@ describe("zipStream", () => {
 
   it("fails instead of ending a truncated archive when there are too many entries", async () => {
     function* entries() {
-      for (let i = 0; i <= ZIP_MAX_ENTRIES; i++) yield { name: `f${i}`, chunks: [] };
+      for (let i = 0; i < 4; i++) yield { name: `f${i}`, chunks: [] };
     }
 
-    await expect(collect(zipStream(entries()))).rejects.toThrow("too many entries");
+    await expect(collect(zipStream(entries(), 3))).rejects.toThrow("too many entries");
   });
 });
 

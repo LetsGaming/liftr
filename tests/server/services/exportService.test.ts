@@ -7,14 +7,18 @@ import {
   plannedRoutePoints,
   plannedRoutes,
   prs,
+  rankEvents,
   ranks,
   routineExercises,
   routines,
   runPoints,
+  runPrs,
+  runRankEvents,
   runs,
   sessions,
   settings,
   sets,
+  streaks,
   users,
   workoutExercises,
   workouts,
@@ -31,11 +35,9 @@ beforeEach(() => {
   db = createTestDb();
 });
 
-/** The zip is written with the "store" (no compression) method, so every CSV's bytes land
- *  verbatim in the output archive -- we can assert on the zip Buffer directly without a zip
- *  reader, the same way a hex/text editor opening the file would see them. */
+/** True when a file name or any file's inflated content in the archive holds the text. */
 function includesText(buf: Buffer, text: string): boolean {
-  return buf.includes(Buffer.from(text, "utf-8"));
+  return [...readZip(buf)].some(([name, data]) => name.includes(text) || data.includes(Buffer.from(text, "utf-8")));
 }
 
 describe("buildExportZip", () => {
@@ -371,3 +373,104 @@ describe("export", () => {
 function eqId(id: string) {
   return eq(users.id, id);
 }
+
+describe("export README", () => {
+  async function seedScrambled() {
+    const ex = await insertTestExercise(db, { slug: "order-ex" });
+    const days = [3, 1, 4, 2];
+    for (const d of days) {
+      const at = new Date(Date.UTC(2026, 8, d, 10));
+      const [w] = await db
+        .insert(workouts)
+        .values({ userId: OWNER_USER_ID, clientId: `ow${d}`, startedAt: at, pausedSeconds: 0 })
+        .returning();
+      const [we] = await db.insert(workoutExercises).values({ workoutId: w!.id, exerciseId: ex.id }).returning();
+      await db.insert(sets).values({
+        userId: OWNER_USER_ID,
+        workoutExerciseId: we!.id,
+        setIndex: 0,
+        weightKg: 50,
+        reps: 5,
+        loggedAt: at,
+        clientId: `os${d}`,
+      });
+      const [run] = await db
+        .insert(runs)
+        .values({ userId: OWNER_USER_ID, source: "manual", startedAt: at, distanceM: 1000, durationS: 300, clientId: `or${d}` })
+        .returning();
+      await db.insert(runPrs).values({ userId: OWNER_USER_ID, category: "5k", kind: "time", value: d, runId: run!.id, achievedAt: at });
+      await db.insert(runRankEvents).values({ userId: OWNER_USER_ID, category: "5k", tier: "trainee", division: d, occurredAt: at });
+      await db.insert(rankEvents).values({ userId: OWNER_USER_ID, exerciseId: ex.id, tier: "trainee", division: d, occurredAt: at });
+      await db.insert(streaks).values({ userId: OWNER_USER_ID, date: `2026-09-0${d}`, kind: "workout" });
+      await db.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date: `2026-09-0${d}`, weightKg: 80 + d });
+      await db.insert(prs).values({ userId: OWNER_USER_ID, exerciseId: ex.id, kind: "weight", value: d, achievedAt: at });
+    }
+  }
+
+  function jsonRows(files: Map<string, Buffer>, name: string): Record<string, unknown>[] {
+    return JSON.parse(files.get(name)!.toString("utf-8")) as Record<string, unknown>[];
+  }
+
+  function csvColumn(files: Map<string, Buffer>, name: string, column: string): string[] {
+    const [head, ...rows] = files.get(name)!.toString("utf-8").trim().split("\r\n");
+    const at = head!.split(",").indexOf(column);
+    return rows.map((r) => r.split(",")[at]!);
+  }
+
+  const asc = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+  it("describes the real order of every file it names", async () => {
+    await seedScrambled();
+    const files = readZip(await buildExportZip(db, OWNER_USER_ID));
+    const readme = files.get("README.md")!.toString("utf-8");
+    const orderSection = readme.split("## Order")[1]!.split("\n## ")[0]!;
+    const claims = [...orderSection.matchAll(/^- (.+): (newest first|oldest first|by id) \((\w+)\)$/gm)];
+    const named = new Set<string>();
+    expect(claims.length).toBeGreaterThanOrEqual(6);
+
+    for (const [, fileList, order, field] of claims) {
+      for (const file of fileList!.split(", ")) {
+        named.add(file);
+        const values = file.endsWith(".csv")
+          ? csvColumn(files, file, field!)
+          : jsonRows(files, file).map((r) => String(r[field!]));
+        const sorted = [...values].sort(asc);
+        const expected = order === "newest first" ? sorted.reverse() : sorted;
+        expect(values, `${file} by ${field}`).toEqual(expected);
+        expect(values.length, `${file} has rows`).toBeGreaterThan(1);
+      }
+    }
+    for (const file of ["workouts.csv", "sets.csv", "runs.csv", "bodyweight.csv", "data/prs.json", "data/sets.json"]) {
+      expect(named.has(file), `${file} is named`).toBe(true);
+    }
+  });
+
+  it("says the tables are read one after another", async () => {
+    const files = readZip(await buildExportZip(db, OWNER_USER_ID));
+    expect(files.get("README.md")!.toString("utf-8")).toContain("one after another");
+  });
+});
+
+describe("export compression", () => {
+  it("deflates every entry and keeps the archive valid", async () => {
+    const [workout] = await db
+      .insert(workouts)
+      .values({ userId: OWNER_USER_ID, clientId: "wz", startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0, notes: "x".repeat(100000) })
+      .returning();
+    expect(workout).toBeDefined();
+
+    const zip = await buildExportZip(db, OWNER_USER_ID);
+    const files = readZip(zip);
+    const stored = [...files.values()].reduce((n, f) => n + f.length, 0);
+
+    expect(zip.length).toBeLessThan(stored / 2);
+    const eocd = zip.length - 22;
+    let p = zip.readUInt32LE(eocd + 16);
+    const methods = new Set<number>();
+    for (let i = 0; i < zip.readUInt16LE(eocd + 10); i++) {
+      methods.add(zip.readUInt16LE(p + 10));
+      p += 46 + zip.readUInt16LE(p + 28) + zip.readUInt16LE(p + 30) + zip.readUInt16LE(p + 32);
+    }
+    expect([...methods]).toEqual([8]);
+  });
+});

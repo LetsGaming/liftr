@@ -546,3 +546,13 @@ export function* exportPlannedRoutes(db: LiftrDb, userId: string) {
     };
   }
 }
+
+export function countExportGpxRuns(db: LiftrDb, userId: string): number {
+  const row = db
+    .select({ n: sql<number>`count(distinct ${runs.id})` })
+    .from(runs)
+    .innerJoin(runPoints, eq(runPoints.runId, runs.id))
+    .where(eq(runs.userId, userId))
+    .get();
+  return row?.n ?? 0;
+}

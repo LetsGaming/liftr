@@ -64,7 +64,10 @@ vi.mock("~client/stores/bodyweightStore", () => ({ useBodyweightStore: () => bod
 vi.mock("~client/stores/themeStore", () => ({ useThemeStore: () => themeState }));
 vi.mock("~client/stores/xpStore", () => ({ useXpStore: () => xpState }));
 vi.mock("~client/stores/settingsStore", () => ({ useSettingsStore: () => settingsState }));
-vi.mock("~client/services/exportService", () => ({ fetchExportZip: vi.fn() }));
+vi.mock("~client/services/exportService", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~client/services/exportService")>()),
+  fetchExportZip: vi.fn(),
+}));
 vi.mock("~client/services/authService", () => ({
   getMe: vi.fn(),
   listMembers: vi.fn(),
@@ -190,7 +193,8 @@ describe("ProfilePage", () => {
 
   it("downloads the export zip on tap and surfaces an error message if it fails", async () => {
     const { fetchExportZip } = await import("~client/services/exportService");
-    vi.mocked(fetchExportZip).mockRejectedValueOnce(new Error("Export fehlgeschlagen: 500"));
+    const { ExportError } = await import("~client/services/exportService");
+    vi.mocked(fetchExportZip).mockRejectedValueOnce(new ExportError("busy"));
 
     const wrapper = mountWithProviders(ProfilePage);
     const exportBtn = wrapper.findAll(".card--quiet button").find((b) => b.text().includes("Export herunterladen"))!;
@@ -199,7 +203,21 @@ describe("ProfilePage", () => {
     await flushAsync();
 
     expect(fetchExportZip).toHaveBeenCalledOnce();
-    expect(wrapper.text()).toContain("Export fehlgeschlagen: 500");
+    expect(wrapper.text()).toContain("Es läuft schon ein Export");
+    expect(wrapper.text()).not.toContain("Export fehlgeschlagen");
+  });
+
+  it("shows a localized message, not the raw error, when the export fails unexpectedly", async () => {
+    const { fetchExportZip } = await import("~client/services/exportService");
+    vi.mocked(fetchExportZip).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    const wrapper = mountWithProviders(ProfilePage);
+    const exportBtn = wrapper.findAll(".card--quiet button").find((b) => b.text().includes("Export herunterladen"))!;
+    await exportBtn.trigger("click");
+    await flushAsync();
+
+    expect(wrapper.text()).toContain("Der Export hat nicht geklappt");
+    expect(wrapper.text()).not.toContain("Failed to fetch");
   });
 
   it("hands the fetched backup to shareOrDownloadBlob rather than clicking a plain <a download> itself", async () => {

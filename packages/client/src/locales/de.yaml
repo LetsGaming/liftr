@@ -272,6 +272,12 @@ profile:
     creating: "Wird erstellt…"
     download: Export herunterladen
     shareTitle: Mein Liftr-Export
+    errors:
+      failed: "Der Export hat nicht geklappt. Versuche es noch einmal."
+      busy: "Es läuft schon ein Export. Warte, bis er fertig ist."
+      rateLimited: "Zu viele Exporte in kurzer Zeit. Warte eine Minute."
+      incomplete: "Der Export wurde nicht vollständig geladen. Die Verbindung ist abgebrochen, oder die Datei ist zu groß für dieses Gerät."
+      tooLarge: "Dein Verlauf ist zu groß für eine einzelne ZIP-Datei. Sprich mit dem Betreiber deines Servers."
   about:
     attributions: "Quellen & Lizenzen →"
 recordsPage:

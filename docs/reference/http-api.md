@@ -322,8 +322,17 @@ Tests: [`tests/server/routes/export.test.ts`](../../tests/server/routes/export.t
 ### `GET /api/export.zip`
 Export of the signed-in user's training data as a zip. It is an export, not a backup: the app
 cannot restore from it. **No Zod response schema**: this returns binary, not JSON. The zip is
-streamed (no `Content-Length`), so memory use does not grow with the history. The URL keeps its
-old name for older clients.
+deflated and streamed (no `Content-Length`), so server memory does not grow with the history
+(measured: 576 MiB of data in 109 s with a heap of 121 MiB). The URL keeps its old name for older
+clients. The README inside the zip lists the order of each file.
+
+Limits: 3 requests a minute per user (`429 {"error":"rate_limited"}`), one export at a time per
+user (`409 {"error":"export_in_progress"}`). A history that needs more than 65535 files (one GPX
+file per run with a track) answers `413 {"error":"export_too_large"}` before the first byte. The
+client holds the whole zip in memory as one blob, so a very large zip can fail on a phone with
+little memory; the app then shows "incomplete" (the download broke off, or the file is too large
+for this device). The server limit of 4 GiB for the zip (no ZIP64) aborts the stream, which the
+app shows the same way.
 
 The zip holds a `README.md` that describes every file, `format.json` (`formatVersion`, now `1`),
 the old CSV files (`workouts.csv`, `sets.csv`, `runs.csv`, `bodyweight.csv`), and:

@@ -1,9 +1,11 @@
 /**
- * Minimal ZIP writer, store method (no compression): not worth a zip dependency for one
- * download button.
- * Produces a spec-valid archive (local file headers + central directory + EOCD) that any
- * standard unzip tool reads correctly.
+ * Minimal ZIP writer, no dependency. `buildZip` stores entries as they are; `zipStream` deflates
+ * them while streaming. Produces a spec-valid archive (local file headers + central directory +
+ * EOCD) that any standard unzip tool reads correctly.
  */
+import { Readable, pipeline } from "node:stream";
+import { createDeflateRaw } from "node:zlib";
+
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -36,20 +38,23 @@ export interface ZipStreamEntry {
 }
 
 /**
- * Streaming variant of `buildZip`: yields the archive piece by piece, so memory use is bounded by
+ * Streaming variant of `buildZip`, with every entry deflated: yields the archive piece by piece, so memory use is bounded by
  * the largest chunk and the (small) per-entry directory record, not by the archive size. Each
  * entry is written with a data descriptor (flag bit 3) because its size and CRC are only known
  * after its data has gone out. The entry source is lazy: the next entry is not created before
  * the previous one is finished. Throws when a limit of plain ZIP is passed, which aborts the
  * stream and so never ends in an archive that looks complete.
  */
-export async function* zipStream(entries: AsyncIterable<ZipStreamEntry> | Iterable<ZipStreamEntry>): AsyncGenerator<Buffer> {
+export async function* zipStream(
+  entries: AsyncIterable<ZipStreamEntry> | Iterable<ZipStreamEntry>,
+  maxEntries = ZIP_MAX_ENTRIES,
+): AsyncGenerator<Buffer> {
   const central: Buffer[] = [];
   let offset = 0;
   let count = 0;
 
   for await (const entry of entries) {
-    if (++count > ZIP_MAX_ENTRIES) throw new Error("zip: too many entries");
+    if (++count > maxEntries) throw new Error("zip: too many entries");
     const nameBuf = Buffer.from(entry.name, "utf-8");
     const entryOffset = offset;
 
@@ -59,19 +64,34 @@ export async function* zipStream(entries: AsyncIterable<ZipStreamEntry> | Iterab
     localHeader.writeUInt32LE(0x04034b50, 0);
     localHeader.writeUInt16LE(20, 4);
     localHeader.writeUInt16LE(flags, 6);
+    localHeader.writeUInt16LE(8, 8);
     localHeader.writeUInt16LE(nameBuf.length, 26);
     const head = Buffer.concat([localHeader, nameBuf]);
     offset += head.length;
     yield head;
 
+    // Each entry is deflated as its own raw stream. The input is counted on its way in, the
+    // output on its way out; neither is ever held whole.
     let crc = 0xffffffff;
     let size = 0;
-    for await (const chunk of entry.chunks) {
-      if (chunk.length === 0) continue;
-      crc = crc32Update(crc, chunk);
-      size += chunk.length;
+    const source = Readable.from(
+      (async function* () {
+        for await (const chunk of entry.chunks) {
+          if (chunk.length === 0) continue;
+          crc = crc32Update(crc, chunk);
+          size += chunk.length;
+          if (size > ZIP_MAX_BYTES) throw new Error("zip: entry too large");
+          yield chunk;
+        }
+      })(),
+    );
+    const deflate = createDeflateRaw({ level: 6 });
+    pipeline(source, deflate, () => {});
+    let compressedSize = 0;
+    for await (const chunk of deflate as AsyncIterable<Buffer>) {
+      compressedSize += chunk.length;
       offset += chunk.length;
-      if (size > ZIP_MAX_BYTES || offset > ZIP_MAX_BYTES) throw new Error("zip: archive too large");
+      if (offset > ZIP_MAX_BYTES) throw new Error("zip: archive too large");
       yield chunk;
     }
     crc = (crc ^ 0xffffffff) >>> 0;
@@ -79,7 +99,7 @@ export async function* zipStream(entries: AsyncIterable<ZipStreamEntry> | Iterab
     const descriptor = Buffer.alloc(16);
     descriptor.writeUInt32LE(0x08074b50, 0);
     descriptor.writeUInt32LE(crc, 4);
-    descriptor.writeUInt32LE(size, 8);
+    descriptor.writeUInt32LE(compressedSize, 8);
     descriptor.writeUInt32LE(size, 12);
     offset += descriptor.length;
     yield descriptor;
@@ -89,8 +109,9 @@ export async function* zipStream(entries: AsyncIterable<ZipStreamEntry> | Iterab
     header.writeUInt16LE(20, 4);
     header.writeUInt16LE(20, 6);
     header.writeUInt16LE(flags, 8);
+    header.writeUInt16LE(8, 10);
     header.writeUInt32LE(crc, 16);
-    header.writeUInt32LE(size, 20);
+    header.writeUInt32LE(compressedSize, 20);
     header.writeUInt32LE(size, 24);
     header.writeUInt16LE(nameBuf.length, 28);
     header.writeUInt32LE(entryOffset, 42);

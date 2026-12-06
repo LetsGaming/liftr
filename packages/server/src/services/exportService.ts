@@ -3,6 +3,7 @@ import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { csvRow } from "../csv.js";
 import { GPX_FOOTER, gpxHeader, gpxPoints } from "../lib/gpxWriter.js";
 import {
+  countExportGpxRuns,
   exportBodyweightPages,
   exportCustomExercises,
   exportPlannedRoutes,
@@ -22,7 +23,7 @@ import {
   exportWorkoutExercisePages,
   exportWorkoutPages,
 } from "../repositories/exportRepository.js";
-import { zipStream, type ZipStreamEntry } from "../zip.js";
+import { ZIP_MAX_ENTRIES, zipStream, type ZipStreamEntry } from "../zip.js";
 
 /**
  * Data export: one ZIP of one user's training data, in plain formats that any tool can read
@@ -68,7 +69,27 @@ installation. A row id is only meaningful inside this file.
 - data/rank-events.json, data/run-rank-events.json: every rank-up.
 - data/streaks.json: the days that count for your streak.
 - workouts.csv, sets.csv, runs.csv, bodyweight.csv: the first four tables as CSV for a
-  spreadsheet. Rows are ordered by id, not by date.
+  spreadsheet.
+
+## Order
+
+Rows come in this order:
+
+- workouts.csv, data/workouts.json: newest first (startedAt)
+- runs.csv, data/runs.json: newest first (startedAt)
+- bodyweight.csv, data/bodyweight.json: newest first (date)
+- sets.csv, data/sets.json: oldest first (loggedAt)
+- data/streaks.json: oldest first (date)
+- data/workout-exercises.json, data/prs.json, data/run-prs.json, data/rank-events.json, data/run-rank-events.json: by id (id)
+
+The other files have no meaningful order. "By id" is a stable order, not a date order: sort by the
+date field of the row when you need one.
+
+## Consistency
+
+The tables are read one after another while the server keeps running. A change that you save
+while the export runs can show in one file and not in another, so the files can differ by one
+change. Export again when you need an exact copy of one moment.
 
 ## What is not here
 
@@ -186,6 +207,16 @@ async function* exportEntries(db: LiftrDb, userId: string): AsyncGenerator<ZipSt
   for (const run of exportRunIdsWithPoints(db, userId)) {
     yield { name: `runs/${run.startedAt.toISOString().slice(0, 10)}-${run.id}.gpx`, chunks: gpxFor(db, run) };
   }
+}
+
+/** The number of fixed files in the archive, before the GPX files. */
+const FIXED_ENTRY_COUNT = 40;
+
+/** True when the archive cannot hold this user's history (one GPX file per run with a track, and a
+ *  plain ZIP has at most 65535 files). Checked before the first byte, so a user gets a clear
+ *  error and not a download that stops half way. */
+export function exportExceedsZipLimits(db: LiftrDb, userId: string): boolean {
+  return countExportGpxRuns(db, userId) + FIXED_ENTRY_COUNT > ZIP_MAX_ENTRIES;
 }
 
 export function exportZipStream(db: LiftrDb, userId: string): AsyncGenerator<Buffer> {
