@@ -180,3 +180,54 @@ export async function redeemInviteCode(db: LiftrDb, id: string, usedByUserId: st
     .returning({ id: inviteCodes.id });
   return rows.length > 0;
 }
+
+class UsernameTaken extends Error {}
+
+export type RegisterOutcome = { kind: "ok"; user: UserRow } | { kind: "invalid_code" } | { kind: "username_taken" };
+
+/** Claims the code and creates the member in ONE synchronous transaction: either both happen or
+ *  neither does, so a lost race or a taken username never leaves an account or a spent code behind.
+ *  The code is claimed first, so a code that is unknown, spent or expired always answers
+ *  `invalid_code`, whatever the username. `username_taken` is only ever answered for a code that was
+ *  valid (and stays unspent then): the honest user must learn that the name is taken. That is not a
+ *  new oracle, because a guess that is valid can register right away anyway. */
+export function registerMember(
+  db: LiftrDb,
+  input: { code: string; username: string; passwordHash: string },
+): RegisterOutcome {
+  try {
+    return db.transaction(
+      (tx): RegisterOutcome => {
+        const now = new Date();
+        const claimed = tx
+          .update(inviteCodes)
+          .set({ usedAt: now })
+          .where(
+            and(
+              eq(inviteCodes.code, input.code),
+              isNull(inviteCodes.usedAt),
+              isNull(inviteCodes.usedByUserId),
+              gt(inviteCodes.expiresAt, now),
+            ),
+          )
+          .returning({ id: inviteCodes.id })
+          .all()[0];
+        if (!claimed) return { kind: "invalid_code" };
+        if (tx.select({ id: users.id }).from(users).where(eq(users.username, input.username)).get()) {
+          throw new UsernameTaken();
+        }
+        const user = tx
+          .insert(users)
+          .values({ username: input.username, name: input.username, role: "member", passwordHash: input.passwordHash })
+          .returning()
+          .get();
+        tx.update(inviteCodes).set({ usedByUserId: user.id }).where(eq(inviteCodes.id, claimed.id)).run();
+        return { kind: "ok", user };
+      },
+      { behavior: "immediate" },
+    );
+  } catch (err) {
+    if (err instanceof UsernameTaken) return { kind: "username_taken" };
+    throw err;
+  }
+}

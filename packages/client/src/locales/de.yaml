@@ -1105,6 +1105,7 @@ syncQueuePage:
     stuck: Vom Server abgelehnt, wird nicht mehr automatisch versucht
   errors:
     unknownExercise: Der Server kennt eine Übung dieses Workouts nicht.
+    unknownRoutine: Die zugehörige Routine gehört nicht zu diesem Konto.
     unknownWorkout: Das zugehörige Workout ist nicht auf dem Server.
     unknownWorkoutExercise: Die zugehörige Übung des Workouts ist nicht auf dem Server.
     implausibleLoggedAt: Der Zeitpunkt des Satzes passt nicht zum Workout.

@@ -17,9 +17,8 @@ import {
   findUserByUsername,
   findUserById,
   findValidInviteCode,
-  insertUser,
   listSessionsForUser,
-  redeemInviteCode,
+  registerMember,
   setDisplayName,
   setInitialPassword,
   setUserPassword,
@@ -200,31 +199,18 @@ export function registerAuthRoutes(app: ZodFastifyInstance, db: LiftrDb, options
     "/api/auth/register",
     { config: addressRateLimit, schema: { body: registerInput, response: { 200: tokenResponse, 400: errorResponse, 409: errorResponse } } },
     async (req, reply) => {
-      const invite = await findValidInviteCode(db, req.body.code.toUpperCase());
-      if (!invite) return reply.code(400).send({ error: "invalid_invite_code" });
-      const existing = await findUserByUsername(db, req.body.username);
-      if (existing) return reply.code(409).send({ error: "username_taken" });
-      const user = await insertUser(db, {
+      const code = req.body.code.toUpperCase();
+      // Cheap check before the expensive hash, so wrong guesses cost no scrypt. The transaction
+      // below decides: it claims the code again.
+      if (!(await findValidInviteCode(db, code))) return reply.code(400).send({ error: "invalid_invite_code" });
+      const outcome = registerMember(db, {
+        code,
         username: req.body.username,
-        name: req.body.username,
-        role: "member",
         passwordHash: await hashPassword(req.body.password),
       });
-      // `findValidInviteCode` (check) and redeeming (act) are separate steps, so two concurrent
-      // registrations against the same still-unused code can both pass the check above before
-      // either redeems it. `redeemInviteCode` is a conditional update: `usedByUserId IS NULL` in
-      // its WHERE clause: that only one concurrent caller can actually claim; the other gets
-      // `false` back. The user row has to be inserted first (not after, as one might expect for a
-      // "redeem before commit" flow) because `invite_codes.used_by_user_id` has a FOREIGN KEY
-      // against `users.id`, so the redemption can't reference a user that doesn't exist yet.
-      // Instead, atomicity from the caller's perspective is achieved by deleting the just-inserted
-      // user when the redemption loses the race, so a losing caller never ends up with: or the
-      // system never ends up holding: an account it didn't actually earn with a valid code.
-      const redeemed = await redeemInviteCode(db, invite.id, user.id);
-      if (!redeemed) {
-        await deleteUser(db, user.id);
-        return reply.code(400).send({ error: "invalid_invite_code" });
-      }
+      if (outcome.kind === "invalid_code") return reply.code(400).send({ error: "invalid_invite_code" });
+      if (outcome.kind === "username_taken") return reply.code(409).send({ error: "username_taken" });
+      const user = outcome.user;
       return { token: await issueSession(db, user.id, req.headers["user-agent"]) };
     },
   );

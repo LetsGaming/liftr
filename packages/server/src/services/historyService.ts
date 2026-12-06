@@ -76,8 +76,9 @@ export async function getHistoryPage(db: LiftrDb, userId: string, cursor: string
         kind: "workout",
         id: w.id,
         at: w.startedAt,
-        // `routine` can be null (Quick Start has no routineId).
-        title: w.routine?.name ?? null,
+        // `routine` can be null (Quick Start has no routineId). A routine of another user (an old
+        // row from before start-time ownership checks) shows no name.
+        title: w.routine?.userId === userId ? w.routine.name : null,
         meta: {
           exerciseCount,
           volumeKg,

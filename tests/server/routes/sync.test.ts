@@ -46,7 +46,7 @@ describe("POST /api/sync", () => {
     expect(body.results[0]).toMatchObject({ clientId: "client-1", status: "created", serverId: "workout-1" });
   });
 
-  it("a foreign routine id is rejected", async () => {
+  it("a foreign routine id is rejected and the workout starts without a routine", async () => {
     const other = await insertTestUser(db);
     const [foreign] = await db.insert(routines).values({ userId: other.id, name: "Not mine" }).returning();
     const [own] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Mine" }).returning();
@@ -62,9 +62,9 @@ describe("POST /api/sync", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json().results[0]).toMatchObject({ clientId: "c-foreign", status: "error", error: "unknown_routine" });
+    expect(res.json().results[0]).toMatchObject({ clientId: "c-foreign", status: "created" });
     expect(res.json().results[1]).toMatchObject({ clientId: "c-own", status: "created" });
-    expect(await db.query.workouts.findFirst({ where: eq(workouts.id, "w-foreign") })).toBeUndefined();
+    expect((await db.query.workouts.findFirst({ where: eq(workouts.id, "w-foreign") }))?.routineId).toBeNull();
     expect((await db.query.workouts.findFirst({ where: eq(workouts.id, "w-own") }))?.routineId).toBe(own!.id);
   });
 

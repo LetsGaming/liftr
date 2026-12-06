@@ -161,16 +161,17 @@ function applyStartWorkout(tx: DbClient, userId: string, item: StartWorkoutItem)
     return { clientId: item.clientId, status: "error", error: "unknown_exercise" };
   }
 
-  const { routineId } = item.payload;
-  if (!existing && routineId && !findRoutineById(tx, userId, routineId).sync()) {
-    return { clientId: item.clientId, status: "error", error: "unknown_routine" };
-  }
+  // A routine that is not this user's (foreign or gone) is dropped, not rejected: a rejected start
+  // would strand the workout's queued sets and finish. Both cases act the same, so the answer says
+  // nothing about whether the id exists.
+  const routineId = item.payload.routineId;
+  const ownRoutineId = routineId && findRoutineById(tx, userId, routineId).sync() ? routineId : null;
 
   if (!existing) {
     insertWorkout(tx, userId, {
       id,
       clientId: item.clientId,
-      routineId: item.payload.routineId ?? null,
+      routineId: ownRoutineId,
       startedAt: item.payload.startedAt,
       pausedSeconds: 0,
     });

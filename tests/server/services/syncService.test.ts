@@ -71,9 +71,11 @@ describe("applySyncBatch: unexpected errors", () => {
       clientId: "fk-violation",
       payload: {
         id: "workout-fk-violation",
-        routineId: "not-a-real-routine-id",
         startedAt: new Date("2026-01-01T10:00:00Z"),
-        exercises: [{ id: "we-fk-1", exerciseId, orderIndex: 0 }],
+        exercises: [
+          { id: "we-dup", exerciseId, orderIndex: 0 },
+          { id: "we-dup", exerciseId, orderIndex: 1 },
+        ],
       },
     });
     const [result] = await applySyncBatch(db, OWNER_USER_ID, [item]);
@@ -1045,7 +1047,7 @@ describe("applySyncBatch: late and out-of-order data", () => {
     expect(await currentWeek(routineId)).toBe(3);
   });
 
-  it("a foreign routine id is rejected and its mesocycle stays alone", async () => {
+  it("a foreign routine id starts the workout without a routine and its mesocycle stays alone", async () => {
     const other = await insertTestUser(db);
     const routineId = await insertRoutineWithCycle(other.id);
 
@@ -1054,9 +1056,15 @@ describe("applySyncBatch: late and out-of-order data", () => {
       finishItem("w1", "2026-01-01T11:00:00Z"),
     ]);
 
-    expect(results[0]).toMatchObject({ status: "error", error: "unknown_routine" });
-    expect(results[1]).toMatchObject({ status: "error", error: "unknown_workout" });
+    expect(results.map((r) => r.status)).toEqual(["created", "created"]);
+    expect((await db.query.workouts.findFirst({ where: eq(workouts.id, "w1") }))?.routineId).toBeNull();
     expect(await currentWeek(routineId)).toBe(1);
+
+    const unknown = await applySyncBatch(db, OWNER_USER_ID, [
+      startItem("w2", "2026-01-02T10:00:00Z", { routineId: "no-such-routine" }),
+    ]);
+    expect(unknown[0]!.status).toBe("created");
+    expect((await db.query.workouts.findFirst({ where: eq(workouts.id, "w2") }))?.routineId).toBeNull();
   });
 });
 

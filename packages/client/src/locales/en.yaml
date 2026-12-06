@@ -1101,6 +1101,7 @@ syncQueuePage:
     stuck: Rejected by the server, no longer retried automatically
   errors:
     unknownExercise: The server does not know an exercise of this workout.
+    unknownRoutine: The routine of this entry does not belong to this account.
     unknownWorkout: The workout of this entry is not on the server.
     unknownWorkoutExercise: The workout exercise of this entry is not on the server.
     implausibleLoggedAt: The time of the set does not match the workout.

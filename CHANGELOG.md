@@ -50,7 +50,7 @@ cut.
 
 ### Fixed
 
-- An invite code can now be used only once, also after the member who used it was removed. Before, removing that member made the code valid again. A routine of another user can no longer be attached to your workout, in the app or in a queued sync: the server answers not found, and a queued start of such a workout stays in the sync queue as an error. Codes used by a member who was already removed before this update cannot be told from unused ones, so delete any old code you do not trust.
+- An invite code can now be used only once, also after the member who used it was removed. Before, removing that member made the code valid again. Codes that a removed member used earlier still look unused, but every code expires within 24 hours, so nothing needs to be done. A routine of another user can no longer be attached to your workout: a queued workout that names such a routine now starts without a routine and keeps its sets, and the history shows no routine name for it. A direct call to start a workout with such a routine answers not found.
 - The runs list of the server now pages on request (`limit` and `cursor`), so runs older than the newest 50 can be reached, and the app loads the next page when asked. Older apps keep reading the newest 50 as before.
 - Adding a custom exercise with a name that is already taken now shows "An exercise with that name already exists" instead of a general save error, also when a catalog exercise has that name. The server answers 409 and no longer fails with an internal error.
 - Creating a custom exercise now returns the same fields as the exercise list, so a new exercise shows its muscles and photo state at once.

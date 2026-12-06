@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { OWNER_USER_ID, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, routines, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import type { FastifyInstance } from "fastify";
 import { registerHistoryRoutes } from "~server/routes/history.js";
 import { createTestApp } from "../helpers/testApp.js";
@@ -238,5 +238,23 @@ describe("GET /api/history/weekly-volume", () => {
     const { weeks } = (await app.inject({ method: "GET", url: "/api/history/weekly-volume" })).json();
 
     expect(weeks[7]).toEqual({ volumeKg: 0, workoutCount: 0 });
+  });
+});
+
+describe("GET /api/history routine names", () => {
+  it("shows no routine name for a workout that points at another user's routine", async () => {
+    const other = await insertTestUser(db);
+    const [foreign] = await db.insert(routines).values({ userId: other.id, name: "Secret plan" }).returning();
+    const [own] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Push day" }).returning();
+    const base = { userId: OWNER_USER_ID, startedAt: new Date("2026-01-02T10:00:00Z"), endedAt: new Date("2026-01-02T11:00:00Z") };
+    await db.insert(workouts).values([
+      { ...base, clientId: "h-foreign", routineId: foreign!.id },
+      { ...base, clientId: "h-own", routineId: own!.id, startedAt: new Date("2026-01-01T10:00:00Z") },
+    ]);
+
+    const res = await app.inject({ method: "GET", url: "/api/history" });
+
+    expect(res.json().items.map((i: { title: string | null }) => i.title)).toEqual([null, "Push day"]);
+    expect(JSON.stringify(res.json())).not.toContain("Secret plan");
   });
 });

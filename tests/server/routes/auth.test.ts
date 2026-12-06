@@ -195,6 +195,21 @@ describe("POST /api/auth/register", () => {
     expect(results.map((r) => r.statusCode).sort()).toEqual([200, 400]);
   });
 
+  it("answers an invalid code with 400 even when the username is taken, and keeps a valid code unspent after a 409", async () => {
+    const app = await buildApp(db);
+    await createInviteCode(db, { code: "ABCD2345", createdByUserId: "00000000-0000-4000-8000-000000000001", expiresAt: new Date(Date.now() + 86_400_000) });
+    const badCode = await app.inject({ method: "POST", url: "/api/auth/register", payload: { code: "NOTREAL1", username: "owner", password: "memberpass1" } });
+    expect(badCode.statusCode).toBe(400);
+    expect(badCode.json()).toEqual({ error: "invalid_invite_code" });
+
+    const taken = await app.inject({ method: "POST", url: "/api/auth/register", payload: { code: "ABCD2345", username: "owner", password: "memberpass1" } });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json()).toEqual({ error: "username_taken" });
+
+    const retry = await app.inject({ method: "POST", url: "/api/auth/register", payload: { code: "ABCD2345", username: "fresh", password: "memberpass1" } });
+    expect(retry.statusCode).toBe(200);
+  });
+
   it("rejects a duplicate username", async () => {
     const app = await buildApp(db);
     await createInviteCode(db, { code: "ABCD2345", createdByUserId: "00000000-0000-4000-8000-000000000001", expiresAt: new Date(Date.now() + 86_400_000) });

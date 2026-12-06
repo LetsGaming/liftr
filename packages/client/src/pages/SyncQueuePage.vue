@@ -113,6 +113,7 @@ function statusLine(item: OutboxItem): string {
 
 const ERROR_KEYS: Record<string, string> = {
   unknown_exercise: "syncQueuePage.errors.unknownExercise",
+  unknown_routine: "syncQueuePage.errors.unknownRoutine",
   unknown_workout: "syncQueuePage.errors.unknownWorkout",
   unknown_workout_exercise: "syncQueuePage.errors.unknownWorkoutExercise",
   implausible_logged_at: "syncQueuePage.errors.implausibleLoggedAt",
