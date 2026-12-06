@@ -201,6 +201,23 @@ describe("runBootstrap catalog state", () => {
     expect(await flag(db)).toBe("1");
   });
 
+  it("writes 0 before the catalog work starts, so a crash cannot leave a stale 1", async () => {
+    const db = createTestDb();
+    stubFetch();
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+    expect(await flag(db)).toBe("1");
+    addBenchPressToCatalog();
+    let seen: string | null | undefined;
+    const crashing = async () => {
+      seen = await flag(db);
+      throw new Error("process died");
+    };
+
+    await runBootstrap({ db, catalogPath, imagesDir, network: { ...network, resolveCatalog: crashing } });
+
+    expect(seen).toBe("0");
+  });
+
   it("records that it is not current when the update of an existing catalog failed", async () => {
     const db = createTestDb();
     stubFetch();

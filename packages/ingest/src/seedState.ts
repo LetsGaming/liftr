@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CatalogEntry } from "./catalogSchema.js";
-import { isCatalogCurrent, isWgerPending, recordCatalogState, updateCatalog } from "./catalogUpdate.js";
+import { isCatalogCurrent, isWgerPending, markCatalogPending, recordCatalogState, updateCatalog } from "./catalogUpdate.js";
 import { loadCatalog, resolveCatalog, type ResolvedCatalog } from "./ingestCatalog.js";
 import { ingestImages } from "./ingestImages.js";
 import { ingestMuscleAssets } from "./ingestMuscleAssets.js";
@@ -142,6 +142,7 @@ export async function runBootstrap({ db, catalogPath, imagesDir, network }: Boot
     return;
   }
 
+  if (pending.includes("catalog") || pending.includes("standards") || pending.includes("equipment")) markCatalogPending(db);
   console.log(`bootstrap: seeding ${pending.join(", ")}...`);
   if (pending.includes("catalog")) {
     await applyCatalog(db, entries, imagesDir, steps);

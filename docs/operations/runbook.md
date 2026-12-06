@@ -95,16 +95,19 @@ What it does, in this order:
    lease expires after 5 minutes without progress. A process that finds a lease waits for it to
    expire and tries once more. A stop signal gives the lease back.
 5. Saves a copy of the database as `/data/backups/liftr-before-recalculation-<timestamp>.db` with a
-   separate process, so the server keeps answering, then opens it and checks it. A copy that fails the
-   check is removed. It changes no row when this fails. Only the first copy ever made and the newest
+   separate process, so the server keeps answering. The copy gets its final name only after it was
+   opened and checked, and a copy that takes longer than 10 minutes plus 1 minute for each 100 MB is
+   stopped and removed. It changes no row when this fails. Only the first copy ever made and the newest
    three are kept, so repeated failures cannot push out the first good copy. Other file names in the
    folder are never touched.
 6. Derives ranks, peaks, rank events and records again for every exercise and run bucket that has
    history or stored rows, for every user. History that has no standards, where standards are
    expected, counts as a failed step.
-7. Sets the consistency bonus of each finished workout from the streak as of its day. The day is the
-   UTC date, or the neighbor day that the user's workouts usually credit, because the device's day is
-   not stored. A workout with no stored bonus keeps none.
+7. Checks the consistency bonus of each finished workout. The day that a workout counted for is not
+   stored, so the check takes the UTC date and the days next to it that hold a workout streak day. A
+   stored bonus that the streak of any of these days explains was correct when it was given and stays.
+   Only a bonus that none of them explains (from the old streak rule) is set to the bonus of the most
+   likely day. A workout with no stored bonus keeps none.
 8. Stores `rulesVersion` = `2` only when every step succeeded.
 
 A failure is logged (`recalculating one part of the stored history failed`) and the server keeps

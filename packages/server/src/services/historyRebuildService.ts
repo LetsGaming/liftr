@@ -18,7 +18,7 @@
  * Stored run distances and durations are not changed.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readSync, rmSync } from "node:fs";
 import path from "node:path";
 import {
   appMeta,
@@ -62,6 +62,8 @@ const LEASE_HEARTBEAT_MS = 60 * 1000;
 /** After a pruning, this many of the newest copies stay, plus the first one. */
 const NEWEST_COPIES_KEPT = 2;
 const RECALCULATION_BACKUP = /^liftr-before-recalculation-.+\.db$/;
+const RECALCULATION_PARTIAL = /^liftr-before-recalculation-.+\.db\.partial(-wal|-shm)?$/;
+const SQLITE_HEADER = "SQLite format 3\u0000";
 
 export interface RebuildLog {
   info(details: object, message: string): void;
@@ -166,16 +168,39 @@ function holdsHistory(db: DbClient): boolean {
 }
 
 function removeCopy(copyPath: string) {
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(copyPath + suffix, { force: true });
+  for (const suffix of ["", "-wal", "-shm", ".partial", ".partial-wal", ".partial-shm"]) {
+    rmSync(copyPath + suffix, { force: true });
+  }
+}
+
+function looksLikeDatabase(filePath: string): boolean {
+  try {
+    const fd = openSync(filePath, "r");
+    try {
+      const header = Buffer.alloc(SQLITE_HEADER.length);
+      return readSync(fd, header, 0, header.length, 0) === header.length && header.toString("latin1") === SQLITE_HEADER;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
 }
 
 /** Keeps the first copy, which is the best proof of the state before any recalculation, and the
  *  newest ones. Only names of this recalculation are looked at. */
 function pruneRecalculationBackups(folder: string) {
   if (!existsSync(folder)) return;
-  const names = readdirSync(folder).filter((name) => RECALCULATION_BACKUP.test(name)).sort();
-  const keep = new Set([names[0], ...names.slice(-NEWEST_COPIES_KEPT)]);
-  for (const name of names) if (!keep.has(name)) removeCopy(path.join(folder, name));
+  const all = readdirSync(folder);
+  // A copy that never finished has no use.
+  for (const name of all) if (RECALCULATION_PARTIAL.test(name)) removeCopy(path.join(folder, name));
+  // A file under a final name was checked before it got it. The header check catches a file that was
+  // damaged or truncated since, and must not become the copy that is kept first.
+  const names = all.filter((name) => RECALCULATION_BACKUP.test(name)).sort();
+  for (const name of names.filter((n) => !looksLikeDatabase(path.join(folder, n)))) removeCopy(path.join(folder, name));
+  const valid = names.filter((n) => existsSync(path.join(folder, n)));
+  const keep = new Set([valid[0], ...valid.slice(-NEWEST_COPIES_KEPT)]);
+  for (const name of valid) if (!keep.has(name)) removeCopy(path.join(folder, name));
 }
 
 type Step = { label: string; userId: string; run: (tx: DbClient, rebuilders: Rebuilders) => void };
@@ -286,7 +311,7 @@ function creditedDays(
   dates: Set<string>,
   perWeek: number | undefined,
   finished: { id: string; endedAt: Date }[],
-): Map<string, string> {
+): { chosen: Map<string, string>; candidates: Map<string, string[]> } {
   const bonusOn = (day: string) =>
     computeConsistencyBonus(computeStreak(new Set(dates).add(day), new Date(`${day}T12:00:00Z`), perWeek).streak);
   const SHIFTS = [0, 1, -1];
@@ -320,13 +345,15 @@ function creditedDays(
     chosen.set(item.id, day);
     own(day, item.utc);
   }
-  return chosen;
+  return { chosen, candidates: new Map(items.map((i) => [i.id, i.candidates.map((c) => c.day)])) };
 }
 
 /**
  * The consistency bonus of each finished workout, as the finish would compute it today: the streak
  * length as of the day the workout counted for. Frozen values from the old streak rules do not hold.
- * A workout that stores no bonus (NULL) stays NULL, because totals treat it as 0 and the recalculation
+ * The day is a guess, so a stored value that the bonus of ANY candidate day explains was correct at
+ * finish time and stays. Only a value that no candidate explains is rewritten, to the bonus of the
+ * best guess. A workout that stores no bonus (NULL) stays NULL, because totals treat it as 0 and the recalculation
  * must not award XP that was never given. Returns the number of workouts whose stored bonus changed.
  * The variety bonus did not change rules and stays frozen.
  */
@@ -347,16 +374,16 @@ export function recalculateConsistencyBonuses(tx: DbClient, userId: string): num
     .where(and(eq(workouts.userId, userId), isNotNull(workouts.endedAt)))
     .all()
     .map((w) => ({ ...w, endedAt: w.endedAt! }));
-  const days = creditedDays(workoutDays, dates, perWeek, finished);
+  const { chosen: days, candidates } = creditedDays(workoutDays, dates, perWeek, finished);
+  const bonusOn = (day: string) =>
+    computeConsistencyBonus(computeStreak(new Set(dates).add(day), new Date(`${day}T12:00:00Z`), perWeek).streak);
 
   let changed = 0;
   for (const workout of finished) {
     if (workout.bonus === null) continue;
-    const day = days.get(workout.id)!;
-    // The finish credits its day before it counts the streak.
-    const streak = computeStreak(new Set(dates).add(day), new Date(`${day}T12:00:00Z`), perWeek).streak;
-    const bonus = computeConsistencyBonus(streak);
-    if (bonus === workout.bonus) continue;
+    // The finish credits its day before it counts the streak, which bonusOn does too.
+    if ((candidates.get(workout.id) ?? []).some((day) => Math.abs(bonusOn(day) - workout.bonus!) < 1e-9)) continue;
+    const bonus = bonusOn(days.get(workout.id)!);
     tx.update(workouts).set({ consistencyBonusXp: bonus }).where(and(eq(workouts.id, workout.id), eq(workouts.userId, userId))).run();
     changed++;
   }

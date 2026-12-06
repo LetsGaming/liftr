@@ -62,6 +62,15 @@ export function recordCatalogState(db: LiftrDb, entries: CatalogEntry[]) {
   }
 }
 
+/** Called before any catalog work. A crash before `recordCatalogState` must not leave an old "1". */
+export function markCatalogPending(db: LiftrDb) {
+  try {
+    setMeta(db, CATALOG_CURRENT_KEY, "0");
+  } catch (err) {
+    console.error("bootstrap: could not record the catalog state.", err);
+  }
+}
+
 /** All or nothing: the version is recorded only together with the rows it describes. */
 export function updateCatalog(db: LiftrDb, entries: CatalogEntry[], resolved: ResolvedCatalog) {
   const value = catalogVersion(entries);

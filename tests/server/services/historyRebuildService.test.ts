@@ -37,6 +37,7 @@ import {
   type RebuildLog,
 } from "~server/services/historyRebuildService.js";
 import { bandOn } from "~server/services/rankAlgorithm.js";
+import { backupInChild } from "~server/lib/backupInChild.js";
 import { rebuildExerciseInTransaction } from "~server/services/rankService.js";
 import { insertTestExercise, insertTestUser } from "../helpers/testDb.js";
 
@@ -576,7 +577,9 @@ describe("rebuildAllHistory, fix round 1", () => {
     const folder = join(dir, "backups");
     mkdirSync(folder, { recursive: true });
     const names = [1, 2, 3, 4, 5].map((n) => `liftr-before-recalculation-2026-01-0${n}T00-00-00.000Z.db`);
-    for (const name of [...names, "liftr-before-repair-x.db", "pre-migration-1.db", "liftr-2026.db"]) writeFileSync(join(folder, name), "x");
+    const header = "SQLite format 3 ".padEnd(100, "x");
+    for (const name of names) writeFileSync(join(folder, name), header);
+    for (const name of ["liftr-before-repair-x.db", "pre-migration-1.db", "liftr-2026.db"]) writeFileSync(join(folder, name), "x");
 
     await run();
 
@@ -739,6 +742,124 @@ describe("the day that a consistency bonus counts for", () => {
     expect(await bonusOf(mine.id)).toBe(expected(["2026-03-02"], "2026-03-02"));
     expect(await bonusOf(theirs.id)).toBe(expected(["2026-03-01"], "2026-03-01"));
     expect(dayOf(new Date())).toBeTruthy();
+  });
+});
+
+describe("stored consistency bonuses that the live finish produced", () => {
+  const stamp = (d: Date) => d.toISOString().slice(0, 10);
+
+  /**
+   * Finishes workouts as the live path does: each one credits its local day, and stores the bonus for
+   * the streak as of that day. `sessions` gives the local day (0 = first) and the UTC offset in hours
+   * with the local hour.
+   */
+  async function liveFinishes(offsetHours: number, sessions: { day: number; hour: number }[], userId = OWNER_USER_ID) {
+    const first = Date.UTC(2026, 2, 1);
+    const stored: { id: string; bonus: number }[] = [];
+    const localDays = new Set<string>();
+    for (const { day, hour } of sessions) {
+      const local = first + day * DAY_MS;
+      const endedAt = new Date(local + hour * 3600_000 - offsetHours * 3600_000);
+      const creditedDay = stamp(new Date(local));
+      localDays.add(creditedDay);
+      await db.insert(streaks).values({ userId, date: creditedDay, kind: "workout" }).onConflictDoNothing();
+      const bonus = computeConsistencyBonus(
+        computeStreak(new Set(localDays), new Date(`${creditedDay}T12:00:00Z`), undefined).streak,
+      );
+      const n = ++counter;
+      const [w] = await db
+        .insert(workouts)
+        .values({ userId, clientId: `live-${n}`, startedAt: endedAt, endedAt, pausedSeconds: 0, plausibilityMultiplier: 1, consistencyBonusXp: bonus })
+        .returning();
+      stored.push({ id: w!.id, bonus });
+    }
+    return stored;
+  }
+
+  const bonuses = async () =>
+    new Map((await db.select().from(workouts)).map((w) => [w.id, w.consistencyBonusXp] as const));
+
+  const daily = (hours: number[]) =>
+    Array.from({ length: 20 }, (_, day) => ({ day, hour: hours[day % hours.length]! }));
+
+  it.each([
+    ["UTC+10, alternating 06:00 and 20:00", 10, daily([6, 20])],
+    ["UTC-5, alternating 09:00 and 21:00", -5, daily([9, 21])],
+    ["UTC+10, two sessions per local day", 10, daily([6]).flatMap((s) => [s, { ...s, hour: 20 }])],
+    ["UTC-5, two sessions per local day", -5, daily([9]).flatMap((s) => [s, { ...s, hour: 21 }])],
+  ])("changes nothing for %s", async (_name, offset, sessions) => {
+    const stored = await liveFinishes(offset, sessions);
+
+    await run();
+
+    const now = await bonuses();
+    for (const { id, bonus } of stored) expect(now.get(id)).toBe(bonus);
+  });
+
+  it("still fixes a stored value that no candidate day explains", async () => {
+    const stored = await liveFinishes(10, daily([6, 20]));
+    const damaged = stored[7]!;
+    await db.update(workouts).set({ consistencyBonusXp: 9999 }).where(eq(workouts.id, damaged.id));
+
+    await run();
+
+    const now = await bonuses();
+    expect(now.get(damaged.id)).not.toBe(9999);
+    for (const { id, bonus } of stored.filter((s) => s.id !== damaged.id)) expect(now.get(id)).toBe(bonus);
+  });
+});
+
+describe("a copy of the database that cannot finish", () => {
+  it("is killed after its timeout and leaves no copy", async () => {
+    db.$client.exec("CREATE TABLE ballast (x BLOB)");
+    const insert = db.$client.prepare("INSERT INTO ballast VALUES (zeroblob(?))");
+    for (let i = 0; i < 100; i++) insert.run(1024 * 1024);
+    db.$client.pragma("wal_checkpoint(TRUNCATE)");
+    const target = join(dir, "backups", "late.db");
+
+    await expect(backupInChild(dbPath, target, { timeoutMs: 1 })).rejects.toThrow(/timed out/);
+
+    expect(existsSync(target)).toBe(false);
+    expect(existsSync(`${target}.partial`)).toBe(false);
+  });
+
+  it("reports backup_failed without a change when the copy times out", async () => {
+    const { set } = await logSet(60);
+    await writeStoredStrength(OWNER_USER_ID, "apex", { setId: set.id });
+    const before = await everything();
+
+    const outcome = await run({ backup: (source, target) => backupInChild(source, target, { timeoutMs: 1 }) });
+
+    expect(outcome.status).toBe("backup_failed");
+    expect(await everything()).toEqual(before);
+    expect(await version()).toBeUndefined();
+  });
+
+  it("writes the copy under its final name only after it was checked", async () => {
+    await logSet(60);
+    const target = join(dir, "backups", "copy.db");
+    await backupInChild(dbPath, target);
+    expect(existsSync(target)).toBe(true);
+    expect(existsSync(`${target}.partial`)).toBe(false);
+  });
+
+  it("never keeps a partial file or a damaged file as the first copy", async () => {
+    await logSet(60);
+    const folder = join(dir, "backups");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "liftr-before-recalculation-2026-01-01T00-00-00.000Z.db.partial"), "half");
+    writeFileSync(join(folder, "liftr-before-recalculation-2026-01-02T00-00-00.000Z.db"), "");
+    writeFileSync(join(folder, "liftr-before-recalculation-2026-01-03T00-00-00.000Z.db"), "not a database at all");
+    const good = join(folder, "liftr-before-recalculation-2026-01-04T00-00-00.000Z.db");
+    await backupInChild(dbPath, good);
+
+    await run();
+
+    const left = backups().filter((n) => n.startsWith("liftr-before-recalculation-")).sort();
+    expect(left).not.toContain("liftr-before-recalculation-2026-01-02T00-00-00.000Z.db");
+    expect(left).not.toContain("liftr-before-recalculation-2026-01-03T00-00-00.000Z.db");
+    expect(left.some((n) => n.endsWith(".partial"))).toBe(false);
+    expect(left[0]).toBe("liftr-before-recalculation-2026-01-04T00-00-00.000Z.db");
   });
 });
 

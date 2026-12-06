@@ -5,6 +5,7 @@
  * `VACUUM INTO` reads through a second connection, and the server's writes go on in the meantime.
  */
 import { fork } from "node:child_process";
+import { rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -14,7 +15,20 @@ function childEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(names.filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]));
 }
 
-export function backupInChild(source: string, target: string): Promise<void> {
+const BASE_TIMEOUT_MS = 10 * 60 * 1000;
+/** The allowance for the copy and the check of each 100 MB. */
+const TIMEOUT_PER_100_MB_MS = 60 * 1000;
+
+/** A hung child is killed after this long, and the run reports a failed backup. */
+export function backupTimeoutMs(sourcePath: string): number {
+  try {
+    return BASE_TIMEOUT_MS + Math.ceil(statSync(sourcePath).size / (100 * 1024 * 1024)) * TIMEOUT_PER_100_MB_MS;
+  } catch {
+    return BASE_TIMEOUT_MS;
+  }
+}
+
+export function backupInChild(source: string, target: string, options: { timeoutMs?: number } = {}): Promise<void> {
   return new Promise((resolve, reject) => {
     const fromSource = import.meta.url.endsWith(".ts");
     const loader = fromSource
@@ -28,6 +42,11 @@ export function backupInChild(source: string, target: string): Promise<void> {
       stdio: ["ignore", "ignore", "pipe", "ipc"],
     });
     let result: { ok: true } | { error: string } | undefined;
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, options.timeoutMs ?? backupTimeoutMs(source));
     let stderrTail = "";
     child.stderr!.on("data", (chunk: Buffer) => {
       stderrTail = (stderrTail + chunk.toString()).slice(-2000);
@@ -38,8 +57,16 @@ export function backupInChild(source: string, target: string): Promise<void> {
         result = message as typeof result;
       }
     });
-    child.on("error", reject);
+    child.on("error", (err) => {
+      clearTimeout(deadline);
+      reject(err);
+    });
     child.on("close", (code) => {
+      clearTimeout(deadline);
+      if (timedOut) {
+        for (const suffix of ["", "-wal", "-shm"]) rmSync(`${target}.partial${suffix}`, { force: true });
+        return reject(new Error("the backup timed out and was stopped"));
+      }
       if (result && "ok" in result) return resolve();
       if (result) return reject(new Error(result.error));
       reject(new Error(`the backup process exited with code ${code}: ${stderrTail}`));
