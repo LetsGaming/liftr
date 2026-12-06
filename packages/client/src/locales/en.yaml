@@ -2,7 +2,6 @@
 # A key missing here falls back to German at runtime rather than showing a raw key, but the
 # check script treats "missing" as an error so packs don't silently drift.
 app:
-  updateAvailableToast: "Update available: v{version} (tap for details)"
   versionMismatchToast: "Server and app versions don't match. This can cause errors"
   mainNavAriaLabel: Main navigation
   levelProgressAriaLabel: "Level {level}, {xpIntoLevel} of {xpForNextLevel} XP to level {nextLevel}"
@@ -249,7 +248,6 @@ profile:
     update:
       available: "Update available: v{version}"
       check: Check for updates
-      download: Download
   thirdParty:
     title: "Requests to third parties"
     updateCheck: "Check for app updates"
@@ -1213,3 +1211,60 @@ runCopy:
     walk: Walking
     hike: Hiking
     other: Other
+# The update sheet (AppUpdateSheet.vue), Android app only. The messages under errors have one key per
+# error code of AppUpdatePlugin.java (see lib/appUpdate.ts, errorKey).
+update:
+  title: "Update available"
+  version: "Version {version}"
+  size: "Size: {size}"
+  notesTitle: "New in this version"
+  updateNow: "Update now"
+  later: "Later"
+  cardOpen: "Update"
+  cardProgress: "Update in progress: details"
+  downloadingTitle: "Downloading the update"
+  progress: "{percent}%, {done} of {total}"
+  progressUnknownTotal: "{done} downloaded"
+  progressAriaLabel: "Download progress"
+  verifying: "Checking the download: checksum and signature."
+  cancel: "Cancel"
+  confirmTitle: "Install the update?"
+  confirmText: "The file is checked: its checksum and signature match your installed app. Android will ask once more. Then Liftr restarts. Your data stays."
+  restartHint: "If Liftr does not open by itself after the update, open the app again yourself. You get a notification when Android allows it."
+  install: "Install"
+  permissionTitle: "Allow installing"
+  permissionText: "Android has to allow Liftr once to install apps (the setting \"Install unknown apps\"). Tap \"Open settings\", allow it for Liftr and come back. The installation then continues."
+  openSettings: "Open settings"
+  installingTitle: "Installing"
+  installing: "Android is installing the update. Liftr restarts in a moment."
+  systemDialog: "Confirm the installation in the Android dialog. Liftr restarts afterwards."
+  failedTitle: "Update failed"
+  retry: "Try again"
+  close: "Close"
+  appliedTitle: "Update applied"
+  applied: "Liftr now runs version {version}."
+  done: "Done"
+  errors:
+    unknown: "The update failed. Try again later."
+    noUrl: "This release has no APK file."
+    urlRejected: "The download address is not allowed. The update was not downloaded."
+    redirectRejected: "The download was sent to an address that is not allowed and was stopped."
+    http: "The download server refused the download. Try again later."
+    tooLarge: "The file is larger than allowed. The update was stopped."
+    network: "The connection was lost. \"Try again\" continues the download where it stopped."
+    incomplete: "The download was incomplete. \"Try again\" continues it."
+    digestMissing: "This release has no checksum. Liftr does not install it for safety. Tell the person who runs the release."
+    digestMismatch: "The checksum of the file does not match. The file was deleted and is not installed."
+    invalidApk: "The file is not a valid app. It was deleted."
+    packageMismatch: "The file belongs to another app. It was deleted."
+    notNewer: "The file is not newer than the installed version. It was deleted."
+    versionMismatch: "The version in the file does not match the release. It was deleted."
+    signatureMismatch: "The file is not signed with the same key as your installed app. Android would refuse it. It was deleted."
+    installNotAllowed: "Android does not allow Liftr to install yet."
+    installFailed: "The installation could not start. Try again."
+    aborted: "The installation was declined or cancelled. You can try again."
+    blocked: "Android blocked the installation, for example because of a device rule or a virus scanner."
+    conflict: "The installation does not fit the installed app."
+    incompatible: "The new version does not run on this device."
+    invalid: "Android considers the file invalid."
+    storage: "The device has too little free storage."

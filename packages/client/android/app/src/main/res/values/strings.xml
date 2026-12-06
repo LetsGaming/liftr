@@ -8,4 +8,9 @@
          via capacitor-health). Liftr is self-hosted with no telemetry, so this points at the repo,
          which documents that data never leaves your own server. -->
     <string name="privacy_policy_url">https://github.com/LetsGaming/liftr</string>
+    <!-- The notification that UpdateReplacedReceiver posts after an update. It has no web view, so it
+         follows the language of the device, not the language chosen in the app. -->
+    <string name="update_channel_name">App updates</string>
+    <string name="update_done_title">Liftr updated</string>
+    <string name="update_done_text">Tap to open the new version.</string>
 </resources>

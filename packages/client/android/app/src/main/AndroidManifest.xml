@@ -11,6 +11,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- In-app update (AppUpdatePlugin): the app installs its own new version through a
+         PackageInstaller session. REQUEST_INSTALL_PACKAGES is required for that and makes Android
+         list the app under "Install unknown apps" (the user must allow it once).
+         UPDATE_PACKAGES_WITHOUT_USER_ACTION lets Android skip its own confirmation when it may. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES" />
@@ -36,6 +42,14 @@
             </intent-filter>
 
         </activity>
+
+        <receiver android:name=".InstallResultReceiver" android:exported="false" />
+
+        <receiver android:name=".UpdateReplacedReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service android:name=".RunRecorderService" android:foregroundServiceType="location" android:exported="false" />
 

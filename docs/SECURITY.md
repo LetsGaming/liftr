@@ -226,7 +226,7 @@ Every request that Liftr sends to a third party is in this table. The same table
 | Server | `tiles.maps.eox.at` (EOX) | Satellite overview tiles worldwide, and wherever no state service answers (Sentinel-2 cloudless 2017, 10 m) | Same as above | Same, after someone picks the satellite view | Same |
 | Server | The official orthophoto services of the states: `www.wmts.nrw.de`, `wmtsod1.bayernwolke.de`, `www.gds-srv.hessen.de`, `geo4.service24.rlp.de`, `opendata.lgln.niedersachsen.de`, `geodienste.hamburg.de`, `dienste.gdi-sh.de`, `geodienste.bremen.de`, `gdi.berlin.de`, `isk.geobasis-bb.de`, `www.geodaten-mv.de`, `geodienste.sachsen.de`, `www.geoproxy.geoportal-th.de`, `geoportal.saarland.de` | Satellite tiles from zoom 15 inside Germany, one service per state (not Baden-Württemberg and Sachsen-Anhalt: their services were not usable on 2026-12-06) | Same as above | Same, for tiles inside that state. A tile near a state border can ask the neighbour state too | Same |
 | Server | `api.github.com` | Latest release, cached for 3 hours, so the app can offer an update | The server's IP address, the server's User-Agent. Not your device | At most about every 3 hours, when a signed-in device asks | Profile, "Check for app updates" (per device: with the check off the phone sends no request) |
-| Phone app (Android only) | `github.com`, then `release-assets.githubusercontent.com` | The update itself | IP address, user agent, the file you download | Only when you tap "Download" | Do not tap it |
+| Phone app (Android only) | `github.com`, then `release-assets.githubusercontent.com` | The update itself | IP address, user agent, the file you download | Only when you tap "Update now" in the update sheet (or "Try again" after a lost connection) | Do not tap it, or switch the update check off |
 | Server | OpenRouteService (`LIFTR_ORS_BASE_URL`, default `api.openrouteservice.org`) | Road-snapped distance and elevation for planned routes | Every waypoint coordinate of the route, your API key, the server's IP address | When you create, update or preview a planned route, and only with `LIFTR_ORS_API_KEY` set | Leave the key unset, or self-host ORS |
 | Server (catalog bootstrap before the server starts) | `wger.de` | Equipment data, exercise photos | The server's IP address, the exercise IDs it asks for | First start, first start of a new catalog version, and while an earlier download is incomplete | None. No user data is sent |
 | Server (catalog bootstrap) | `raw.githubusercontent.com` | free-exercise-db exercise data and photos, wger muscle figures | The server's IP address | Same as above | None. No user data is sent |
@@ -318,6 +318,17 @@ The reasons, the provider licences read on 2026-12-06 and what was rejected are 
   notes, APK link on `github.com/LetsGaming/liftr/releases/download/` only, SHA-256 digest when
   GitHub gives one). The server asks GitHub at most every 3 hours with ETag revalidation and serves
   the last answer when GitHub fails, answers 403 or 429.
+- **In-app update (Android).** The app downloads the APK itself from the address of that release
+  (`https://github.com/LetsGaming/liftr/releases/download/v<X.Y.Z>/liftr-<X.Y.Z>.apk`, redirects only
+  to `release-assets.githubusercontent.com`) and installs it through `PackageInstaller`. Java
+  checks the address, every redirect, the SHA-256 digest of the release, the package name, a higher
+  version code and equal signing certificates before it asks to install, and hashes the bytes again
+  while it writes them into the install session. A release without a digest is refused. The digest
+  comes through your Liftr server, so a hostile server could name another file with its digest. Android
+  still refuses an update that is not signed with the same key as the installed app, and that key is
+  the real protection. The app asks for "Install unknown apps" once (permission
+  `REQUEST_INSTALL_PACKAGES`). `LIFTR_DEV_RELEASE_FILE` (a test release file for the update check)
+  is ignored when `NODE_ENV` is `production`. Details: [ADR 0016](adr/0016-in-app-android-update.md).
 
 ### OpenRouteService
 

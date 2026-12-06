@@ -5,7 +5,6 @@ app:
   # App.vue's launch-time toasts (APK update available, client/server version mismatch), both
   # tappable, routing to Profil > Konto & App. Distinct wording from profile.accountApp.update/
   # server's own strings, which describe the same facts inline on that page rather than as a toast.
-  updateAvailableToast: "Update verfügbar: v{version} (antippen für Details)"
   versionMismatchToast: "Server- und App-Version stimmen nicht überein. Das kann zu Fehlern führen"
   mainNavAriaLabel: Hauptnavigation
   levelProgressAriaLabel: "Level {level}, {xpIntoLevel} von {xpForNextLevel} XP bis Level {nextLevel}"
@@ -253,7 +252,6 @@ profile:
     update:
       available: "Update verfügbar: v{version}"
       check: Nach Updates suchen
-      download: Herunterladen
   thirdParty:
     title: "Anfragen an Dritte"
     updateCheck: "Nach App-Updates suchen"
@@ -1217,3 +1215,60 @@ runCopy:
     walk: Gehen
     hike: Wandern
     other: Sonstiges
+# Die Update-Ansicht (AppUpdateSheet.vue), nur in der Android-App. Die Fehlertexte stehen unter errors,
+# ein Schlüssel je Fehlercode von AppUpdatePlugin.java (siehe lib/appUpdate.ts, errorKey).
+update:
+  title: "Update verfügbar"
+  version: "Version {version}"
+  size: "Größe: {size}"
+  notesTitle: "Neu in dieser Version"
+  updateNow: "Jetzt aktualisieren"
+  later: "Später"
+  cardOpen: "Aktualisieren"
+  cardProgress: "Update läuft: Details"
+  downloadingTitle: "Update wird geladen"
+  progress: "{percent} %, {done} von {total}"
+  progressUnknownTotal: "{done} geladen"
+  progressAriaLabel: "Fortschritt des Downloads"
+  verifying: "Download wird geprüft: Prüfsumme und Signatur."
+  cancel: "Abbrechen"
+  confirmTitle: "Update installieren?"
+  confirmText: "Die Datei ist geprüft: Prüfsumme und Signatur passen zu deiner installierten App. Android fragt gleich noch einmal nach. Danach startet Liftr neu. Deine Daten bleiben erhalten."
+  restartHint: "Falls sich Liftr nach dem Update nicht von selbst öffnet, öffne die App noch einmal selbst. Du bekommst dann eine Benachrichtigung, wenn Android das erlaubt."
+  install: "Installieren"
+  permissionTitle: "Installation erlauben"
+  permissionText: "Android muss Liftr einmal erlauben, Apps zu installieren (Einstellung „Unbekannte Apps installieren“). Tippe auf „Einstellungen öffnen“, erlaube es für Liftr und komm zurück. Die Installation geht dann weiter."
+  openSettings: "Einstellungen öffnen"
+  installingTitle: "Installation läuft"
+  installing: "Android installiert das Update. Liftr startet gleich neu."
+  systemDialog: "Bestätige die Installation im Dialog von Android. Danach startet Liftr neu."
+  failedTitle: "Update fehlgeschlagen"
+  retry: "Erneut versuchen"
+  close: "Schließen"
+  appliedTitle: "Update angewendet"
+  applied: "Liftr läuft jetzt auf Version {version}."
+  done: "Fertig"
+  errors:
+    unknown: "Das Update ist fehlgeschlagen. Versuche es später noch einmal."
+    noUrl: "Für dieses Release gibt es keine APK-Datei."
+    urlRejected: "Die Download-Adresse ist nicht erlaubt. Das Update wurde nicht geladen."
+    redirectRejected: "Der Download wurde an eine nicht erlaubte Adresse weitergeleitet und abgebrochen."
+    http: "Der Download-Server hat den Download abgelehnt. Versuche es später noch einmal."
+    tooLarge: "Die Datei ist größer als erlaubt. Das Update wurde abgebrochen."
+    network: "Die Verbindung ist abgebrochen. Mit „Erneut versuchen“ geht der Download an der gleichen Stelle weiter."
+    incomplete: "Der Download war unvollständig. Mit „Erneut versuchen“ geht er weiter."
+    digestMissing: "Dieses Release hat keine Prüfsumme. Aus Sicherheitsgründen installiert Liftr es nicht. Melde das beim Betreiber."
+    digestMismatch: "Die Prüfsumme der Datei stimmt nicht. Die Datei wurde gelöscht und wird nicht installiert."
+    invalidApk: "Die Datei ist keine gültige App. Sie wurde gelöscht."
+    packageMismatch: "Die Datei gehört zu einer anderen App. Sie wurde gelöscht."
+    notNewer: "Die Datei ist nicht neuer als die installierte Version. Sie wurde gelöscht."
+    versionMismatch: "Die Version in der Datei passt nicht zum Release. Sie wurde gelöscht."
+    signatureMismatch: "Die Datei ist nicht mit dem gleichen Schlüssel signiert wie deine installierte App. Android würde sie ablehnen. Sie wurde gelöscht."
+    installNotAllowed: "Android erlaubt Liftr das Installieren noch nicht."
+    installFailed: "Die Installation konnte nicht gestartet werden. Versuche es noch einmal."
+    aborted: "Die Installation wurde abgelehnt oder abgebrochen. Du kannst es erneut versuchen."
+    blocked: "Android hat die Installation blockiert, zum Beispiel durch eine Geräteregel oder einen Virenscanner."
+    conflict: "Die Installation passt nicht zu der installierten App."
+    incompatible: "Die neue Version läuft auf diesem Gerät nicht."
+    invalid: "Android hält die Datei für ungültig."
+    storage: "Auf dem Gerät ist zu wenig Speicher frei."

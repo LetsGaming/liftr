@@ -19,6 +19,7 @@ import Input from "../components/base/Input.vue";
 import FormField from "../components/patterns/FormField.vue";
 import ListRow from "../components/patterns/ListRow.vue";
 import { useAppUpdate } from "../composables/useAppUpdate";
+import { useAppUpdateFlow } from "../composables/useAppUpdateFlow";
 import { useThirdPartyRequests } from "../composables/useThirdPartyRequests";
 import { useConfirmTap } from "../composables/useConfirmTap";
 import { useDataExport } from "../composables/useDataExport";
@@ -149,8 +150,12 @@ const {
   error: appUpdateError,
   lastChecked: appUpdateLastChecked,
   check: checkForAppUpdate,
-  openDownload: openAppUpdateDownload,
 } = useAppUpdate();
+const appUpdateFlow = useAppUpdateFlow();
+/** The card opens the update sheet; the steps run there. */
+function openAppUpdateSheet() {
+  appUpdateFlow.openSheet();
+}
 
 /** The manual "Nach Updates suchen" button always needs *some* visible reaction to a tap: the
  *  automatic on-launch check (App.vue) usually already settled `updateAvailable`/`error` before
@@ -159,6 +164,7 @@ const {
 async function checkForAppUpdateManually() {
   if (!updateCheckEnabled.value) return;
   await checkForAppUpdate();
+  appUpdateFlow.refreshAvailability();
   if (!appUpdateAvailable.value && !appUpdateError.value) {
     useToast().toast(t("profile.update.upToDate"));
   }
@@ -376,7 +382,7 @@ onMounted(async () => {
     console.warn("loading the account failed", err);
   }
   void loadSessions();
-  if (isAndroidPlatform) void checkForAppUpdate();
+  if (isAndroidPlatform) void checkForAppUpdate().then(appUpdateFlow.refreshAvailability);
   if (isNativePlatform) void checkVersionMismatch();
 
   // Lets a toast/notification elsewhere ("Update verfügbar: siehe Profil") link straight to
@@ -723,7 +729,9 @@ async function saveWeight() {
             <Button variant="secondary" :disabled="appUpdateChecking || !updateCheckEnabled" @click="checkForAppUpdateManually">
               {{ appUpdateChecking ? t("profile.checkingEllipsis") : t("profile.accountApp.update.check") }}
             </Button>
-            <Button v-if="appUpdateAvailable" @click="openAppUpdateDownload">{{ t("profile.accountApp.update.download") }}</Button>
+            <Button v-if="appUpdateAvailable" @click="openAppUpdateSheet">
+              {{ appUpdateFlow.state.value === "available" ? t("update.cardOpen") : t("update.cardProgress") }}
+            </Button>
           </div>
         </template>
 

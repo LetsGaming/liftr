@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { LiftrDb } from "@liftr/db";
 import {
@@ -76,6 +77,10 @@ export interface ExternalProxyOptions {
   /** Uncached upstream fetches per minute: for each user and for all users together. */
   fetchBudget?: { perUser: number; global: number; floor?: number };
   evictIntervalMs?: number;
+  /** Development only: a JSON file in the shape of the /api/app-release answer, served instead of the
+   *  GitHub release. Honoured only when `nodeEnv` is not "production". */
+  devReleaseFile?: string;
+  nodeEnv?: string;
 }
 
 const params = z.object({
@@ -92,6 +97,7 @@ const releaseResponse = z.object({
   pageUrl: z.string(),
   apkUrl: z.string().nullable(),
   apkDigest: z.string().nullable(),
+  apkSize: z.number().int().nonnegative().nullable(),
 });
 const errorBody = z.object({ error: z.string() });
 type Release = z.infer<typeof releaseResponse>;
@@ -106,6 +112,7 @@ const githubRelease = z.object({
         name: z.string(),
         browser_download_url: z.string(),
         digest: z.string().nullish(),
+        size: z.number().int().nonnegative().nullish(),
       }),
     )
     .default([]),
@@ -125,6 +132,7 @@ function parseRelease(raw: unknown): Release | null {
     pageUrl: `https://github.com/${RELEASE_REPO}/releases/tag/${r.tag_name}`,
     apkUrl: apk?.browser_download_url ?? null,
     apkDigest: apk?.digest && /^sha256:[0-9a-f]{64}$/.test(apk.digest) ? apk.digest : null,
+    apkSize: apk?.size ?? null,
   };
 }
 
@@ -356,6 +364,11 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
   let lastFailure = 0;
   const FAILURE_BACKOFF_MS = 10 * 60_000;
 
+  // Never in production, and only when a file is named. It lets a test session serve a release that
+  // GitHub does not have. The phone still checks the download URL itself (AppUpdatePlugin).
+  const devReleaseFile = opts.nodeEnv !== "production" && opts.devReleaseFile ? opts.devReleaseFile : null;
+  if (devReleaseFile) app.log.warn("app-release: serving a development release file instead of GitHub");
+
   async function refreshRelease(): Promise<void> {
     try {
       const got = await fetchUpstream(`https://api.github.com/repos/${RELEASE_REPO}/releases/latest`, {
@@ -400,6 +413,15 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
       schema: { response: { 200: releaseResponse, 404: errorBody, 502: errorBody } },
     },
     async (_req, reply) => {
+      if (devReleaseFile) {
+        try {
+          const fake = releaseResponse.safeParse(JSON.parse(readFileSync(devReleaseFile, "utf8")));
+          if (fake.success) return fake.data;
+        } catch {
+          // falls through to the 502 below
+        }
+        return reply.code(502).send({ error: "upstream_unavailable" });
+      }
       const due = !release || now() - release.fetchedAt >= RELEASE_TTL_MS;
       if (due && (lastFailure === 0 || now() - lastFailure >= FAILURE_BACKOFF_MS)) {
         await coalesceRelease("release", refreshRelease);

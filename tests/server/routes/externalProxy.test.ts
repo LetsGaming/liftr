@@ -1,6 +1,6 @@
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyInstance } from "fastify";
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -442,6 +442,7 @@ describe("GET /api/app-release", () => {
         name: "liftr-1.11.0.apk",
         browser_download_url: "https://github.com/LetsGaming/liftr/releases/download/v1.11.0/liftr-1.11.0.apk",
         digest: "sha256:7b4b0742a2b535c9606dd82c0b6248795d16f23be0ced8e449ec7c392c1a01aa",
+        size: 6773895,
       },
     ],
   };
@@ -459,6 +460,7 @@ describe("GET /api/app-release", () => {
       pageUrl: "https://github.com/LetsGaming/liftr/releases/tag/v1.11.0",
       apkUrl: "https://github.com/LetsGaming/liftr/releases/download/v1.11.0/liftr-1.11.0.apk",
       apkDigest: "sha256:7b4b0742a2b535c9606dd82c0b6248795d16f23be0ced8e449ec7c392c1a01aa",
+      apkSize: 6773895,
     });
     const [url, init] = fetchMock.mock.calls[0]! as [string, RequestInit];
     expect(String(url)).toBe("https://api.github.com/repos/LetsGaming/liftr/releases/latest");
@@ -1150,5 +1152,60 @@ describe("satellite imagery of the German states", () => {
       if (e.enabled) expect(ALLOWED_UPSTREAM_HOSTS.has(new URL(url).hostname), id).toBe(true);
     }
     expect(STATE_IDS.filter((id) => !STATE_IMAGERY[id].enabled).sort()).toEqual(["BW", "ST"]);
+  });
+});
+
+describe("GET /api/app-release dev override", () => {
+  const fake = {
+    tag: "v9.9.9",
+    notes: "fake",
+    publishedAt: null,
+    pageUrl: "https://github.com/LetsGaming/liftr/releases/tag/v9.9.9",
+    apkUrl: "http://localhost:4455/liftr-9.9.9.apk",
+    apkDigest: "sha256:" + "a".repeat(64),
+    apkSize: 1234,
+  };
+  let file: string;
+  beforeEach(() => {
+    file = path.join(cacheDir, "fake-release.json");
+    writeFileSync(file, JSON.stringify(fake));
+  });
+
+  it("serves the named file outside production and never asks GitHub", async () => {
+    await app.close();
+    app = await build({ devReleaseFile: file, nodeEnv: "development" });
+    const res = await app.inject({ method: "GET", url: "/api/app-release" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(fake);
+    expect(fetchMock).not.toHaveBeenCalled();
+    writeFileSync(file, JSON.stringify({ ...fake, apkDigest: null }));
+    expect((await app.inject({ method: "GET", url: "/api/app-release" })).json().apkDigest).toBeNull();
+  });
+
+  it("is ignored in production: GitHub is asked and the file is never read", async () => {
+    await app.close();
+    fetchMock.mockResolvedValue(new Response("{}", { status: 404 }));
+    app = await build({ devReleaseFile: file, nodeEnv: "production" });
+    const res = await app.inject({ method: "GET", url: "/api/app-release" });
+    expect(res.statusCode).toBe(404);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("is off when no file is named", async () => {
+    await app.close();
+    fetchMock.mockResolvedValue(new Response("{}", { status: 404 }));
+    app = await build({ nodeEnv: "development" });
+    expect((await app.inject({ method: "GET", url: "/api/app-release" })).statusCode).toBe(404);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 502 for a missing or malformed file", async () => {
+    await app.close();
+    app = await build({ devReleaseFile: path.join(cacheDir, "nope.json"), nodeEnv: "development" });
+    expect((await app.inject({ method: "GET", url: "/api/app-release" })).statusCode).toBe(502);
+    writeFileSync(file, "{not json");
+    await app.close();
+    app = await build({ devReleaseFile: file, nodeEnv: "development" });
+    expect((await app.inject({ method: "GET", url: "/api/app-release" })).statusCode).toBe(502);
   });
 });

@@ -60,6 +60,8 @@ export const env = {
   operatorContact: process.env.LIFTR_OPERATOR_CONTACT,
   /** Folder of the map tile cache. Default: next to the database, so it lives on the data volume. */
   tileCacheDir: process.env.LIFTR_TILE_CACHE_DIR,
+  /** Development only, ignored when NODE_ENV is production: see ExternalProxyOptions.devReleaseFile. */
+  devReleaseFile: process.env.LIFTR_DEV_RELEASE_FILE,
   /** Size cap of the tile cache in megabytes. 0 turns the disk cache off. */
   tileCacheMb: parseCacheMb(process.env.LIFTR_TILE_CACHE_MB),
   /** Off by default: full per-request pino logging is muted (errors/warnings, meaning 4xx/5xx

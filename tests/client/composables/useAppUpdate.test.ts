@@ -2,8 +2,8 @@
 // useAppUpdate.ts keeps its state as module-level singletons (App.vue's launch check and
 // ProfilePage.vue's own display/recheck share one result: see the file's header comment), so
 // every test here resets modules and re-imports fresh, same convention as useToast.test.ts.
-// jsdom (not this project's default node environment for composables) because openDownload()
-// now navigates window.location directly rather than calling out to @capacitor/browser.
+// jsdom (not this project's default node environment for composables): localStorage holds the
+// session token and the per-device switches.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getInfoMock } = vi.hoisted(() => ({
@@ -204,29 +204,29 @@ describe("useAppUpdate", () => {
     expect(second.latestVersion.value).toBe("1.2.0");
   });
 
-  it("openDownload navigates the WebView itself to downloadUrl, not an in-app browser tab (Capacitor hands external-host navigation off to the system browser by default)", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeRelease("v1.2.0", "https://example.com/liftr.apk")));
-    const location = { ...window.location, href: "" };
-    vi.stubGlobal("location", location);
+  it("keeps the notes, tag and size for the update popup", async () => {
+    const body = {
+      tag: "v1.2.0",
+      notes: "## Added\n- a thing",
+      publishedAt: null,
+      pageUrl: "https://example.com/r",
+      apkUrl: "https://example.com/a.apk",
+      apkDigest: "sha256:abc",
+      apkSize: 6773895,
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve(body) } as Response));
     const { useAppUpdate } = await import("~client/composables/useAppUpdate");
-    const { check, openDownload } = useAppUpdate();
-    await check();
+    const update = useAppUpdate();
 
-    openDownload();
+    await update.check();
 
-    expect(location.href).toBe("https://example.com/liftr.apk");
+    expect(update.latestTag.value).toBe("v1.2.0");
+    expect(update.releaseNotes.value).toBe("## Added\n- a thing");
+    expect(update.apkSize.value).toBe(6773895);
   });
 
-  it("openDownload does nothing when there's no download URL", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeRelease("v1.0.0", null)));
-    const location = { ...window.location, href: "" };
-    vi.stubGlobal("location", location);
+  it("no longer navigates the web view to the download address", async () => {
     const { useAppUpdate } = await import("~client/composables/useAppUpdate");
-    const { check, openDownload } = useAppUpdate();
-    await check();
-
-    openDownload();
-
-    expect(location.href).toBe("");
+    expect("openDownload" in useAppUpdate()).toBe(false);
   });
 });

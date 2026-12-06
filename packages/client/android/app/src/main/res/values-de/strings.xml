@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="update_channel_name">App-Updates</string>
+    <string name="update_done_title">Liftr wurde aktualisiert</string>
+    <string name="update_done_text">Tippen, um die neue Version zu öffnen.</string>
+</resources>

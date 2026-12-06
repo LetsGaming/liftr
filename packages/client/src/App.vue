@@ -9,7 +9,9 @@ import LiveRunRecovery from "./components/run/LiveRunRecovery.vue";
 import OnboardingGuide from "./components/shell/OnboardingGuide.vue";
 import ServerGate from "./components/shell/ServerGate.vue";
 import ToastHost from "./components/shell/ToastHost.vue";
+import AppUpdateSheet from "./components/shell/AppUpdateSheet.vue";
 import { useAppUpdate } from "./composables/useAppUpdate";
+import { useAppUpdateFlow } from "./composables/useAppUpdateFlow";
 import { useBackButton } from "./composables/useBackButton";
 import { checkVersionMismatch } from "./composables/useServerConnection";
 import { useToast } from "./composables/useToast";
@@ -33,6 +35,7 @@ const settingsStore = useSettingsStore();
 const overallRank = useOverallRankStore();
 const activeWorkout = useActiveWorkoutStore();
 useBackButton();
+const updateFlow = useAppUpdateFlow();
 /** Re-run after `AuthGate` swaps in a fresh token (setup/login/join) too, not just on first mount.
  *  Otherwise these four stores stay stale-empty for the rest of that session: the very first
  *  App-mount pass always races an unauthenticated 401 (no token exists yet pre-login), which
@@ -48,17 +51,15 @@ function loadAppState() {
 onMounted(() => {
   loadAppState();
 
-  // Android-only: the update itself is an APK asset, meaningless on iOS/web. Silent on failure
-  // (see useAppUpdate.ts): a launch-time check should never surface as an error to someone who
-  // didn't ask for one; ProfilePage.vue's own "Nach Updates suchen" button covers that case.
+  // Android-only: the update is an APK asset, meaningless on iOS/web. Silent on failure (see
+  // useAppUpdate.ts): a launch-time check should never surface as an error to someone who didn't ask
+  // for one; ProfilePage.vue's own "Nach Updates suchen" button covers that case. A found update
+  // opens the update sheet unless the user postponed this release; "Update applied" comes first when
+  // this start follows an install that the app began.
   if (isAndroid()) {
-    const { check, updateAvailable, latestVersion } = useAppUpdate();
-    void check().then(() => {
-      if (updateAvailable.value) {
-        useToast().toast(t("app.updateAvailableToast", { version: latestVersion.value }), () =>
-          router.push({ path: "/profile", query: { focus: "account-app" } }),
-        );
-      }
+    const { check } = useAppUpdate();
+    void updateFlow.announceApplied().finally(() => {
+      void check().then(updateFlow.offerOnLaunch);
     });
   }
 
@@ -241,6 +242,7 @@ const forceActiveTo = computed(() => {
     <AuthGate @authenticated="loadAppState">
       <OnboardingGuide v-if="showOnboarding" @close="showOnboarding = false" />
       <ToastHost />
+      <AppUpdateSheet v-if="updateFlow.sheetOpen.value" />
       <h1 class="sr-only">{{ pageTitle }}</h1>
       <div class="app-shell" :class="overallTierClass">
         <div v-if="!hideTopHud && ((xp.showXp && xp.loaded) || (streak.loaded && streak.streak > 0))" class="top-hud">

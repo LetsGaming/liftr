@@ -123,6 +123,16 @@ The workflow does not publish a Docker image. Operators build from the tagged so
 - The release page for `v<version>` has the file `liftr-<version>.apk`, and the body is the
   changelog section. To compare, run `node scripts/changelog-section.mjs <version>`.
 - The run shows no warning about a missing keystore, unless you meant to publish an unsigned APK.
+- The release asset has a digest: `gh api repos/LetsGaming/liftr/releases/latest --jq '.assets[] | {name, size, digest}'`
+  prints `sha256:<64 hex>` for `liftr-<version>.apk`. GitHub adds it to every release asset by
+  itself. The in-app update refuses a release without it ("This release has no checksum"), because
+  the app installs only a file whose SHA-256 it can compare. If an asset has no digest, do not
+  announce the release: delete the asset and upload it again (or cut a new patch release), then
+  check again. The file name must stay `liftr-<X.Y.Z>.apk`, and the release must be on
+  `github.com/LetsGaming/liftr`: the app accepts no other address (ADR 0016).
+- The APK is signed with the release key. The app installs an update only when its signing key
+  equals the installed app's. A release signed with another key cannot be installed by the in-app
+  update, and the person has to install it by hand.
 - `git ls-remote --tags origin v<version>` shows the tag.
 - Install the APK on a phone and open Profil, Version. It shows the new version, and the update
   check of an older install offers it.

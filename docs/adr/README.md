@@ -50,3 +50,4 @@ What does this cost or foreclose? What does it buy?
 | [0012](0012-component-tiers.md) | Tier the client component tree: base -> patterns -> feature -> pages | Accepted |
 | [0013](0013-localization.md) | Localization: German source of truth, English second locale, YAML hand-maintained packs | Accepted |
 | [0014](0014-android-run-recorder.md) | Own Android foreground service for live-run recording | Accepted |
+| [0016](0016-in-app-android-update.md) | The Android app downloads, checks and installs its own update | Accepted |

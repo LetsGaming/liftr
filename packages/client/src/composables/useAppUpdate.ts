@@ -11,6 +11,8 @@ interface AppRelease {
   tag: string;
   apkUrl: string | null;
   apkDigest: string | null;
+  notes?: string;
+  apkSize?: number | null;
 }
 
 /** Plain dotted-numeric compare ("1.2.10" > "1.2.9"): this project's own tags are always a
@@ -38,6 +40,9 @@ const currentVersion = ref<string | null>(isAndroid() ? null : __APP_VERSION__);
 const latestVersion = ref<string | null>(null);
 const downloadUrl = ref<string | null>(null);
 const downloadDigest = ref<string | null>(null);
+const latestTag = ref<string | null>(null);
+const releaseNotes = ref("");
+const apkSize = ref<number | null>(null);
 const checking = ref(false);
 const error = ref<string | null>(null);
 // Set on every successful check (whether or not an update was found): the only way
@@ -57,14 +62,9 @@ const updateAvailable = computed(
  * server has no idea what APK version is installed on anyone's phone.
  * `check()` is meaningful on Android only (callers gate calling it on isAndroid(): App.vue,
  * ProfilePage.vue); web/iOS only ever read the pre-filled `currentVersion`, no update concept.
- * Downloading hands off to the device's actual default browser rather than downloading+installing
- * in-app: Android's own download manager and "tap to install" notification already do this, with
- * no new permissions, FileProvider wiring, or native code needed on our side. A plain top-level
- * navigation (not @capacitor/browser's Browser.open, which opens an in-app Chrome Custom Tab:
- * itself just another embedded WebView, the exact thing we're trying to get the download out of)
- * is what makes this work: Capacitor's own WebViewClient (Bridge.launchIntent) already fires an
- * ACTION_VIEW intent for any top-level navigation to a host outside the app's own origin, handing
- * it to the OS: which for a github.com release asset means the real system browser.
+ * The download, the checks and the install are in useAppUpdateFlow.ts and AppUpdatePlugin.java: the
+ * system browser and an in-app browser tab both lose the download, so the app downloads the file
+ * itself.
  */
 /** The Android versionName from @capacitor/app, written into the shared `currentVersion` ref:
  *  shared with `check()` below (same ref) and with useServerConnection.ts's version-mismatch
@@ -102,6 +102,7 @@ export function useAppUpdate() {
           latestVersion.value = null;
           downloadUrl.value = null;
           downloadDigest.value = null;
+          latestTag.value = null;
           lastChecked.value = new Date();
           return;
         }
@@ -111,6 +112,9 @@ export function useAppUpdate() {
       latestVersion.value = release.tag.replace(/^v/, "");
       downloadUrl.value = release.apkUrl;
       downloadDigest.value = release.apkDigest;
+      latestTag.value = release.tag;
+      releaseNotes.value = release.notes ?? "";
+      apkSize.value = release.apkSize ?? null;
       lastChecked.value = new Date();
     } catch {
       // Silent by design for the automatic on-launch check (App.vue): the server or GitHub being briefly
@@ -123,9 +127,5 @@ export function useAppUpdate() {
     }
   }
 
-  function openDownload(): void {
-    if (downloadUrl.value) window.location.href = downloadUrl.value;
-  }
-
-  return { currentVersion, latestVersion, updateAvailable, downloadUrl, downloadDigest, checking, error, lastChecked, check, openDownload };
+  return { currentVersion, latestVersion, updateAvailable, downloadUrl, downloadDigest, latestTag, releaseNotes, apkSize, checking, error, lastChecked, check };
 }

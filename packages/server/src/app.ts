@@ -359,6 +359,8 @@ export async function buildApp() {
     cacheDir: env.tileCacheDir ?? path.join(path.dirname(path.resolve(process.cwd(), env.dbPath)), "tile-cache"),
     cacheMaxBytes: env.tileCacheMb * 1024 * 1024,
     userAgent: buildUserAgent(env.version, env.operatorContact),
+    devReleaseFile: env.devReleaseFile,
+    nodeEnv: process.env.NODE_ENV,
   });
 
   // `service: "liftr"` lets the native app's server-connection picker (ServerGate.vue) tell a

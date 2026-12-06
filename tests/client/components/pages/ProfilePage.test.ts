@@ -366,11 +366,11 @@ describe("ProfilePage", () => {
     expect(section.text()).toContain("v0.0.0-test");
     // No update-check buttons (Server/Diagnose/Abmelden share this now-merged card and do have
     // their own buttons, so this checks specifically for the absence of update-check UI).
-    expect(section.findAll("button").some((b) => ["Nach Updates suchen", "Herunterladen"].includes(b.text()))).toBe(false);
+    expect(section.findAll("button").some((b) => ["Nach Updates suchen", "Aktualisieren"].includes(b.text()))).toBe(false);
     expect(getInfoMock).not.toHaveBeenCalled();
   });
 
-  it("shows the current version, checks for an update on mount, and offers a download once one is found", async () => {
+  it("shows the current version, checks for an update on mount, and offers the update sheet once one is found", async () => {
     isAndroidMock.mockReturnValue(true);
     localStorage.setItem("liftr.token", "session-token");
     vi.stubGlobal(
@@ -381,8 +381,7 @@ describe("ProfilePage", () => {
         json: () => Promise.resolve({ tag: "v1.2.0", apkUrl: "https://gh.example/liftr.apk", apkDigest: null }),
       }),
     );
-    // openAppUpdateDownload navigates the WebView itself (not @capacitor/browser's in-app Custom
-    // Tab) so Capacitor's own external-host handoff takes over: see useAppUpdate.ts's comment.
+    // The card opens the in-app update sheet; it must not navigate the web view to the APK address.
     const location = { ...window.location, href: "" };
     vi.stubGlobal("location", location);
 
@@ -393,8 +392,10 @@ describe("ProfilePage", () => {
     expect(section.text()).toContain("v1.0.0");
     expect(section.text()).toContain("Update verfügbar: v1.2.0");
 
-    await section.findAll("button").find((b) => b.text() === "Herunterladen")!.trigger("click");
-    expect(location.href).toBe("https://gh.example/liftr.apk");
+    await section.findAll("button").find((b) => b.text() === "Aktualisieren")!.trigger("click");
+    expect(location.href).toBe("");
+    const { useAppUpdateFlow } = await import("~client/composables/useAppUpdateFlow");
+    expect(useAppUpdateFlow().sheetOpen.value).toBe(true);
   });
 
   it("re-checks for an update on demand", async () => {

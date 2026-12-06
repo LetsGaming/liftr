@@ -203,6 +203,23 @@ adb -s <serial> shell dumpsys power | grep liftr:run-recorder
 `dumpsys deviceidle force-idle` forces Doze. An emulator cannot show what a phone vendor's battery
 saver does, so a change to the recorder also needs a long screen-off run on real phones.
 
+To try the in-app update (ADR 0016) you need two debug APKs with different version codes and a way
+to offer the newer one:
+
+1. Start the session with `--bundled` (the updated APK must carry its web files), and set
+   `LIFTR_DEV_RELEASE_FILE` in the environment of `android-dev-up.mjs` to a path inside
+   `data/agent-<id>/`. The session's server then answers `GET /api/app-release` with that JSON file
+   (the same shape as the real answer, with `apkUrl`, `apkDigest` and `apkSize`) instead of asking
+   GitHub. The server ignores the variable when `NODE_ENV` is `production`. The file is read at
+   every request, so you can change it while the session runs.
+2. Build the newer APK with a higher version: `./gradlew assembleDebug -PversionName=1.99.0
+   -PversionCode=3` in `packages/client/android` (the session built version code 1). Every debug
+   build is signed with the same debug key, so the signer check passes.
+3. Serve it from the host (any static server that answers `Range` requests) and make it reachable
+   with `adb -s <serial> reverse tcp:<port> tcp:<port>`. A debuggable build accepts the address
+   `http://localhost:<port>/liftr-1.99.0.apk` for this; a release build accepts only the GitHub
+   asset address. The digest in the file is the SHA-256 of that APK.
+
 `android-dev-down.mjs` stops the emulator through its console (or its recorded process id), stops the
 backend and dashboard, and deletes the session's data, logs and AVD. The adb server and the
 emulator's `netsimd` helper are shared by all emulators and stay running. A failed
@@ -290,7 +307,8 @@ session for them is deleted, in case the reset was needed because a session leak
 Not part of getting the app running, but worth knowing up front: `pnpm test` runs the full suite.
 See [writing-tests.md](./writing-tests.md) and `tests/README.md` if you're adding tests.
 
-The Android app has its own JVM tests under `packages/client/android/app/src/test/`. They are not
+The Android app has its own JVM tests under `packages/client/android/app/src/test/` (the update rules
+and the downloader against a local socket server, besides the recorder). They are not
 part of `pnpm test`. Run `npx cap sync android` in `packages/client` first, then
 `./gradlew testDebugUnitTest` in `packages/client/android`.
 

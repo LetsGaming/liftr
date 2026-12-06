@@ -79,9 +79,29 @@ The installed Android app asks your Liftr server for the latest release (`GET /a
 both automatically on every launch and on demand via the **"Nach Updates suchen"** (Check for
 updates) button in the profile screen. The server asks GitHub's API at most every 3 hours and
 shares the answer, so GitHub sees your server and not your phone. You can switch the check off in
-the profile (**"Nach App-Updates suchen"**). If a newer release is found, tapping through hands the APK download off
-to the system browser rather than downloading or installing it in-app; you still install the new
-APK the same way as above (Option 2's steps 1-3).
+the profile (**"Nach App-Updates suchen"**). With the switch off, the phone sends no update request.
+
+If a newer release is found, a popup shows the version, the notes and the size. **"Jetzt aktualisieren"**
+(Update now) does everything in the app:
+
+1. The app downloads the file with a progress bar. **"Abbrechen"** (Cancel) stops it and deletes
+   the partial file. After a lost connection, **"Erneut versuchen"** (Try again) continues where the
+   download stopped.
+2. The app checks the file: its SHA-256 against the release, its package name, a higher version, and
+   that it is signed with the same key as your installed app. If one of these fails, the file is
+   deleted and the popup says why. A release without a checksum is refused.
+3. The popup asks whether to install. The first time, Android has to allow Liftr to install apps
+   (setting "Install unknown apps"): the popup opens that screen, and the install goes on when you
+   come back.
+4. Android installs the update. It may ask once more. Liftr restarts. Android does not let an app
+   open itself from the background, so Liftr posts a notification "Liftr updated" instead: tap it.
+   If notifications are off for Liftr, open the app yourself.
+5. The first start shows "Update applied" and runs the new version at once.
+
+**"Später"** (Later) or closing the popup hides it for that release for a day. The Profile page keeps
+the update card. The download goes straight from your phone to `github.com`
+(see [the outbound table](../SECURITY.md#outbound-requests)). If the in-app update cannot finish, you
+can still download the APK from the release page and install it by hand (Option 2).
 
 ### Before this produces a properly-signed APK
 
