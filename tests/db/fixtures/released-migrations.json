@@ -13,5 +13,35 @@
     "tag": "0002_widen_run_rank_indexes_for_activity_type",
     "when": 1790070616520,
     "sha256": "d362c8dc393e83de6b47761347894da2c0bf7d3e4ce2b9d3ee86df8af3a9d43f"
+  },
+  {
+    "tag": "0003_remove_owner_default",
+    "when": 1796425543846,
+    "sha256": "13ca9041ae79221bd60152ea46dcd017762b5e7fd6592d9bda2f592da9f67f24"
+  },
+  {
+    "tag": "0004_add_app_meta",
+    "when": 1796522547866,
+    "sha256": "bf29d2f0d628ce92cb80a22a345a71c3426cf7e783efa781a67c2bf7c2e1786e"
+  },
+  {
+    "tag": "0005_add_rank_training_date",
+    "when": 1796527075045,
+    "sha256": "f83c425af82093a42665eaec900a5f8f7afb17b466d4443f8b151d48e8928d79"
+  },
+  {
+    "tag": "0006_optimal_tyger_tiger",
+    "when": 1796571561881,
+    "sha256": "f6d98c84c366209ee7c0f6e06a5778722690ba283e730d9b5c0711a755f27fe9"
+  },
+  {
+    "tag": "0007_loving_hydra",
+    "when": 1796577482682,
+    "sha256": "9352e3b579a99c793735dad359cbef70e8fb3cf05e2a2bd12716eb4ff1a1378b"
+  },
+  {
+    "tag": "0008_clumsy_wasp",
+    "when": 1796578786259,
+    "sha256": "12bea2680225ea9d8f6a32e31b0b3e20f879921e2c8fc6f1bf3c15305c37e4b4"
   }
 ]

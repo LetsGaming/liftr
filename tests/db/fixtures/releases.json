@@ -27,5 +27,6 @@
   "v1.9.1": { "line": "current", "migrations": 3 },
   "v1.9.2": { "line": "current", "migrations": 3 },
   "v1.9.3": { "line": "current", "migrations": 3 },
-  "v1.10.0": { "line": "current", "migrations": 3 }
+  "v1.10.0": { "line": "current", "migrations": 3 },
+  "v1.11.0": { "line": "current", "migrations": 9 }
 }

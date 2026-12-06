@@ -9,6 +9,8 @@ cut.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-06
+
 ### Added
 
 - The Android app can now update itself. A popup offers a new release with its notes and size, downloads it with a progress bar, checks the checksum and the signing key, and hands it to Android to install. "Later" hides the popup for a day, and Profile keeps an update card. The first update asks you to allow "Install unknown apps". The download comes from GitHub only after you tap "Update now".
