@@ -2,7 +2,7 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
-import staticFiles from "@fastify/static";
+import staticFiles, { type FastifyStaticOptions } from "@fastify/static";
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from "fastify";
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from "fastify-type-provider-zod";
 import { existsSync } from "node:fs";
@@ -111,6 +111,21 @@ function hasCommonPasswordIssue(error: FastifyError | ZodError): boolean {
         ? error.issues.map((i) => i.message)
         : [];
   return messages.includes(COMMON_PASSWORD_MESSAGE);
+}
+
+/** Applies when someone opens an image file directly. An img tag or a CSS background ignores it. */
+export const IMAGES_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+export function imagesStaticOptions(root: string): FastifyStaticOptions {
+  return {
+    root,
+    prefix: "/images/",
+    decorateReply: false,
+    setHeaders: (res) => {
+      res.header("Content-Security-Policy", IMAGES_CSP);
+      res.header("X-Content-Type-Options", "nosniff");
+    },
+  };
 }
 
 export function configureApp(
@@ -270,7 +285,7 @@ export async function buildApp() {
   // Mirrored catalog images; never hotlink third parties at runtime.
   // Missing in a fresh checkout until `pnpm ingest --images` has run, so don't fail startup.
   if (existsSync(imagesRoot)) {
-    await app.register(staticFiles, { root: imagesRoot, prefix: "/images/", decorateReply: false });
+    await app.register(staticFiles, imagesStaticOptions(imagesRoot));
   } else {
     app.log.warn(`images dir ${imagesRoot} does not exist yet, run \`pnpm ingest --images\``);
   }

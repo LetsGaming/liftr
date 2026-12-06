@@ -106,4 +106,40 @@ describe("ingestMuscleAssets", () => {
     expect(readFileSync(join(tmpDir, "muscles", "main", "muscle-15.svg"), "utf-8")).toContain("#8fd0ff");
     expect(log).toHaveBeenCalledWith("muscle assets: mirrored 2 base bodies + 15 muscle overlays (main+secondary+fatigue)");
   });
+
+  it("downloads from one pinned commit of the wger repository, not a branch", async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), "liftr-ingest-muscles-"));
+    const fetchMock = stubFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await ingestMuscleAssets(tmpDir);
+
+    expect(fetchMock.mock.calls.length).toBe(32);
+    for (const call of fetchMock.mock.calls) {
+      expect(String(call[0])).toMatch(/^https:\/\/raw\.githubusercontent\.com\/wger-project\/wger\/[0-9a-f]{40}\/wger\/core\/static\/images\/muscles\//);
+    }
+  });
+
+  it("strips scripts, event handlers and external references from downloaded SVGs", async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), "liftr-ingest-muscles-"));
+    const hostile =
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="alert(1)">` +
+      `<script>alert(1)</script><foreignObject><div/></foreignObject>` +
+      `<a href="https://evil.example/x" xlink:href="javascript:alert(1)"><path onclick='x()' style="fill:#fc0000;opacity:0.52424239;"/></a>` +
+      `<image href="https://evil.example/a.png"/><use href="#ok"/><style>@import url(https://evil.example/c.css); .a{fill:url(https://evil.example/f)}</style></svg>`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => textResponse(hostile)),
+    );
+
+    await ingestMuscleAssets(tmpDir);
+
+    for (const file of ["front-body.svg", "main/muscle-1.svg", "secondary/muscle-1.svg", "fatigue/muscle-1.svg"]) {
+      const svg = readFileSync(join(tmpDir, "muscles", file), "utf-8");
+      expect(svg).not.toMatch(/<script|<foreignObject|<image|javascript:|evil\.example|@import/i);
+      expect(svg).not.toMatch(/\son[a-z]+\s*=/i);
+      expect(svg).toContain("<path");
+      expect(svg).toContain(`href="#ok"`);
+    }
+  });
 });

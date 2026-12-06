@@ -19,7 +19,11 @@ import path from "node:path";
 import { fetchWithTimeout } from "./lib/fetchWithTimeout.js";
 import { MUSCLES } from "./muscles.js";
 
-const RAW_BASE = "https://raw.githubusercontent.com/wger-project/wger/master/wger/core/static/images/muscles";
+// Pinned to the commit that last changed this directory (2021-07-02), so an upstream change cannot
+// reach installs unreviewed. Moving it is a deliberate edit. Not part of any marker or catalog
+// hash: the `.seeded-muscles` marker alone decides whether a download runs.
+const WGER_COMMIT = "d52939edf0c88d8f703152179d6cfbd04da3c2a8";
+const RAW_BASE = `https://raw.githubusercontent.com/wger-project/wger/${WGER_COMMIT}/wger/core/static/images/muscles`;
 
 const PRIMARY_FROM = "#fc0000";
 /* Mannequin contrast fix: was #5ba0ff (--blue-hi): too
@@ -55,7 +59,19 @@ const BODY_LIGHT: [number, number, number] = [79, 92, 130];
 async function fetchText(url: string): Promise<string> {
   const res = await fetchWithTimeout(url);
   if (!res.ok) throw new Error(`fetch failed ${res.status}: ${url}`);
-  return res.text();
+  return sanitizeSvg(await res.text());
+}
+
+/** The assets are plain shapes. Drop anything that could run code or load another resource. */
+export function sanitizeSvg(svg: string): string {
+  return svg
+    .replace(/<(script|foreignObject|iframe|embed|object|image|audio|video|animate|set)\b[\s\S]*?(<\/\1\s*>|\/>)/gi, "")
+    .replace(/<\/?(script|foreignObject|iframe|embed|object|image)\b[^>]*>/gi, "")
+    .replace(/\s(?:xlink:)?href\s*=\s*("(?!#)[^"]*"|'(?!#)[^']*')/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, "")
+    .replace(/@import[^;<]*;?/gi, "")
+    .replace(/url\(\s*(?!["']?#)[^)]*\)/gi, "none")
+    .replace(/javascript:/gi, "");
 }
 
 function recolorOverlay(svg: string): string {
