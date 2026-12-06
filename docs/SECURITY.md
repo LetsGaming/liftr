@@ -170,9 +170,9 @@ There's no separate magic-byte/MIME sniff ahead of the parser: the parser itself
 whether the bytes are a valid file. Every member of the instance can upload, so the parsers treat
 each file as untrusted input.
 
-The `/api/export.zip` route (`packages/server/src/routes/export.ts`) is a read-only backup
-export, not an upload path: see `packages/server/src/services/exportService.ts` for what it
-includes. Its CSV output (`packages/server/src/csv.ts`) escapes a leading `=`, `+`, `-`, or `@`
+The `/api/export.zip` route (`packages/server/src/routes/export.ts`) is a read-only data
+export (not a backup), not an upload path: see `packages/server/src/services/exportService.ts` for what it
+includes. It holds only the signed-in user's data and never password hashes, sessions or invite codes. Its CSV output (`packages/server/src/csv.ts`) escapes a leading `=`, `+`, `-`, or `@`
 with a `'` prefix to prevent formula/DDE injection when a note field is opened in a spreadsheet
 app.
 

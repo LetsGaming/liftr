@@ -162,7 +162,7 @@ real or derivable strength standards, each with:
   flow for adding new members and can list/remove member accounts. See
   [`docs/SECURITY.md`](SECURITY.md#auth) and [ADR 0006](adr/0006-multi-user-hardening.md) for the
   underlying model.
-- **Data export** as CSV/ZIP, so your data is genuinely yours to take with you.
+- **Data export** as one ZIP (JSON, GPX tracks for runs, CSV), so your data is genuinely yours to take with you. It is an export, not a backup: the app cannot restore from it.
 - **Light/dark theme**, defaulting from first-launch preference (no OS-preference auto-switching
   beyond that initial default).
 - **Share cards**: a generated image summarizing a workout (muscle groups worked, exercises,

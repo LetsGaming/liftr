@@ -1,6 +1,6 @@
 /**
- * CSV/ZIP backup: lets the user take their data with them, not just keep it offline-safe on the
- * server. Raw fetch + blob, same pattern as runsStore.importGpx, since this needs the bearer
+ * ZIP data export (JSON, GPX and CSV): lets the user take their data with them. It is an export,
+ * not a backup: nothing can restore from it. Raw fetch + blob, same pattern as runsStore.importGpx, since this needs the bearer
  * header but isn't a JSON request/response, so it can't just be a plain link the system browser
  * opens (there'd be nowhere to attach the auth header). Extracted out of ProfilePage.vue, which
  * mixed six+ unrelated settings concerns together.

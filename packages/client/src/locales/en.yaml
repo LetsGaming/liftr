@@ -264,10 +264,10 @@ profile:
     connect: Connect Health Connect
   export:
     title: Data export
-    hint: "All workouts, sets, runs and body weight as CSV in one ZIP file: readable without Liftr."
+    hint: "All your training data in one ZIP file: workouts, sets, runs with their GPS track (GPX), routines, routes, settings, custom exercises, body weight, ranks and records. Readable without Liftr. This is an export, not a backup: Liftr cannot restore anything from it."
     creating: "Creating…"
-    download: Download backup
-    shareTitle: My Liftr backup
+    download: Download export
+    shareTitle: My Liftr export
   about:
     attributions: "Sources & Licenses →"
 recordsPage:

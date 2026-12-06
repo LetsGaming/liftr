@@ -1,6 +1,6 @@
 /**
- * Minimal ZIP writer, store method (no compression): the export's CSVs are tens of KB at
- * most, so deflating them isn't worth pulling in a zip dependency for one download button.
+ * Minimal ZIP writer, store method (no compression): not worth a zip dependency for one
+ * download button.
  * Produces a spec-valid archive (local file headers + central directory + EOCD) that any
  * standard unzip tool reads correctly.
  */
@@ -14,12 +14,99 @@ const CRC_TABLE = (() => {
   return table;
 })();
 
-function crc32(buf: Buffer): number {
-  let crc = 0xffffffff;
+function crc32Update(state: number, buf: Buffer): number {
+  let crc = state;
   for (const byte of buf) {
     crc = CRC_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
   }
-  return (crc ^ 0xffffffff) >>> 0;
+  return crc;
+}
+
+function crc32(buf: Buffer): number {
+  return (crc32Update(0xffffffff, buf) ^ 0xffffffff) >>> 0;
+}
+
+/** Plain ZIP has 32-bit sizes and offsets and a 16-bit entry count; there is no ZIP64 here. */
+export const ZIP_MAX_ENTRIES = 65535;
+export const ZIP_MAX_BYTES = 0xffffffff;
+
+export interface ZipStreamEntry {
+  name: string;
+  chunks: AsyncIterable<Buffer> | Iterable<Buffer>;
+}
+
+/**
+ * Streaming variant of `buildZip`: yields the archive piece by piece, so memory use is bounded by
+ * the largest chunk and the (small) per-entry directory record, not by the archive size. Each
+ * entry is written with a data descriptor (flag bit 3) because its size and CRC are only known
+ * after its data has gone out. The entry source is lazy: the next entry is not created before
+ * the previous one is finished. Throws when a limit of plain ZIP is passed, which aborts the
+ * stream and so never ends in an archive that looks complete.
+ */
+export async function* zipStream(entries: AsyncIterable<ZipStreamEntry> | Iterable<ZipStreamEntry>): AsyncGenerator<Buffer> {
+  const central: Buffer[] = [];
+  let offset = 0;
+  let count = 0;
+
+  for await (const entry of entries) {
+    if (++count > ZIP_MAX_ENTRIES) throw new Error("zip: too many entries");
+    const nameBuf = Buffer.from(entry.name, "utf-8");
+    const entryOffset = offset;
+
+    // Flags: bit 3 = sizes/CRC follow in a data descriptor, bit 11 = name is UTF-8.
+    const flags = 0x0808;
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(flags, 6);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+    const head = Buffer.concat([localHeader, nameBuf]);
+    offset += head.length;
+    yield head;
+
+    let crc = 0xffffffff;
+    let size = 0;
+    for await (const chunk of entry.chunks) {
+      if (chunk.length === 0) continue;
+      crc = crc32Update(crc, chunk);
+      size += chunk.length;
+      offset += chunk.length;
+      if (size > ZIP_MAX_BYTES || offset > ZIP_MAX_BYTES) throw new Error("zip: archive too large");
+      yield chunk;
+    }
+    crc = (crc ^ 0xffffffff) >>> 0;
+
+    const descriptor = Buffer.alloc(16);
+    descriptor.writeUInt32LE(0x08074b50, 0);
+    descriptor.writeUInt32LE(crc, 4);
+    descriptor.writeUInt32LE(size, 8);
+    descriptor.writeUInt32LE(size, 12);
+    offset += descriptor.length;
+    yield descriptor;
+
+    const header = Buffer.alloc(46);
+    header.writeUInt32LE(0x02014b50, 0);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt16LE(20, 6);
+    header.writeUInt16LE(flags, 8);
+    header.writeUInt32LE(crc, 16);
+    header.writeUInt32LE(size, 20);
+    header.writeUInt32LE(size, 24);
+    header.writeUInt16LE(nameBuf.length, 28);
+    header.writeUInt32LE(entryOffset, 42);
+    central.push(header, nameBuf);
+  }
+
+  const centralBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(count, 8);
+  eocd.writeUInt16LE(count, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  if (offset + centralBuf.length > ZIP_MAX_BYTES) throw new Error("zip: archive too large");
+  yield centralBuf;
+  yield eocd;
 }
 
 export interface ZipEntry {

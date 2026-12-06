@@ -1,22 +1,26 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { bodyweightLogs, OWNER_USER_ID, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import {
-  findAllBodyweightLogsForExport,
-  findAllRunsForExport,
-  findAllSetsForExport,
-  findAllWorkoutsForExport,
+  exportBodyweightPages,
+  exportRunPages,
+  exportSetPages,
+  exportWorkoutPages,
 } from "~server/repositories/exportRepository.js";
 import { createTestDb, insertTestExercise } from "../helpers/testDb.js";
 
 let db: LiftrDb;
 
+function flat<T>(pages: Iterable<T[]>): T[] {
+  return [...pages].flat();
+}
+
 beforeEach(() => {
   db = createTestDb();
 });
 
-describe("findAllWorkoutsForExport", () => {
+describe("exportWorkoutPages", () => {
   it("returns an empty array when there are no workouts", async () => {
-    const result = await findAllWorkoutsForExport(db, OWNER_USER_ID);
+    const result = flat(exportWorkoutPages(db, OWNER_USER_ID));
     expect(result).toEqual([]);
   });
 
@@ -24,15 +28,15 @@ describe("findAllWorkoutsForExport", () => {
     await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-early", startedAt: new Date("2026-08-01T10:00:00Z"), pausedSeconds: 0 });
     await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: "w-late", startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0 });
 
-    const result = await findAllWorkoutsForExport(db, OWNER_USER_ID);
+    const result = flat(exportWorkoutPages(db, OWNER_USER_ID));
 
     expect(result.map((r) => r.clientId)).toEqual(["w-late", "w-early"]);
   });
 });
 
-describe("findAllSetsForExport", () => {
+describe("exportSetPages", () => {
   it("returns an empty array when there are no sets", async () => {
-    const result = await findAllSetsForExport(db, OWNER_USER_ID);
+    const result = flat(exportSetPages(db, OWNER_USER_ID));
     expect(result).toEqual([]);
   });
 
@@ -45,7 +49,7 @@ describe("findAllSetsForExport", () => {
       { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 1, weightKg: 90, reps: 5, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-01T10:00:00Z"), clientId: "s-early" },
     ]);
 
-    const result = await findAllSetsForExport(db, OWNER_USER_ID);
+    const result = flat(exportSetPages(db, OWNER_USER_ID));
 
     expect(result.map((r) => r.workoutId)).toEqual([workout!.id, workout!.id]);
     expect(result.every((r) => r.exerciseSlug === "bench-press")).toBe(true);
@@ -53,9 +57,9 @@ describe("findAllSetsForExport", () => {
   });
 });
 
-describe("findAllRunsForExport", () => {
+describe("exportRunPages", () => {
   it("returns an empty array when there are no runs", async () => {
-    const result = await findAllRunsForExport(db, OWNER_USER_ID);
+    const result = flat(exportRunPages(db, OWNER_USER_ID));
     expect(result).toEqual([]);
   });
 
@@ -63,15 +67,15 @@ describe("findAllRunsForExport", () => {
     await db.insert(runs).values({ userId: OWNER_USER_ID, source: "manual", startedAt: new Date("2026-08-01T10:00:00Z"), distanceM: 5000, durationS: 1800, clientId: "r-early" });
     await db.insert(runs).values({ userId: OWNER_USER_ID, source: "manual", startedAt: new Date("2026-09-01T10:00:00Z"), distanceM: 10000, durationS: 3600, clientId: "r-late" });
 
-    const result = await findAllRunsForExport(db, OWNER_USER_ID);
+    const result = flat(exportRunPages(db, OWNER_USER_ID));
 
     expect(result.map((r) => r.clientId)).toEqual(["r-late", "r-early"]);
   });
 });
 
-describe("findAllBodyweightLogsForExport", () => {
+describe("exportBodyweightPages", () => {
   it("returns an empty array when there are no logs", async () => {
-    const result = await findAllBodyweightLogsForExport(db, OWNER_USER_ID);
+    const result = flat(exportBodyweightPages(db, OWNER_USER_ID));
     expect(result).toEqual([]);
   });
 
@@ -79,8 +83,28 @@ describe("findAllBodyweightLogsForExport", () => {
     await db.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date: "2026-08-01", weightKg: 80 });
     await db.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date: "2026-09-01", weightKg: 81 });
 
-    const result = await findAllBodyweightLogsForExport(db, OWNER_USER_ID);
+    const result = flat(exportBodyweightPages(db, OWNER_USER_ID));
 
     expect(result.map((r) => r.date)).toEqual(["2026-09-01", "2026-08-01"]);
+  });
+});
+
+describe("paging", () => {
+  it("returns every row once across page boundaries, also with equal sort keys", async () => {
+    const startedAt = new Date("2026-09-01T10:00:00Z");
+    const rows = Array.from({ length: 1234 }, (_, i) => ({
+      userId: OWNER_USER_ID,
+      clientId: `w-${i}`,
+      startedAt,
+      pausedSeconds: 0,
+    }));
+    for (let i = 0; i < rows.length; i += 400) await db.insert(workouts).values(rows.slice(i, i + 400));
+
+    const pages = [...exportWorkoutPages(db, OWNER_USER_ID)];
+    const ids = pages.flat().map((w) => w.id);
+
+    expect(pages.length).toBeGreaterThan(2);
+    expect(ids).toHaveLength(1234);
+    expect(new Set(ids).size).toBe(1234);
   });
 });

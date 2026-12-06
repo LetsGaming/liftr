@@ -320,9 +320,24 @@ Source: [`packages/server/src/routes/export.ts`](../../packages/server/src/route
 Tests: [`tests/server/routes/export.test.ts`](../../tests/server/routes/export.test.ts)
 
 ### `GET /api/export.zip`
-Full data export/backup as a zip. **No Zod response schema**: this returns binary, not JSON.
-See [`services/exportService.ts`](../../packages/server/src/services/exportService.ts) for what's
-included.
+Export of the signed-in user's training data as a zip. It is an export, not a backup: the app
+cannot restore from it. **No Zod response schema**: this returns binary, not JSON. The zip is
+streamed (no `Content-Length`), so memory use does not grow with the history. The URL keeps its
+old name for older clients.
+
+The zip holds a `README.md` that describes every file, `format.json` (`formatVersion`, now `1`),
+the old CSV files (`workouts.csv`, `sets.csv`, `runs.csv`, `bodyweight.csv`), and:
+
+- `data/*.json`: workouts, workout exercises, sets, runs, body weight, routines (with exercises
+  and training cycle), planned routes (with waypoints and geometry), custom exercises, settings
+  (profile, owned equipment, gym setup), ranks, run ranks, records, rank events and streak days.
+- `runs/<date>-<run id>.gpx`: the GPS track of every run that has one.
+
+It never holds another user's data, password hashes, sessions, invite codes or any settings key
+that is not on the list in
+[`exportRepository.ts`](../../packages/server/src/repositories/exportRepository.ts). The zip has no
+ZIP64 support: more than 65535 files (one GPX per run) or 4 GiB abort the download.
+See [`services/exportService.ts`](../../packages/server/src/services/exportService.ts).
 
 Response `200`: binary `application/zip`, with
 `Content-Disposition: attachment; filename="liftr-export-<YYYY-MM-DD>.zip"`.

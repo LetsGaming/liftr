@@ -268,10 +268,10 @@ profile:
     connect: Health Connect verbinden
   export:
     title: Daten-Export
-    hint: "Alle Workouts, Sätze, Läufe und Körpergewicht als CSV in einer ZIP-Datei: lesbar ohne Liftr."
+    hint: "Alle deine Trainingsdaten in einer ZIP-Datei: Workouts, Sätze, Läufe mit GPS-Strecke (GPX), Routinen, Strecken, Einstellungen, eigene Übungen, Körpergewicht, Ränge und Rekorde. Lesbar ohne Liftr. Das ist ein Export, kein Backup: Liftr kann daraus nichts wiederherstellen."
     creating: "Wird erstellt…"
-    download: Backup herunterladen
-    shareTitle: Mein Liftr-Backup
+    download: Export herunterladen
+    shareTitle: Mein Liftr-Export
   about:
     attributions: "Quellen & Lizenzen →"
 recordsPage:

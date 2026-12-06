@@ -193,7 +193,7 @@ describe("ProfilePage", () => {
     vi.mocked(fetchExportZip).mockRejectedValueOnce(new Error("Export fehlgeschlagen: 500"));
 
     const wrapper = mountWithProviders(ProfilePage);
-    const exportBtn = wrapper.findAll(".card--quiet button").find((b) => b.text().includes("Backup herunterladen"))!;
+    const exportBtn = wrapper.findAll(".card--quiet button").find((b) => b.text().includes("Export herunterladen"))!;
 
     await exportBtn.trigger("click");
     await flushAsync();
@@ -208,7 +208,7 @@ describe("ProfilePage", () => {
     vi.mocked(fetchExportZip).mockResolvedValueOnce(blob);
 
     const wrapper = mountWithProviders(ProfilePage);
-    const exportBtn = wrapper.findAll(".card--quiet button").find((b) => b.text().includes("Backup herunterladen"))!;
+    const exportBtn = wrapper.findAll(".card--quiet button").find((b) => b.text().includes("Export herunterladen"))!;
 
     await exportBtn.trigger("click");
     await flushAsync();

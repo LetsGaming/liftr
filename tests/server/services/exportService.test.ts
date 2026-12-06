@@ -1,7 +1,29 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { bodyweightLogs, OWNER_USER_ID, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
-import { buildExportZip } from "~server/services/exportService.js";
-import { createTestDb, insertTestExercise } from "../helpers/testDb.js";
+import {
+  bodyweightLogs,
+  inviteCodes,
+  mesocycles,
+  OWNER_USER_ID,
+  plannedRoutePoints,
+  plannedRoutes,
+  prs,
+  ranks,
+  routineExercises,
+  routines,
+  runPoints,
+  runs,
+  sessions,
+  settings,
+  sets,
+  users,
+  workoutExercises,
+  workouts,
+  type LiftrDb,
+} from "@liftr/db";
+import { eq } from "drizzle-orm";
+import { buildExportZip, exportZipStream } from "~server/services/exportService.js";
+import { readZip } from "../helpers/readZip.js";
+import { createTestDb, insertTestExercise, insertTestUser } from "../helpers/testDb.js";
 
 let db: LiftrDb;
 
@@ -65,10 +87,11 @@ describe("buildExportZip", () => {
       pausedSeconds: 0,
     });
 
-    const zip = await buildExportZip(db, OWNER_USER_ID);
+    const files = readZip(await buildExportZip(db, OWNER_USER_ID));
+    const csv = files.get("workouts.csv")!.toString("utf-8");
 
-    expect(includesText(zip, "null")).toBe(false);
-    expect(includesText(zip, "undefined")).toBe(false);
+    expect(csv).not.toContain("null");
+    expect(csv).not.toContain("undefined");
   });
 
   it("includes a logged set joined to its exercise's slug, not its internal exercise id", async () => {
@@ -134,3 +157,217 @@ describe("buildExportZip", () => {
     expect(includesText(zip, "78.4")).toBe(true);
   });
 });
+
+async function seedEverything(db: LiftrDb, userId: string, tag: string) {
+  const catalogExercise = await insertTestExercise(db, { slug: `bench-${tag}` });
+  const custom = await insertTestExercise(db, {
+    slug: `custom-curl-${tag}`,
+    name: `Curl ${tag}`,
+    isCustom: true,
+    createdByUserId: userId,
+  });
+  const [routine] = await db.insert(routines).values({ userId, name: `Push ${tag}`, orderIndex: 0 }).returning();
+  await db.insert(routineExercises).values({ routineId: routine!.id, exerciseId: custom.id, orderIndex: 0 });
+  await db.insert(mesocycles).values({ routineId: routine!.id, totalWeeks: 4, weekPercents: "[70,80,90,60]" });
+  const [workout] = await db
+    .insert(workouts)
+    .values({ userId, clientId: `w-${tag}`, startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0, notes: `notes-${tag}` })
+    .returning();
+  const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: catalogExercise.id }).returning();
+  await db.insert(sets).values({
+    userId,
+    workoutExerciseId: we!.id,
+    setIndex: 0,
+    weightKg: 61.25,
+    reps: 5,
+    loggedAt: new Date("2026-09-01T10:05:00Z"),
+    clientId: `s-${tag}`,
+  });
+  await db.insert(bodyweightLogs).values({ userId, date: "2026-09-01", weightKg: 80.5 });
+  await db.insert(prs).values({ userId, exerciseId: catalogExercise.id, kind: "weight", value: 61.25, achievedAt: new Date("2026-09-01T10:05:00Z") });
+  await db.insert(ranks).values({
+    userId,
+    exerciseId: catalogExercise.id,
+    tier: "trainee",
+    division: 2,
+    lp: 12,
+    e1rm: 71,
+    trust: "real",
+    computedAt: new Date("2026-09-01T11:00:00Z"),
+  });
+  const [route] = await db
+    .insert(plannedRoutes)
+    .values({
+      userId,
+      name: `Loop ${tag}`,
+      waypoints: JSON.stringify([{ lat: 48.1, lon: 11.5 }, { lat: 48.2, lon: 11.6 }]),
+      distanceM: 1234,
+      geometrySource: "straight",
+      computedAt: new Date("2026-09-01T09:00:00Z"),
+    })
+    .returning();
+  await db.insert(plannedRoutePoints).values([
+    { routeId: route!.id, idx: 0, lat: 48.1, lon: 11.5, ele: 500 },
+    { routeId: route!.id, idx: 1, lat: 48.2, lon: 11.6, ele: null },
+  ]);
+  const [run] = await db
+    .insert(runs)
+    .values({
+      userId,
+      source: "gpx",
+      name: `Run <${tag}> & co`,
+      startedAt: new Date("2026-09-02T06:00:00Z"),
+      distanceM: 5000,
+      durationS: 1500,
+      plannedRouteId: route!.id,
+      clientId: `r-${tag}`,
+    })
+    .returning();
+  await db.insert(runPoints).values([
+    { runId: run!.id, idx: 0, t: new Date("2026-09-02T06:00:00Z"), lat: 48.1, lon: 11.5, ele: 500, hr: 140, cadence: 80 },
+    { runId: run!.id, idx: 1, t: new Date("2026-09-02T06:00:05Z"), lat: 48.1001, lon: 11.5001, ele: null, hr: null, cadence: null },
+  ]);
+  await db.insert(settings).values([
+    { userId, key: "profile", value: JSON.stringify({ sex: "male", birthYear: 1990 }) },
+    { userId, key: "ownedEquipment", value: JSON.stringify(["barbell"]) },
+    { userId, key: "gymSetup", value: JSON.stringify({ plates: [] }) },
+  ]);
+  return { run: run!, workout: workout!, route: route! };
+}
+
+function json<T>(files: Map<string, Buffer>, name: string): T {
+  const file = files.get(name);
+  if (!file) throw new Error(`missing ${name}; have ${[...files.keys()].join(", ")}`);
+  return JSON.parse(file.toString("utf-8")) as T;
+}
+
+describe("export", () => {
+  it("export holds run points as GPX, routines, planned routes, settings and custom exercises", async () => {
+    const { run } = await seedEverything(db, OWNER_USER_ID, "own");
+
+    const files = readZip(await buildExportZip(db, OWNER_USER_ID));
+
+    const readme = files.get("README.md")!.toString("utf-8");
+    expect(readme).toContain("formatVersion");
+    expect(json<{ formatVersion: number }>(files, "format.json").formatVersion).toBe(1);
+
+    const gpxName = [...files.keys()].find((n) => n.startsWith("runs/") && n.endsWith(".gpx"));
+    expect(gpxName).toContain(run.id);
+    const gpx = files.get(gpxName!)!.toString("utf-8");
+    expect(gpx).toContain('<trkpt lat="48.1" lon="11.5">');
+    expect(gpx).toContain("<ele>500</ele>");
+    expect(gpx).toContain("<time>2026-09-02T06:00:05.000Z</time>");
+    expect(gpx).toContain("<gpxtpx:hr>140</gpxtpx:hr>");
+    expect(gpx).toContain("<gpxtpx:cad>80</gpxtpx:cad>");
+    expect(gpx).toContain("Run &lt;own&gt; &amp; co");
+    expect(gpx.match(/<trkpt /g)).toHaveLength(2);
+
+    const routinesJson = json<{ name: string; exercises: { exerciseSlug: string }[]; mesocycle: { totalWeeks: number } }[]>(
+      files,
+      "data/routines.json",
+    );
+    expect(routinesJson).toHaveLength(1);
+    expect(routinesJson[0]!.name).toBe("Push own");
+    expect(routinesJson[0]!.exercises[0]!.exerciseSlug).toBe("custom-curl-own");
+    expect(routinesJson[0]!.mesocycle.totalWeeks).toBe(4);
+
+    const routes = json<{ name: string; waypoints: unknown[]; points: unknown[] }[]>(files, "data/planned-routes.json");
+    expect(routes[0]!.name).toBe("Loop own");
+    expect(routes[0]!.waypoints).toHaveLength(2);
+    expect(routes[0]!.points).toHaveLength(2);
+
+    expect(json<Record<string, unknown>>(files, "data/settings.json")).toEqual({
+      profile: { sex: "male", birthYear: 1990 },
+      ownedEquipment: ["barbell"],
+      gymSetup: { plates: [] },
+    });
+
+    const custom = json<{ slug: string; name: string }[]>(files, "data/custom-exercises.json");
+    expect(custom.map((c) => c.slug)).toEqual(["custom-curl-own"]);
+    expect(custom[0]!.name).toBe("Curl own");
+
+    expect(json<{ weightKg: number }[]>(files, "data/bodyweight.json")[0]!.weightKg).toBe(80.5);
+    expect(json<{ notes: string }[]>(files, "data/workouts.json")[0]!.notes).toBe("notes-own");
+    expect(json<{ exerciseSlug: string; weightKg: number }[]>(files, "data/sets.json")[0]).toMatchObject({
+      exerciseSlug: "bench-own",
+      weightKg: 61.25,
+    });
+    expect(json<{ exerciseSlug: string; tier: string }[]>(files, "data/ranks.json")[0]).toMatchObject({
+      exerciseSlug: "bench-own",
+      tier: "trainee",
+    });
+    expect(json<{ exerciseSlug: string; kind: string }[]>(files, "data/prs.json")[0]).toMatchObject({
+      exerciseSlug: "bench-own",
+      kind: "weight",
+    });
+    expect(json<{ id: string }[]>(files, "data/runs.json")[0]!.id).toBe(run.id);
+  });
+
+  it("holds no other user's data", async () => {
+    await seedEverything(db, OWNER_USER_ID, "own");
+    const other = await insertTestUser(db, { username: "mallory", name: "Mallory Hidden" });
+    await db.update(users).set({ passwordHash: "salt:SECRET-HASH-VALUE" }).where(eqId(other.id));
+    await seedEverything(db, other.id, "intruder");
+    await db.insert(sessions).values({
+      userId: OWNER_USER_ID,
+      tokenHash: "SECRET-TOKEN-HASH",
+      expiresAt: new Date("2030-01-01"),
+      absoluteExpiresAt: new Date("2030-01-01"),
+    });
+    await db.insert(inviteCodes).values({ code: "SECRETINVITE", createdByUserId: OWNER_USER_ID, expiresAt: new Date("2030-01-01") });
+    await db.update(users).set({ passwordHash: "salt:OWNER-SECRET-HASH" }).where(eqId(OWNER_USER_ID));
+    await db.insert(settings).values([
+      { userId: OWNER_USER_ID, key: "apiToken", value: JSON.stringify("SECRET-SETTING-TOKEN") },
+      { userId: other.id, key: "profile-other", value: JSON.stringify("other-setting") },
+    ]);
+
+    const files = readZip(await buildExportZip(db, OWNER_USER_ID));
+
+    for (const [name, data] of files) {
+      const text = data.toString("utf-8");
+      for (const forbidden of ["intruder", "Mallory", "mallory", other.id, "SECRET"]) {
+        expect(text, `${name} contains ${forbidden}`).not.toContain(forbidden);
+      }
+    }
+    expect([...files.keys()].filter((n) => n.endsWith(".gpx"))).toHaveLength(1);
+    expect(json<unknown[]>(files, "data/routines.json")).toHaveLength(1);
+    expect(json<unknown[]>(files, "data/planned-routes.json")).toHaveLength(1);
+    expect(Object.keys(json<Record<string, unknown>>(files, "data/settings.json")).sort()).toEqual([
+      "gymSetup",
+      "ownedEquipment",
+      "profile",
+    ]);
+  });
+
+  it("streams in small chunks with a valid zip", async () => {
+    const exercise = await insertTestExercise(db, { slug: "big-bench" });
+    const [workout] = await db
+      .insert(workouts)
+      .values({ userId: OWNER_USER_ID, clientId: "w-big", startedAt: new Date("2026-09-01T10:00:00Z"), pausedSeconds: 0 })
+      .returning();
+    const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: exercise.id }).returning();
+    const rows = Array.from({ length: 3000 }, (_, i) => ({
+      userId: OWNER_USER_ID,
+      workoutExerciseId: we!.id,
+      setIndex: i,
+      weightKg: 50,
+      reps: 5,
+      loggedAt: new Date(1_790_000_000_000 + i * 1000),
+      clientId: `big-${i}`,
+    }));
+    for (let i = 0; i < rows.length; i += 500) await db.insert(sets).values(rows.slice(i, i + 500));
+
+    const chunks: Buffer[] = [];
+    for await (const chunk of exportZipStream(db, OWNER_USER_ID)) chunks.push(chunk);
+
+    expect(chunks.length).toBeGreaterThan(10);
+    expect(Math.max(...chunks.map((c) => c.length))).toBeLessThan(512 * 1024);
+    const files = readZip(Buffer.concat(chunks));
+    expect(json<unknown[]>(files, "data/sets.json")).toHaveLength(3000);
+    expect(files.get("sets.csv")!.toString("utf-8").split("\r\n")).toHaveLength(3002);
+  });
+});
+
+function eqId(id: string) {
+  return eq(users.id, id);
+}
