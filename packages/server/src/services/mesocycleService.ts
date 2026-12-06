@@ -6,7 +6,7 @@ import {
   deleteMesocycleForRoutine,
   findMesocycleByRoutineId,
   incrementMesocycleWeek,
-  insertMesocycle,
+  insertMesocycleSync,
   updateMesocycleCurrentWeek,
   type Mesocycle,
 } from "../repositories/mesocycleRepository.js";
@@ -25,8 +25,11 @@ async function assertOwnsRoutine(db: LiftrDb, userId: string, routineId: string)
 export async function startMesocycle(db: LiftrDb, userId: string, routineId: string, totalWeeks: number): Promise<Mesocycle> {
   await assertOwnsRoutine(db, userId, routineId);
   const weekPercents = generateMesocycleWeekPercents(totalWeeks);
-  await deleteMesocycleForRoutine(db, routineId);
-  return insertMesocycle(db, routineId, totalWeeks, weekPercents);
+  // better-sqlite3 transactions are synchronous: delete and insert commit or roll back together.
+  return db.transaction((tx) => {
+    deleteMesocycleForRoutine(tx, routineId).run();
+    return insertMesocycleSync(tx, routineId, totalWeeks, weekPercents);
+  });
 }
 
 export async function endMesocycle(db: LiftrDb, userId: string, routineId: string) {

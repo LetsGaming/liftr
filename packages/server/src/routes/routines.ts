@@ -4,14 +4,11 @@ import type { AppDb } from "../db.js";
 import { NotFoundError } from "../lib/errors.js";
 import {
   archiveRoutine,
-  deleteRoutineExercises,
   findActiveRoutinesWithExercises,
   findMesocyclesByRoutineIds,
   findRoutineById,
-  insertRoutine,
-  insertRoutineExercises,
-  updateRoutineMeta,
 } from "../repositories/routineRepository.js";
+import { createRoutine, updateRoutine } from "../services/routineService.js";
 import type { ZodFastifyInstance } from "../types.js";
 
 const setTargetInput = z.object({
@@ -79,8 +76,7 @@ export function registerRoutineRoutes(app: ZodFastifyInstance, db: AppDb) {
 
   // POST /api/routines: create a routine + its exercise list in one call (routine builder).
   app.post("/api/routines", { schema: { body: routineInput } }, async (req, reply) => {
-    const routine = await insertRoutine(db, req.userId, req.body.name, req.body.orderIndex);
-    await insertRoutineExercises(db, routine.id, req.body.exercises);
+    const routine = createRoutine(db, req.userId, req.body);
     reply.code(201);
     return routine;
   });
@@ -92,15 +88,7 @@ export function registerRoutineRoutes(app: ZodFastifyInstance, db: AppDb) {
     async (req) => {
       const { id } = req.params;
       const body = req.body;
-      const existing = await findRoutineById(db, req.userId, id);
-      if (!existing) throw new NotFoundError();
-      if (body.name !== undefined || body.orderIndex !== undefined) {
-        await updateRoutineMeta(db, req.userId, id, { name: body.name, orderIndex: body.orderIndex });
-      }
-      if (body.exercises !== undefined) {
-        await deleteRoutineExercises(db, id);
-        await insertRoutineExercises(db, id, body.exercises);
-      }
+      await updateRoutine(db, req.userId, id, body);
       return { ok: true as const };
     },
   );

@@ -1,6 +1,6 @@
 import type { SetKind } from "@liftr/shared";
-import { mesocycles, routineExercises, routines, type LiftrDb } from "@liftr/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { exercises, mesocycles, routineExercises, routines, type LiftrDb } from "@liftr/db";
+import { and, eq, inArray, or, isNull } from "drizzle-orm";
 import type { DbClient } from "./dbClient.js";
 
 export interface SetTarget {
@@ -47,24 +47,49 @@ export async function findMesocyclesByRoutineIds(db: LiftrDb, routineIds: string
   return rows.map((m) => ({ ...m, weekPercents: JSON.parse(m.weekPercents) as number[] }));
 }
 
-export async function insertRoutine(db: LiftrDb, userId: string, name: string, orderIndex: number) {
-  const [routine] = await db.insert(routines).values({ userId, name, orderIndex }).returning();
+export function insertRoutineSync(db: DbClient, userId: string, name: string, orderIndex: number) {
+  const routine = db.insert(routines).values({ userId, name, orderIndex }).returning().get();
   if (!routine) throw new Error("routine insert failed");
   return routine;
 }
 
-export function insertRoutineExercises(db: LiftrDb, routineId: string, exercises: RoutineExerciseInput[]) {
-  if (exercises.length === 0) return Promise.resolve();
-  return db.insert(routineExercises).values(
-    exercises.map((ex) => ({ ...ex, targetSets: JSON.stringify(ex.targetSets), routineId })),
-  );
+export async function insertRoutine(db: LiftrDb, userId: string, name: string, orderIndex: number) {
+  return insertRoutineSync(db, userId, name, orderIndex);
 }
 
-export function updateRoutineMeta(db: LiftrDb, userId: string, id: string, patch: { name?: string; orderIndex?: number }) {
+export function insertRoutineExercisesSync(db: DbClient, routineId: string, list: RoutineExerciseInput[]): void {
+  if (list.length === 0) return;
+  db.insert(routineExercises)
+    .values(list.map((ex) => ({ ...ex, targetSets: JSON.stringify(ex.targetSets), routineId })))
+    .run();
+}
+
+export async function insertRoutineExercises(db: LiftrDb, routineId: string, list: RoutineExerciseInput[]) {
+  insertRoutineExercisesSync(db, routineId, list);
+}
+
+/** The subset of `ids` the user may put in a routine: catalog exercises and the user's own custom
+ *  ones. A custom row with no recorded creator predates per-user ownership and stays usable. */
+export function findUsableExerciseIds(db: DbClient, userId: string, ids: string[]): Set<string> {
+  if (ids.length === 0) return new Set();
+  const rows = db
+    .select({ id: exercises.id })
+    .from(exercises)
+    .where(
+      and(
+        inArray(exercises.id, ids),
+        or(eq(exercises.isCustom, false), eq(exercises.createdByUserId, userId), isNull(exercises.createdByUserId)),
+      ),
+    )
+    .all();
+  return new Set(rows.map((r) => r.id));
+}
+
+export function updateRoutineMeta(db: DbClient, userId: string, id: string, patch: { name?: string; orderIndex?: number }) {
   return db.update(routines).set(patch).where(and(eq(routines.userId, userId), eq(routines.id, id)));
 }
 
-export function deleteRoutineExercises(db: LiftrDb, routineId: string) {
+export function deleteRoutineExercises(db: DbClient, routineId: string) {
   return db.delete(routineExercises).where(eq(routineExercises.routineId, routineId));
 }
 

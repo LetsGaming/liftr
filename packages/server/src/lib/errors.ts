@@ -27,3 +27,11 @@ export class RunParseError extends Error {}
 export class ServerBusyError extends Error {
   readonly statusCode = 429;
 }
+
+/** A request names an exercise id that does not exist or that the user may not use. Answers 400. */
+export class UnknownExerciseError extends Error {
+  constructor(message = "unknown_exercise") {
+    super(message);
+    this.name = "UnknownExerciseError";
+  }
+}

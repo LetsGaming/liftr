@@ -168,3 +168,20 @@ describe("POST /api/routines/:id/mesocycle/advance", () => {
     expect(res.statusCode).toBe(404);
   });
 });
+
+describe("atomic mesocycle start (BUG-023)", () => {
+  it("a failed replace keeps the old cycle", async () => {
+    await app.inject({ method: "POST", url: `/api/routines/${routineId}/mesocycle`, payload: { totalWeeks: 4 } });
+    db.$client.exec(
+      `CREATE TRIGGER boom BEFORE INSERT ON mesocycles WHEN NEW.total_weeks = 5
+       BEGIN SELECT RAISE(ABORT, 'boom'); END`,
+    );
+
+    const res = await app.inject({ method: "POST", url: `/api/routines/${routineId}/mesocycle`, payload: { totalWeeks: 5 } });
+
+    expect(res.statusCode).toBe(500);
+    const rows = await db.select().from(mesocycles);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ routineId, totalWeeks: 4 });
+  });
+});

@@ -392,3 +392,102 @@ describe("routine target limits", () => {
     expect(res.json()[0].routineExercises[0].targetSets).toEqual([{ reps: 5000, weightKg: 9000 }]);
   });
 });
+
+describe("atomic routine writes (BUG-023)", () => {
+  async function seedRoutine(app: Awaited<ReturnType<typeof createTestApp>>["app"], exerciseId: string) {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/routines",
+      payload: { name: "Keep me", exercises: [{ exerciseId, orderIndex: 0 }] },
+    });
+    return res.json().id as string;
+  }
+
+  it("an unknown exercise id returns 400 and keeps the old list", async () => {
+    const { app, db } = await createTestApp();
+    registerRoutineRoutes(app, db);
+    const exercise = await insertTestExercise(db, { slug: "keep" });
+    const routineId = await seedRoutine(app, exercise.id);
+
+    const res = await app.inject({
+      method: "PATCH",
+      url: `/api/routines/${routineId}`,
+      payload: { name: "Renamed", exercises: [{ exerciseId: "does-not-exist", orderIndex: 0 }] },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: "unknown_exercise" });
+    const listed = (await app.inject({ method: "GET", url: "/api/routines" })).json()[0];
+    expect(listed.name).toBe("Keep me");
+    expect(listed.routineExercises).toHaveLength(1);
+    expect(listed.routineExercises[0].exerciseId).toBe(exercise.id);
+  });
+
+  it("an unknown exercise id on create returns 400 and creates no routine", async () => {
+    const { app, db } = await createTestApp();
+    registerRoutineRoutes(app, db);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/routines",
+      payload: { name: "Ghost", exercises: [{ exerciseId: "does-not-exist", orderIndex: 0 }] },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: "unknown_exercise" });
+    expect((await app.inject({ method: "GET", url: "/api/routines" })).json()).toEqual([]);
+  });
+
+  it("a failure in the middle of a replace keeps the old list", async () => {
+    const { app, db } = await createTestApp();
+    registerRoutineRoutes(app, db);
+    const kept = await insertTestExercise(db, { slug: "kept" });
+    const other = await insertTestExercise(db, { slug: "other" });
+    const routineId = await seedRoutine(app, kept.id);
+    db.$client.exec(
+      `CREATE TRIGGER boom BEFORE INSERT ON routine_exercises WHEN NEW.exercise_id = '${other.id}'
+       BEGIN SELECT RAISE(ABORT, 'boom'); END`,
+    );
+
+    const res = await app.inject({
+      method: "PATCH",
+      url: `/api/routines/${routineId}`,
+      payload: { name: "Renamed", exercises: [{ exerciseId: kept.id, orderIndex: 0 }, { exerciseId: other.id, orderIndex: 1 }] },
+    });
+
+    expect(res.statusCode).toBe(500);
+    const listed = (await app.inject({ method: "GET", url: "/api/routines" })).json()[0];
+    expect(listed.name).toBe("Keep me");
+    expect(listed.routineExercises.map((e: { exerciseId: string }) => e.exerciseId)).toEqual([kept.id]);
+  });
+
+  it("a user cannot reference another user's custom exercise, but can use their own", async () => {
+    const { app, db } = await createTestApp();
+    registerRoutineRoutes(app, db);
+    const other = await insertTestUser(db);
+    const foreign = await insertTestExercise(db, { slug: "foreign", isCustom: true, createdByUserId: other.id });
+    const own = await insertTestExercise(db, { slug: "own", isCustom: true, createdByUserId: OWNER_USER_ID });
+    const catalog = await insertTestExercise(db, { slug: "catalog" });
+    const routineId = await seedRoutine(app, catalog.id);
+
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/routines",
+      payload: { name: "X", exercises: [{ exerciseId: foreign.id, orderIndex: 0 }] },
+    });
+    const patchRes = await app.inject({
+      method: "PATCH",
+      url: `/api/routines/${routineId}`,
+      payload: { exercises: [{ exerciseId: foreign.id, orderIndex: 0 }] },
+    });
+    const okRes = await app.inject({
+      method: "PATCH",
+      url: `/api/routines/${routineId}`,
+      payload: { exercises: [{ exerciseId: own.id, orderIndex: 0 }, { exerciseId: own.id, orderIndex: 1 }] },
+    });
+
+    expect(createRes.statusCode).toBe(400);
+    expect(patchRes.statusCode).toBe(400);
+    expect(okRes.statusCode).toBe(200);
+  });
+});

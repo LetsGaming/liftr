@@ -16,7 +16,7 @@ import { env } from "./env.js";
 import { dbErrorReporter, fileErrorReporter } from "./lib/errorReporters.js";
 import { reportError, type ErrorReporter } from "./lib/errorReporting.js";
 import { COMMON_PASSWORD_MESSAGE } from "./lib/commonPasswords.js";
-import { ConflictError, NotFoundError, ServerBusyError } from "./lib/errors.js";
+import { ConflictError, NotFoundError, ServerBusyError, UnknownExerciseError } from "./lib/errors.js";
 import { recomputeAllCardioRanks } from "./services/runRankService.js";
 import { rebuildAllHistoryWithRetry } from "./services/historyRebuildService.js";
 import { backfillRankTrainingDates } from "./services/rankTrainingDates.js";
@@ -157,6 +157,9 @@ export function configureApp(
     }
     if (error instanceof NotFoundError) {
       return reply.code(404).send({ error: "not_found" });
+    }
+    if (error instanceof UnknownExerciseError) {
+      return reply.code(400).send({ error: "unknown_exercise" });
     }
     if (error instanceof ConflictError) {
       return reply.code(409).send({ error: "conflict", detail: error.message });
