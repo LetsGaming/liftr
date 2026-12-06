@@ -74,6 +74,30 @@ async function mountWithRoutes(routes: PlannedRoute[]) {
   return wrapper;
 }
 
+describe("RouteList load states", () => {
+  it("shows a loading state, not the empty state, before the first load finished", () => {
+    getPlannedRoutesMock.mockReturnValue(new Promise(() => {}));
+    const wrapper = mountWithProviders(RouteList, { global: { stubs: STUBS } });
+    expect(wrapper.find("[data-testid='route-loading']").exists()).toBe(true);
+    expect(wrapper.find(".empty-state-card").exists()).toBe(false);
+  });
+
+  it("shows an error with a retry, not the empty state, when the load failed", async () => {
+    getPlannedRoutesMock.mockRejectedValueOnce(new Error("network"));
+    const wrapper = mountWithProviders(RouteList, { global: { stubs: STUBS } });
+    await usePlannedRouteStore().load();
+    await flushPromises();
+    expect(wrapper.find("[data-testid='route-load-error']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='route-loading']").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Noch keine Strecke");
+
+    getPlannedRoutesMock.mockResolvedValue([makeRoute()]);
+    await wrapper.find("[data-testid='route-load-error'] button").trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll(".card")).toHaveLength(1);
+  });
+});
+
 describe("RouteList", () => {
   it("shows the empty state and emits create when there are no routes", async () => {
     const wrapper = await mountWithRoutes([]);

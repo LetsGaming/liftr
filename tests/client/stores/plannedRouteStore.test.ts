@@ -35,6 +35,19 @@ describe("usePlannedRouteStore", () => {
     await store.load();
 
     expect(store.error).toBe(true);
+    expect(store.loaded).toBe(false);
+  });
+
+  it("a failed load can be retried: loaded stays false so the next visit fetches again", async () => {
+    vi.mocked(getPlannedRoutes).mockRejectedValueOnce(new Error("network")).mockResolvedValueOnce([{ id: "r1" } as never]);
+    const store = usePlannedRouteStore();
+
+    await store.load();
+    await store.load();
+
+    expect(store.loaded).toBe(true);
+    expect(store.error).toBe(false);
+    expect(store.routes).toEqual([{ id: "r1" }]);
   });
 
   it("create() reloads the list after creating", async () => {

@@ -8,6 +8,7 @@ import EmptyStateCard from "../patterns/EmptyStateCard.vue";
 import ListCard from "../patterns/ListCard.vue";
 import RouteThumbnail from "./RouteThumbnail.vue";
 import Button from "../base/Button.vue";
+import EmptyNote from "../base/EmptyNote.vue";
 import IconButton from "../patterns/IconButton.vue";
 import { usePlannedRouteStore } from "../../stores/plannedRouteStore";
 import { useCardMenu } from "../../composables/useCardMenu";
@@ -126,6 +127,15 @@ function editFromMenu(route: PlannedRoute) {
       </ListCard>
     </CardGrid>
     <p v-if="plannedRouteStore.routes.length > 0" class="map-credit">{{ t("route.routeList.mapCredit") }}</p>
+    <EmptyNote v-else-if="!plannedRouteStore.loaded && !plannedRouteStore.error" data-testid="route-loading" role="status">
+      {{ t("route.routeList.loading") }}
+    </EmptyNote>
+    <EmptyStateCard v-else-if="plannedRouteStore.error" data-testid="route-load-error" :eyebrow="t('route.routeList.loadError.eyebrow')">
+      {{ t("route.routeList.loadError.body") }}
+      <template #action>
+        <Button @click="plannedRouteStore.load()">{{ t("route.routeList.loadError.retry") }}</Button>
+      </template>
+    </EmptyStateCard>
     <EmptyStateCard v-else :eyebrow="t('route.routeList.emptyEyebrow')">
       {{ t("route.routeList.emptyHint") }}
       <template #action>

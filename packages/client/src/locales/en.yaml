@@ -369,6 +369,11 @@ routine:
       eyebrow: No routine yet
       body: "A routine is your fixed training plan: which exercises, in what order, with what targets. It's the starting point for everything here: your rank per exercise only grows once you train it repeatedly, and that takes this fixed structure. Create a routine, then you can start right away next time you train."
     addRoutine: "+ New routine"
+    loading: Loading routines…
+    loadError:
+      eyebrow: Couldn't load
+      body: Your routines couldn't be loaded. Check your connection and try again.
+      retry: Try again
     mesoWeeksLabel: Weeks
     quickStart:
       starting: "Starting…"
@@ -948,6 +953,11 @@ route:
     emptyEyebrow: No routes yet
     emptyHint: "Place waypoints on the map and save them as a reusable route."
     addNew: "+ New route"
+    loading: Loading routes…
+    loadError:
+      eyebrow: Couldn't load
+      body: Your routes couldn't be loaded. Check your connection and try again.
+      retry: Try again
     reorderFailed: Couldn't save the new order.
 run:
   runReplay:

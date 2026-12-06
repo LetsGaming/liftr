@@ -141,6 +141,47 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("RoutineList load states", () => {
+  function mountWithState(state: { loaded: boolean; error: boolean; routines?: Routine[] }) {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useRoutineStore().$patch({ routines: state.routines ?? [], loaded: state.loaded, error: state.error });
+    useCatalogStore().$patch({ exercises: [makeExercise()], loaded: true });
+    return mountWithProviders(RoutineList, { global: { plugins: [pinia, i18n, createTestRouter()], stubs: { RoutineWizard: wizardStub } } });
+  }
+
+  it("shows a loading state, not the empty state, while the first load runs", () => {
+    const wrapper = mountWithState({ loaded: false, error: false });
+    expect(wrapper.find("[data-testid='routine-loading']").exists()).toBe(true);
+    expect(wrapper.find(".empty-state-card").exists()).toBe(false);
+  });
+
+  it("shows an error with a retry button, not the empty state, when the load failed", async () => {
+    const wrapper = mountWithState({ loaded: false, error: true });
+    expect(wrapper.find("[data-testid='routine-load-error']").exists()).toBe(true);
+    expect(wrapper.find(".empty-state-card button.btn-primary").exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("Noch keine Routine");
+    getRoutinesMock.mockResolvedValue([makeRoutine()]);
+    await wrapper.find("[data-testid='routine-load-error'] button").trigger("click");
+    await flushPromises();
+    expect(getRoutinesMock).toHaveBeenCalledTimes(1);
+    expect(wrapper.find(".card-grid").exists()).toBe(true);
+  });
+
+  it("shows the empty state only after a successful load with no routines", () => {
+    const wrapper = mountWithState({ loaded: true, error: false });
+    expect(wrapper.find("[data-testid='routine-loading']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='routine-load-error']").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Noch keine Routine");
+  });
+
+  it("keeps showing routines already loaded when a refresh fails", () => {
+    const wrapper = mountWithState({ loaded: true, error: true, routines: [makeRoutine()] });
+    expect(wrapper.find(".card-grid").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='routine-load-error']").exists()).toBe(false);
+  });
+});
+
 describe("RoutineList", () => {
   it("renders the first-timer empty state when there are no saved routines", () => {
     const { wrapper } = mountRoutineList([]);

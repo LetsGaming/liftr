@@ -14,6 +14,7 @@ import MuscleFigure from "../exercise/MuscleFigure.vue";
 import NumberStepper from "../patterns/NumberStepper.vue";
 import RoutineWizard from "./RoutineWizard.vue";
 import Chip from "../base/Chip.vue";
+import EmptyNote from "../base/EmptyNote.vue";
 import Button from "../base/Button.vue";
 import IconButton from "../patterns/IconButton.vue";
 import { useCatalogStore } from "../../stores/catalogStore";
@@ -185,6 +186,15 @@ const canDragReorder = computed(() => !isDesktopGrid.value);
           </template>
         </ListCard>
       </CardGrid>
+      <EmptyNote v-else-if="!routineStore.loaded && !routineStore.error" data-testid="routine-loading" role="status">
+        {{ t("routine.routineList.loading") }}
+      </EmptyNote>
+      <EmptyStateCard v-else-if="routineStore.error" data-testid="routine-load-error" :eyebrow="t('routine.routineList.loadError.eyebrow')">
+        {{ t("routine.routineList.loadError.body") }}
+        <template #action>
+          <Button block @click="routineStore.load()">{{ t("routine.routineList.loadError.retry") }}</Button>
+        </template>
+      </EmptyStateCard>
       <EmptyStateCard v-else :eyebrow="t('routine.routineList.emptyState.eyebrow')">
         {{ t("routine.routineList.emptyState.body") }}
         <template #action>

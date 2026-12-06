@@ -18,9 +18,6 @@ export async function withLoadState<T>(
     /** Omit for stores with no `error` flag (e.g. rankEventsStore, runsStore): a failed fetch
      *  then just leaves `loaded` false, no further signal. */
     setError?: (error: boolean) => void;
-    /** Set when a store's contract is "loaded means attempted, not succeeded" (plannedRouteStore),
-     *  so a failed first load doesn't refetch on every subsequent visit. */
-    loadedOnError?: boolean;
   },
 ): Promise<void> {
   try {
@@ -30,6 +27,5 @@ export async function withLoadState<T>(
     handlers.setError?.(false);
   } catch {
     handlers.setError?.(true);
-    if (handlers.loadedOnError) handlers.setLoaded(true);
   }
 }

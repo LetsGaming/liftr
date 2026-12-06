@@ -373,6 +373,11 @@ routine:
       eyebrow: Noch keine Routine
       body: "Eine Routine ist dein fester Trainingsplan: welche Übungen, in welcher Reihenfolge, mit welchen Zielen. Sie ist der Ausgangspunkt für alles hier: dein Rang wächst pro Übung erst, wenn du sie wiederholt trainierst, und dafür braucht es diese feste Struktur. Leg dir eine Routine an, dann kannst du ab dem nächsten Training direkt starten."
     addRoutine: "+ Neue Routine"
+    loading: Routinen werden geladen…
+    loadError:
+      eyebrow: Laden fehlgeschlagen
+      body: Deine Routinen konnten nicht geladen werden. Prüfe die Verbindung und versuche es erneut.
+      retry: Erneut versuchen
     mesoWeeksLabel: Wochen
     quickStart:
       starting: "Wird gestartet…"
@@ -952,6 +957,11 @@ route:
     emptyEyebrow: Noch keine Strecke
     emptyHint: "Platziere Wegpunkte auf der Karte und speichere sie als wiederverwendbare Strecke."
     addNew: "+ Neue Strecke"
+    loading: Strecken werden geladen…
+    loadError:
+      eyebrow: Laden fehlgeschlagen
+      body: Deine Strecken konnten nicht geladen werden. Prüfe die Verbindung und versuche es erneut.
+      retry: Erneut versuchen
     reorderFailed: Sortierung konnte nicht gespeichert werden.
 run:
   runReplay:
