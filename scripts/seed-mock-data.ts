@@ -59,6 +59,7 @@ import type { GymSetup } from "../packages/server/src/routes/settings.js";
 import {
   cardioActivity,
   computeRunPlausibility,
+  isRankEligible,
   pathDistanceM,
   runRankValue,
   type ActivityType,
@@ -496,6 +497,8 @@ interface RankedGpsRunInput {
   elevationGainM: number;
   /** Defaults to "run" so every existing call site is unaffected. */
   activityType?: RankedActivityType;
+  /** GPS fixes in the track; defaults to 24. A fix every 15 s is a sparse track. */
+  pointCount?: number;
 }
 
 /** Inserts one GPS-tracked activity + its points, then runs it through the exact same
@@ -513,7 +516,7 @@ interface RankedGpsRunInput {
 async function seedRankedGpsRun(db: LiftrDb, input: RankedGpsRunInput) {
   const activityType = input.activityType ?? "run";
   const startedAt = daysAgo(input.daysAgo, input.hour, input.minute);
-  const points = loopPoints(input.distanceM, input.durationS, startedAt, input.avgHr);
+  const points = loopPoints(input.distanceM, input.durationS, startedAt, input.avgHr, input.pointCount);
 
   const run = await insertRun(db, USER_ID, {
     source: "gpx",
@@ -540,7 +543,10 @@ async function seedRankedGpsRun(db: LiftrDb, input: RankedGpsRunInput) {
   const rankMode = cardioActivity(activityType).rank.mode;
   const bucket: RankBucket = rankMode === "distance-ladder" ? runRankValue(input.distanceM, input.durationS).category : "all";
   const speedMps = input.distanceM / input.durationS;
-  const result = await recomputeRunRank(db, USER_ID, bucket, activityType, plausibility.multiplier, plausibility.reason);
+  // Same gate as the real import: a run under the ranking minimum never reaches the recompute.
+  const result = isRankEligible(activityType, input.distanceM, input.durationS)
+    ? await recomputeRunRank(db, USER_ID, bucket, activityType, plausibility.multiplier, plausibility.reason)
+    : null;
 
   const flag = plausibility.reason ? ` [${plausibility.reason}]` : "";
   const rankNote = result ? `category ${bucket}, ${speedMps.toFixed(2)} m/s` : "below rank-eligibility floor: XP only";
@@ -635,6 +641,29 @@ async function seedRunHistory(db: LiftrDb) {
     durationS: 1500, // ~25:00 -> 3.333 m/s, same band as "5k Wiederholung" on a different day -> corroborates the 5k peak
     avgHr: 152,
     elevationGainM: 18,
+  });
+  // Under the ranking minimum (1287 m): earns XP and shows in history, no rank and no record.
+  await seedRankedGpsRun(db, {
+    name: "Kurzer Sprint",
+    daysAgo: 2,
+    hour: 12,
+    minute: 10,
+    distanceM: 1000,
+    durationS: 240,
+    avgHr: 170,
+    elevationGainM: 3,
+  });
+  // A fix every 15 s: the distance must survive a sparse track.
+  await seedRankedGpsRun(db, {
+    name: "Lauf mit 15-s-Track",
+    daysAgo: 9,
+    hour: 17,
+    minute: 45,
+    distanceM: 4000,
+    durationS: 1305,
+    avgHr: 148,
+    elevationGainM: 10,
+    pointCount: 87,
   });
 }
 

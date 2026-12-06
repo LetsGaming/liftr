@@ -24,6 +24,8 @@ export interface SyncResult {
    *  (packages/server/src/services/syncService.ts). */
   consistencyBonusXp?: number;
   varietyBonusXp?: number;
+  /** Whole XP of the finished workout's sets, as the server's history and summary count them. */
+  setXp?: number;
   newMuscleSlugs?: string[];
 }
 

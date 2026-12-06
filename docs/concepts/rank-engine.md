@@ -369,7 +369,9 @@ Two rank shapes, per the registry entry's `rank.mode`:
 
 - **`"distance-ladder"` (running only): five fixed categories**: Mile, 5K, 10K, Half Marathon,
   Marathon (`RUN_CATEGORIES` in `riegel.ts`). Every run is bucketed into whichever category its
-  distance is *nearest* to (`nearestRunCategory`): a category is derived from distance at
+  distance is *nearest* to (`nearestRunCategory`). A run ranks only from `MIN_RANKED_RUN_M` (80
+  percent of a mile): a shorter run earns XP and streak credit, stays in history, and makes no rank
+  event and no record (`isRankEligible`). A category is derived from distance at
   read/recompute time, never persisted as its own column. A run's actual (distance, duration) is
   essentially never exactly a category's canonical distance, so `riegelPredictedTimeS` predicts
   the equivalent finish time *at* the assigned category's exact distance before ranking it, using

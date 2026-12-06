@@ -44,7 +44,7 @@ import { haptics } from "../lib/haptics";
 import { canCopyToClipboard } from "../lib/shareCard";
 import { aggregateMuscles } from "../lib/muscles";
 import { tierLabel, type RankTier } from "../lib/tierIcons";
-import { TIERS, type Tier } from "@liftr/shared";
+import { roundXp, TIERS, type Tier } from "@liftr/shared";
 import { useActiveWorkoutStore, setKindLabel, type SetKind } from "../stores/activeWorkoutStore";
 import { useCatalogStore } from "../stores/catalogStore";
 import { useHistoryStore } from "../stores/historyStore";
@@ -137,7 +137,7 @@ watch(
 /** The post-Finish-Sequence recap chip below must show the *full* session total, not just the
  *  client-accumulated per-set sessionXp: the two session-level bonuses (consistency, variety)
  *  are computed server-side once at finish time and arrive via useWorkoutFinish alongside it. */
-const sessionXpTotal = computed(() => sessionXp.value + consistencyBonusXp.value + varietyBonusXp.value);
+const sessionXpTotal = computed(() => roundXp(sessionXp.value) + roundXp(consistencyBonusXp.value) + roundXp(varietyBonusXp.value));
 
 const topRankUp = computed(() => {
   const genuine = sessionRankUps.value.filter((r) => !r.plausibilityNote);

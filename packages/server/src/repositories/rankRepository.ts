@@ -8,7 +8,7 @@ export function findAllRanksWithExercise(db: LiftrDb, userId: string) {
 }
 
 /** Every computed rank for this user, bare: used where only the tier-by-exercise lookup matters (xp.ts). */
-export function findAllRanks(db: LiftrDb, userId: string) {
+export function findAllRanks(db: DbClient, userId: string) {
   return db.query.ranks.findMany({ where: eq(ranks.userId, userId) });
 }
 

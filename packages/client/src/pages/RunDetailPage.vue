@@ -7,7 +7,7 @@
  * prop: no extra plumbing needed for a cold/direct deep-link, unlike WorkoutDetailPage.vue's
  * title (which isn't part of the workout detail payload).
  */
-import { cardioActivity, nearestRunCategory, type RankBucket } from "@liftr/shared";
+import { cardioActivity, isRankEligible, nearestRunCategory, type RankBucket } from "@liftr/shared";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -66,6 +66,8 @@ const detailBucket = computed<RankBucket | null>(() => {
   // may not carry activityType: treat it as "run", the pre-existing behavior.
   const mode = cardioActivity(d.activityType ?? "run").rank.mode;
   if (mode === "none") return null;
+  // A run under the ranking minimum (or a walk/hike under its floor) has no rank to show.
+  if (!isRankEligible(d.activityType ?? "run", d.distanceM, d.durationS)) return null;
   return mode === "distance-ladder" ? nearestRunCategory(d.distanceM) : "all";
 });
 const detailRank = computed(() => {

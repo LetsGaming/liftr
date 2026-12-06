@@ -103,21 +103,47 @@ export interface XpSetInput {
   plausibilityMultiplier?: number;
 }
 
-/** Sums XP across a full set history, applying the repeat-set decay per exercise+weight+reps
- *  combo in chronological order. The single source of truth for "how much XP has this person
- *  earned in total": GET /api/xp and anything that needs the same number must go through this
- *  rather than re-summing `computeSetXp` itself, or the repeat-decay would silently not apply. */
-export function computeTotalXp(sets: XpSetInput[]): number {
-  const sorted = [...sets].sort((a, b) => a.loggedAt - b.loggedAt);
+export interface PerSetXpInput extends XpSetInput {
+  id: string;
+  /** A warm-up set earns 0 XP and does not count as an occurrence for the repeat decay. */
+  isWarmup?: boolean;
+}
+
+/** The one definition of per-set XP. Walks the sets in chronological order (ties by id) and
+ *  applies the repeat-set decay per exercise+load-bucket+reps combo, so the XP of a set depends on
+ *  the sets before it. The summary, the history list, the finish screen and the server all read
+ *  this map: summing a subset of the values (one workout) and summing all of them (the total)
+ *  can then never disagree. Pass the full set history, not one workout. */
+export function computePerSetXp(sets: PerSetXpInput[]): Map<string, number> {
+  const sorted = [...sets].sort((a, b) => a.loggedAt - b.loggedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const occurrenceByKey = new Map<string, number>();
-  let total = 0;
+  const xpById = new Map<string, number>();
   for (const s of sorted) {
+    if (s.isWarmup) {
+      xpById.set(s.id, 0);
+      continue;
+    }
     const key = `${s.exerciseId}|${quantizeLoadForDecay(s.weightKg)}|${s.reps}`;
     const occurrence = (occurrenceByKey.get(key) ?? 0) + 1;
     occurrenceByKey.set(key, occurrence);
-    total += computeSetXp(s.weightKg, s.reps, s.tier, occurrence, s.plausibilityMultiplier ?? 1);
+    xpById.set(s.id, computeSetXp(s.weightKg, s.reps, s.tier, occurrence, s.plausibilityMultiplier ?? 1));
   }
+  return xpById;
+}
+
+/** Sums XP across a full set history: the sum of `computePerSetXp`. */
+export function computeTotalXp(sets: XpSetInput[]): number {
+  const xpById = computePerSetXp(sets.map((s, i) => ({ ...s, id: String(i) })));
+  let total = 0;
+  for (const xp of xpById.values()) total += xp;
   return total;
+}
+
+/** The one place XP becomes a whole number for display and for totals that must add up. A
+ *  workout's XP is the sum of `roundXp` of its set XP, its consistency bonus and its variety
+ *  bonus, so every screen that shows a part or the whole agrees. */
+export function roundXp(xp: number): number {
+  return Number.isFinite(xp) ? Math.round(xp) : 0;
 }
 
 export interface LevelInfo {

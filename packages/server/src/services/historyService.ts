@@ -1,6 +1,9 @@
-import { computeSetXp, type Tier } from "@liftr/shared";
+import { roundXp, type Tier } from "@liftr/shared";
 import type { LiftrDb } from "@liftr/db";
-import { findFinishedWorkoutsPage, findRanksByExerciseIds, findRecentRunsPage } from "../repositories/historyRepository.js";
+import { findFinishedWorkoutsPage, findRecentRunsPage } from "../repositories/historyRepository.js";
+import { findAllRanks } from "../repositories/rankRepository.js";
+import { findAllSetsForXp } from "../repositories/xpRepository.js";
+import { workoutSetXp } from "./xpService.js";
 
 /** Unified reverse-chronological feed of finished workouts + runs. */
 export interface HistoryItem {
@@ -30,32 +33,22 @@ export async function getHistoryPage(db: LiftrDb, userId: string, cursor: string
     findRecentRunsPage(db, userId, before, limit),
   ]);
 
-  // XP per workout: reuses the same exercise/set data already joined above, keyed
-  // by each exercise's *current* rank tier (not a historical snapshot; this is a purely-additive
-  // gamification layer, not a strict ledger, so re-tiering an exercise later is fine to apply
-  // retroactively rather than needing a migration to track it per-set).
-  const usedExerciseIds = [...new Set(finishedWorkouts.flatMap((w) => w.workoutExercises.map((we) => we.exerciseId)))];
-  const rankRows = await findRanksByExerciseIds(db, userId, usedExerciseIds);
-  const tierByExercise = new Map(rankRows.map((r) => [r.exerciseId, r.tier as Tier]));
+  // Per-set XP depends on every earlier set (repeat decay) and on each exercise's current rank
+  // tier, so it is computed over the whole history, not the page: that is what makes a
+  // workout's figure here match the one in the XP summary. The tier is the current one, not a
+  // snapshot: this is a purely additive gamification layer, not a strict ledger.
+  const [setRows, rankRows] = await Promise.all([findAllSetsForXp(db, userId), findAllRanks(db, userId)]);
+  const setXpByWorkout = workoutSetXp(setRows, new Map(rankRows.map((r) => [r.exerciseId, r.tier as Tier])));
 
   const items: HistoryItem[] = [
     ...finishedWorkouts.map((w): HistoryItem => {
       const exerciseCount = w.workoutExercises.length;
       const allSets = w.workoutExercises.flatMap((we) => we.sets.map((s) => ({ ...s, exerciseId: we.exerciseId })));
       const volumeKg = allSets.reduce((sum, s) => sum + (s.weightKg ?? 0) * s.reps, 0);
-      const perSetXp = allSets
-        .filter((s) => !s.isWarmup)
-        .reduce(
-          (sum, s) => sum + computeSetXp(s.weightKg, s.reps, tierByExercise.get(s.exerciseId) ?? null, 1, w.plausibilityMultiplier ?? 1),
-          0,
-        );
-      // Must match what the Finish Sequence showed for this exact session (xpService's
-      // getXpSummary sums the same three terms across all workouts): otherwise a past workout's
-      // history-feed XP figure silently disagrees with what the user was actually shown at finish
-      // time. These two columns are frozen at finish-workout time (syncService) and always set for
-      // any workout with `endedAt`: the `?? 0` here is purely to satisfy the schema's nullable
-      // column type (null models an in-progress workout, which this query already excludes).
-      const xp = perSetXp + (w.consistencyBonusXp ?? 0) + (w.varietyBonusXp ?? 0);
+      // The three parts are whole numbers, so this sum is what the finish screen showed for this
+      // exact session. The two bonus columns are frozen at finish time and always set for a
+      // workout with `endedAt`: the `?? 0` only satisfies the nullable column type.
+      const xp = (setXpByWorkout.get(w.id) ?? 0) + roundXp(w.consistencyBonusXp ?? 0) + roundXp(w.varietyBonusXp ?? 0);
       return {
         kind: "workout",
         id: w.id,
@@ -65,7 +58,7 @@ export async function getHistoryPage(db: LiftrDb, userId: string, cursor: string
         meta: {
           exerciseCount,
           volumeKg,
-          xp: Math.round(xp),
+          xp,
           // `at` is the start. A workout counts for the day it ended.
           endedAt: w.endedAt?.toISOString() ?? null,
           durationS: w.endedAt ? (w.endedAt.getTime() - w.startedAt.getTime()) / 1000 - w.pausedSeconds : null,

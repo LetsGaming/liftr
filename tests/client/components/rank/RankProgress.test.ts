@@ -103,6 +103,13 @@ describe("RankProgress", () => {
     expect(chips[1]!.classes()).toContain("fill");
   });
 
+  it("shows a fractional rep target as whole reps, rounded up", () => {
+    const wrapper = mountWithProviders(RankProgress, {
+      props: { tier: "athlete", division: 2, lp: 40, nextTargetWeightKg: null, nextTargetReps: 6.5 },
+    });
+    expect(wrapper.find(".rp-chip").text()).toBe("7 Wdh.");
+  });
+
   it("shows a single reps outline chip for a bodyweight exercise (no weight target): never a lone filled chip", () => {
     const wrapper = mountWithProviders(RankProgress, {
       props: { tier: "athlete", division: 2, lp: 40, nextTargetWeightKg: null, nextTargetReps: 12 },

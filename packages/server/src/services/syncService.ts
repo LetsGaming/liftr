@@ -9,6 +9,7 @@ import {
   MAX_PLAUSIBLE_WEIGHT_KG,
   SYNC_MAX_WORKOUT_SPAN_MS,
   type PlausibilityInput,
+  type Tier,
 } from "@liftr/shared";
 import type { LiftrDb } from "@liftr/db";
 import type { FastifyBaseLogger } from "fastify";
@@ -20,6 +21,8 @@ import {
   findRankEventsByExerciseId,
   findStandardsForExercise,
 } from "../repositories/rankRepository.js";
+import { findAllRanks } from "../repositories/rankRepository.js";
+import { findAllSetsForXp } from "../repositories/xpRepository.js";
 import { creditStreak, findAllStreakDates } from "../repositories/streakRepository.js";
 import { readJsonSetting } from "../repositories/settingsRepository.js";
 import { advanceMesocycleInTransaction } from "./mesocycleService.js";
@@ -38,6 +41,7 @@ import {
   patchWorkout,
 } from "../repositories/workoutRepository.js";
 import { bandOn, PR_ELIGIBILITY_FLOOR } from "./rankAlgorithm.js";
+import { workoutSetXp } from "./xpService.js";
 import {
   getCurrentBodyweightKg,
   getUserSex,
@@ -126,6 +130,9 @@ export interface SyncResult {
    *  showing a bare count. */
   consistencyBonusXp?: number;
   varietyBonusXp?: number;
+  /** Whole XP of this workout's sets, from the same function as the history list and the summary
+   *  (repeat decay over the full history, current rank tiers). */
+  setXp?: number;
   /** Primary-role muscle slugs trained this session that were NOT trained in the immediately-
    *  preceding finished session (or, for a user's first-ever finished session, all of this
    *  session's own primary muscles). Length always matches the muscle count that fed
@@ -405,11 +412,16 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
     ranks.push({ exerciseId, ...result, plausibilityReason: plausibility.reason });
   }
 
+  // After the rank loop: per-set XP reads the exercises' current tiers.
+  const tierByExercise = new Map(findAllRanks(tx, userId).sync().map((r) => [r.exerciseId, r.tier as Tier]));
+  const setXp = workoutSetXp(findAllSetsForXp(tx, userId).all(), tierByExercise).get(item.payload.workoutId) ?? 0;
+
   return {
     clientId: item.clientId,
     status: "created",
     serverId: item.payload.workoutId,
     ranks,
+    setXp,
     consistencyBonusXp,
     varietyBonusXp,
     newMuscleSlugs,

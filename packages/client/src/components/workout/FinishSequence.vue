@@ -10,7 +10,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { TIERS, type Tier } from "@liftr/shared";
+import { roundXp, TIERS, type Tier } from "@liftr/shared";
 import Button from "../base/Button.vue";
 import AppIcon from "../base/AppIcon.vue";
 import TierBadge from "../rank/TierBadge.vue";
@@ -251,12 +251,12 @@ onBeforeUnmount(() => {
     <div v-else-if="celebrate.activeIndex.value === 2" class="beat pop-in">
       <div class="eyebrow beat-eyebrow">{{ t("workoutUi.finishSequence.progressEyebrow") }}</div>
       <div class="xp-breakdown">
-        <div class="xp-line tnum">+{{ Math.round(setXpDisplay) }} XP <span class="xp-label">{{ t("workoutUi.finishSequence.setsXpLabel") }}</span></div>
+        <div class="xp-line tnum">+{{ roundXp(setXpDisplay) }} XP <span class="xp-label">{{ t("workoutUi.finishSequence.setsXpLabel") }}</span></div>
         <div class="xp-line xp-line-bonus tnum">
-          +{{ Math.round(consistencyXpDisplay) }} XP <span class="xp-label">({{ t("workoutUi.finishSequence.streakXpLabel", streak) }})</span>
+          +{{ roundXp(consistencyXpDisplay) }} XP <span class="xp-label">({{ t("workoutUi.finishSequence.streakXpLabel", streak) }})</span>
         </div>
         <div v-if="varietyBonusXp > 0" class="xp-line xp-line-bonus tnum">
-          +{{ Math.round(varietyXpDisplay) }} XP
+          +{{ roundXp(varietyXpDisplay) }} XP
           <span class="xp-label">{{ t("workoutUi.finishSequence.varietyXpLabel", { muscles: varietyMuscleLabel }) }}</span>
         </div>
       </div>

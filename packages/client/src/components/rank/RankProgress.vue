@@ -92,6 +92,9 @@ const trustLabel = computed(() => {
   return null;
 });
 
+/** A standard can sit at 6.5 reps: nobody does half a rep, so the target is the next whole rep. */
+const wholeReps = (reps: number) => Math.ceil(reps);
+
 /** No peak means the rank engine has never corroborated this band on a second calendar day:
  *  the displayed tier is a single session's result, not yet a proven, decay-tracked peak.
  *  Mutually exclusive with decayCaption, which requires a peak to name. */
@@ -107,7 +110,7 @@ const nextChips = computed<string[]>(() => {
   // "???" invites "what's next?" instead of flatly stating there's nothing left, which reads as
   // a dead end. A real next target still renders normally below.
   if (props.nextTargetReps == null) return [t("rank.progress.topOfStandards")];
-  const reps = t("rank.progress.repsSuffix", { n: props.nextTargetReps });
+  const reps = t("rank.progress.repsSuffix", { n: wholeReps(props.nextTargetReps) });
   return props.nextTargetWeightKg != null ? [`${props.nextTargetWeightKg} kg`, reps] : [reps];
 });
 
@@ -129,7 +132,7 @@ const heroFields = computed<HeroField[]>(() => {
   const fields: HeroField[] = [];
   if (props.nextTargetWeightKg != null)
     fields.push({ label: t("rank.progress.heroWeightFieldLabel"), value: String(props.nextTargetWeightKg), filled: false });
-  fields.push({ label: t("rank.progress.heroRepsFieldLabel"), value: String(props.nextTargetReps), filled: true });
+  fields.push({ label: t("rank.progress.heroRepsFieldLabel"), value: String(wholeReps(props.nextTargetReps)), filled: true });
   return fields;
 });
 

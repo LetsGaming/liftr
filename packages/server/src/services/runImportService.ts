@@ -3,6 +3,7 @@ import {
   classifyHealthConnectWorkoutType,
   computeRunPlausibility,
   creditedDay,
+  isRankEligible,
   dayInTimeZone,
   runRankValue,
   summarizeRun,
@@ -46,6 +47,8 @@ import { recomputeRunRankInTransaction } from "./runRankService.js";
 function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint & { idx: number })[], localDate?: string) {
   const rankMode = cardioActivity(run.activityType).rank.mode;
   let ranked: { activityType: RankedActivityType; bucket: RankBucket; plausibility: RunPlausibilityResult } | null = null;
+  // A run under the ranking minimum keeps its plausibility multiplier (it feeds XP) but never
+  // reaches the rank recompute: it makes no rank event and no record.
   if (rankMode !== "none" && run.source !== "manual" && points.length > 0) {
     // "other" is the only ActivityType with rank.mode "none", so rankMode !== "none" above
     // narrows run.activityType to RankedActivityType for every other activity, walk/hike
@@ -82,14 +85,16 @@ function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint 
       if (ranked) {
         const { activityType, bucket, plausibility } = ranked;
         inserted = updateRunPlausibilityMultiplier(tx, inserted.id, plausibility.multiplier);
-        rankResult = recomputeRunRankInTransaction(
-          tx,
-          userId,
-          bucket,
-          activityType,
-          plausibility.multiplier,
-          plausibility.reason,
-        );
+        if (isRankEligible(activityType, run.distanceM, run.durationS)) {
+          rankResult = recomputeRunRankInTransaction(
+            tx,
+            userId,
+            bucket,
+            activityType,
+            plausibility.multiplier,
+            plausibility.reason,
+          );
+        }
       }
 
       return { ...inserted, rankResult };
@@ -205,7 +210,19 @@ export async function importHealthConnectRun(db: LiftrDb, userId: string, input:
   }));
 
   if (rawPoints.length > 0) {
-    const summary = summarizeRun(rawPoints);
+    const trackSummary = summarizeRun(rawPoints);
+    // A track that yields no distance (one fix, or fixes that never moved) cannot describe the
+    // run; the watch's own totals can.
+    const useDeviceTotals =
+      trackSummary.distanceM === 0 && input.distanceM != null && input.distanceM > 0 && input.durationS != null && input.durationS > 0;
+    const summary = useDeviceTotals
+      ? {
+          ...trackSummary,
+          distanceM: input.distanceM!,
+          durationS: input.durationS!,
+          avgPaceSPerKm: input.durationS! / (input.distanceM! / 1000),
+        }
+      : trackSummary;
     const startedAt = new Date(rawPoints[0]!.t);
     return persistRun(
       db,

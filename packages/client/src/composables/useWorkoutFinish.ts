@@ -5,7 +5,7 @@
  * mixing session orchestration, sharing, mesocycle UI, and this finish flow together.
  */
 import { computed, ref, watch, type ComputedRef } from "vue";
-import { localDateString, computeSetXp, type Tier } from "@liftr/shared";
+import { localDateString, computePerSetXp, roundXp, type Tier } from "@liftr/shared";
 import { buildRoutineUpdate, findRoutineBeats, type RoutineBeat } from "./useRoutineBeat";
 import { t } from "../i18n";
 import type { useActiveWorkoutStore, ActiveExercise } from "../stores/activeWorkoutStore";
@@ -136,7 +136,11 @@ export function useWorkoutFinish(
    *  chip; the real total is recomputed server-side at finish() above. Lives here (not
    *  WorkoutPage.vue) since it mutates the same sessionXp this composable owns. */
   function logSetXp(weightKg: number | null, reps: number, tier: Tier | null): number {
-    const amount = Math.round(computeSetXp(weightKg, reps, tier));
+    // One set, no history here: the first-occurrence estimate. Finishing replaces the session
+    // total with the server's figure, which includes the repeat decay.
+    const amount = roundXp(
+      computePerSetXp([{ id: "set", exerciseId: "", weightKg, reps, tier, loggedAt: 0 }]).get("set") ?? 0,
+    );
     sessionXp.value += amount;
     return amount;
   }
@@ -236,6 +240,7 @@ export function useWorkoutFinish(
     const ranks = finishResult.ranks;
     consistencyBonusXp.value = finishResult.consistencyBonusXp;
     varietyBonusXp.value = finishResult.varietyBonusXp;
+    if (finishResult.setXp != null) sessionXp.value = finishResult.setXp;
     newMuscleSlugs.value = finishResult.newMuscleSlugs;
 
     sessionRankUps.value = ranks

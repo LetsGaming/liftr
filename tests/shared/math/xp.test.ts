@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   computeConsistencyBonus,
   computeLevel,
+  computePerSetXp,
+  roundXp,
   computeSetXp,
   computeTotalXp,
   computeVarietyBonus,
@@ -351,5 +353,43 @@ describe("computeLevel", () => {
   it("returns promptly with level 0 for -Infinity", () => {
     const result = computeLevel(-Infinity);
     expect(result.level).toBe(0);
+  });
+});
+
+describe("computePerSetXp", () => {
+  const set = (id: string, loggedAt: number, extra = {}) => ({
+    id,
+    exerciseId: "bench",
+    weightKg: 100,
+    reps: 5,
+    tier: null,
+    loggedAt,
+    ...extra,
+  });
+
+  it("decays repeats in chronological order, whatever the input order", () => {
+    const xp = computePerSetXp([set("late", 20), set("early", 10)]);
+    const base = BODYWEIGHT_NOMINAL_LOAD_KG * 5;
+    expect(xp.get("early")).toBeCloseTo(base, 6);
+    expect(xp.get("late")).toBeCloseTo(base / 1.15, 6);
+  });
+
+  it("sums to computeTotalXp", () => {
+    const sets = [set("a", 1), set("b", 2), set("c", 3, { reps: 8 })];
+    const sum = [...computePerSetXp(sets).values()].reduce((a, b) => a + b, 0);
+    expect(sum).toBeCloseTo(computeTotalXp(sets), 9);
+  });
+
+  it("gives a warm-up set 0 XP and does not count it as an occurrence", () => {
+    const xp = computePerSetXp([set("warm", 1, { isWarmup: true }), set("work", 2)]);
+    expect(xp.get("warm")).toBe(0);
+    expect(xp.get("work")).toBeCloseTo(BODYWEIGHT_NOMINAL_LOAD_KG * 5, 6);
+  });
+});
+
+describe("roundXp", () => {
+  it("rounds to whole XP and maps a non-finite value to 0", () => {
+    expect(roundXp(450.98373876248843)).toBe(451);
+    expect(roundXp(Number.NaN)).toBe(0);
   });
 });

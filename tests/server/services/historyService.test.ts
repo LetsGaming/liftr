@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { OWNER_USER_ID, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import { createTestDb, insertTestExercise } from "../helpers/testDb.js";
 import { getHistoryPage } from "~server/services/historyService.js";
+import { getXpSummary } from "~server/services/xpService.js";
 
 let db: LiftrDb;
 
@@ -106,5 +107,54 @@ describe("getHistoryPage: workout end", () => {
     const page = await getHistoryPage(db, OWNER_USER_ID, undefined, 20);
 
     expect(page.items[0]!.meta.endedAt).toBe("2026-09-02T00:30:00.000Z");
+  });
+});
+
+describe("getHistoryPage: XP adds up", () => {
+  it("history XP of repeated sets sums to the summary total", async () => {
+    const exercise = await insertTestExercise(db);
+    // Three sessions of the same exercise, weight and reps: later sessions earn less (repeat
+    // decay), and the bonuses are fractional, so every figure needs the same rounding.
+    for (let day = 1; day <= 3; day++) {
+      const [workout] = await db
+        .insert(workouts)
+        .values({
+          userId: OWNER_USER_ID,
+          clientId: `w-repeat-${day}`,
+          startedAt: new Date(`2026-09-0${day}T10:00:00Z`),
+          endedAt: new Date(`2026-09-0${day}T11:00:00Z`),
+          pausedSeconds: 0,
+          consistencyBonusXp: 33.3 + day * 0.4,
+          varietyBonusXp: 10.5,
+        })
+        .returning();
+      const [we] = await db
+        .insert(workoutExercises)
+        .values({ workoutId: workout!.id, exerciseId: exercise.id, orderIndex: 0 })
+        .returning();
+      for (let i = 0; i < 3; i++) {
+        await db.insert(sets).values({
+          userId: OWNER_USER_ID,
+          workoutExerciseId: we!.id,
+          setIndex: i,
+          weightKg: 60,
+          reps: 7,
+          kind: "normal",
+          isWarmup: false,
+          loggedAt: new Date(`2026-09-0${day}T10:0${i + 1}:00Z`),
+          clientId: `s-repeat-${day}-${i}`,
+        });
+      }
+    }
+
+    const page = await getHistoryPage(db, OWNER_USER_ID, undefined, 20);
+    const historyTotal = page.items.reduce((sum, i) => sum + (i.meta.xp as number), 0);
+    const summary = await getXpSummary(db, OWNER_USER_ID);
+
+    expect(page.items).toHaveLength(3);
+    expect(historyTotal).toBe(summary.totalXp);
+    // Decay really applied: the last session earned less than the first.
+    const byDay = [...page.items].reverse().map((i) => i.meta.xp as number);
+    expect(byDay[2]!).toBeLessThan(byDay[0]!);
   });
 });

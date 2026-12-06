@@ -13,7 +13,7 @@ no DB access), specifically so it works with no round trip while offline.
 one set's XP. Three things worth knowing that aren't obvious from the signature:
 
 **It no longer scales with the weight you typed.** Every set uses a nominal
-`BODYWEIGHT_NOMINAL_LOAD_KG` (30) as its base load, regardless of what you actually lifted. XP
+`BODYWEIGHT_NOMINAL_LOAD_KG` as its base load, regardless of what you actually lifted. XP
 magnitude comes from `reps × tier multiplier × repeat-decay × plausibility`, not from load. The
 `weightKg` parameter is still there and still matters, but only indirectly: see the anti-cheat
 note below.
@@ -37,16 +37,22 @@ between otherwise-identical sets: each "new" weight would look like a first-ever
 `ln(weightKg)`, not a naive `weightKg / step`, which is a no-op; see the function's own comment
 for why the naive version always collapses to the same constant). This gives a genuinely
 load-proportional bucket width: 0.5kg is a big jump on a 10kg lift but negligible on a 200kg one.
-The bucket only feeds the repeat-decay *occurrence key* in `computeTotalXp`, never the XP
+The bucket only feeds the repeat-decay *occurrence key* in `computePerSetXp`, never the XP
 magnitude itself.
 
-### Summing a full history: `computeTotalXp`
+### Per-set XP over a history: `computePerSetXp`
 
-`computeTotalXp(sets)` is the **single source of truth** for "how much XP has this person earned,
-total": it sorts sets chronologically, tracks per-`exerciseId|loadBucket|reps` occurrence counts,
-and applies `computeSetXp` with the right occurrence number. `GET /api/xp` and anything else
-computing a total must go through this rather than re-summing `computeSetXp` directly, or the
-repeat-decay silently stops applying.
+`computePerSetXp(sets)` is the **single source of truth** for what each set earned: it sorts the
+sets chronologically, tracks per-`exerciseId|loadBucket|reps` occurrence counts, and applies
+`computeSetXp` with the right occurrence number. It returns a map from set id to XP. A warm-up
+set gets 0 and does not count as an occurrence. `computeTotalXp` is the sum of that map.
+
+The XP summary, the history list and the finish screen all read this one map, over the whole set
+history, because a set's XP depends on the sets before it. A workout's XP is its set XP, its
+consistency bonus and its variety bonus, each rounded to whole XP with `roundXp`, then added. So
+the XP of the workouts in the history list adds up to the total in the summary, and a figure shown
+to the user is always a whole number. Do not re-sum `computeSetXp` anywhere, or the repeat-decay
+silently stops applying.
 
 ## Cardio XP
 
@@ -155,10 +161,10 @@ LEVEL_CURVE_EXPONENT)`. This replaced an older `floor(sqrt(totalXp / 100))` curv
 why is a good illustration of how these systems can silently drift out of calibration: the old
 curve was calibrated back when total XP was *only* the per-set sum. The 2026-09-04 streak/XP
 redesign then stacked the two session-level bonuses above it (up to ~4000 XP combined per
-session) **without rescaling the curve**, so a single first session (~4600 XP) blew straight past
+session) **without rescaling the curve**, so a single first session (a few thousand XP) blew straight past
 level 6's threshold, and the curve ran away to level 69 by month 6.
 
-`LEVEL_XP_SCALE` (4600) is sized to roughly one first session's total XP, which is what pins day 1
+`LEVEL_XP_SCALE` is sized to roughly one first session's total XP, which is what pins day 1
 to exactly level 1. `LEVEL_CURVE_EXPONENT` (0.8) sits between 1.0 (a pure "one level per session"
 line that never decelerates) and the old curve's implicit deceleration: early sessions still
 grant close to a level each, then growth visibly slows. `xpAtLevel(level)` is the exact inverse,

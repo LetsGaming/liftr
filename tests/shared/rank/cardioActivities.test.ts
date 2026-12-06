@@ -6,6 +6,7 @@ import {
   classifyHealthConnectWorkoutType,
   HIKE_ANCHOR_STANDARDS,
   isRankEligible,
+  MIN_RANKED_RUN_M,
   rankedCardioActivities,
   resolveRank,
   sortedThresholds,
@@ -56,8 +57,12 @@ describe("classifyHealthConnectWorkoutType", () => {
 });
 
 describe("isRankEligible", () => {
-  it("running is always eligible (no floor)", () => {
-    expect(isRankEligible("run", 1, 1)).toBe(true);
+  it("a run ranks from 80 percent of a mile (1287 m)", () => {
+    expect(MIN_RANKED_RUN_M).toBe(1287);
+    expect(isRankEligible("run", 1286, 300)).toBe(false);
+    expect(isRankEligible("run", 1000, 200)).toBe(false);
+    expect(isRankEligible("run", 1287, 300)).toBe(true);
+    expect(isRankEligible("run", 5000, 1500)).toBe(true);
   });
 
   it("'other' is never eligible (no rank ladder)", () => {

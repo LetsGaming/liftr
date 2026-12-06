@@ -740,9 +740,11 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       ranks: RankVerdict[];
       consistencyBonusXp: number;
       varietyBonusXp: number;
+      /** null when the server did not answer: the caller keeps its own estimate. */
+      setXp: number | null;
       newMuscleSlugs: string[];
     }> {
-      const empty = { ranks: [], consistencyBonusXp: 0, varietyBonusXp: 0, newMuscleSlugs: [] };
+      const empty = { ranks: [], consistencyBonusXp: 0, varietyBonusXp: 0, setXp: null, newMuscleSlugs: [] };
       if (!this.workoutId || this.finishing || writesElsewhere(this.$state)) return empty;
       // Below 0 when the device clock moved back during a pause.
       const pausedSeconds = Math.min(SYNC_MAX_PAUSED_SECONDS, Math.max(0, Math.floor(this.totalPausedMs / 1000)));
@@ -785,6 +787,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         ranks: result.ranks ?? [],
         consistencyBonusXp: result.consistencyBonusXp ?? 0,
         varietyBonusXp: result.varietyBonusXp ?? 0,
+        setXp: result.setXp ?? null,
         newMuscleSlugs: result.newMuscleSlugs ?? [],
       };
     },

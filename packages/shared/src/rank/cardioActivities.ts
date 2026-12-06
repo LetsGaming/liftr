@@ -19,8 +19,8 @@
  *   walking/hiking rank on one number: how fast, not how far: XP already rewards distance
  *   (`../math/runXp.ts`), so nothing is lost by not also ranking it.
  *
- * Single-speed activities gate rank eligibility on a minimum distance AND duration: without a
- * floor, a 200m walk to the mailbox at a brisk moment could rank as highly as a genuine long walk,
+ * Running gates rank eligibility on `MIN_RANKED_RUN_M`. Single-speed activities gate it on a
+ * minimum distance AND duration: without a floor, a 200m walk to the mailbox at a brisk moment could rank as highly as a genuine long walk,
  * and short efforts are disproportionately noisy (one paused-at-a-crosswalk moment skews the whole
  * average). Below the floor: XP + streak credit, same as `"other"`, just no rank.
  */
@@ -28,6 +28,11 @@
 import { RUN_CATEGORIES, type ActivityType, type RankedActivityType, type RunCategory } from "../math/riegel.js";
 import { HIKE_XP_PER_KM, OTHER_XP_PER_MINUTE, RUN_XP_PER_KM, WALK_XP_PER_KM } from "../math/runXp.js";
 import type { TrustTier } from "./tiers.js";
+
+/** A run ranks only from 80 percent of a mile. Under it the Riegel scaling to the mile bucket
+ *  stretches a sprint's speed over a distance nobody ran, so 100 m in 16 s would rank near the
+ *  top. A shorter run still earns XP and streak credit and stays in history. */
+export const MIN_RANKED_RUN_M = 1287;
 
 /** 5-tier anchor speeds (m/s), matching tier indices [Beginner, Novice, Intermediate, Advanced,
  *  Elite]: the same shape `defaultStandards.ts` uses for strength anchors, just named here since
@@ -242,11 +247,13 @@ export function classifyHealthConnectWorkoutType(rawWorkoutType: string): Activi
   return "other";
 }
 
-/** True when a single-speed activity's distance/duration clears its rank-eligibility floor.
- *  Ladder (running) and "none" (other) activities have no floor: always eligible / never
- *  ranked, respectively, handled by the caller checking `rank.mode` first. */
+/** True when a run's distance/duration clears its activity's rank-eligibility floor: a ladder
+ *  activity (running) needs `MIN_RANKED_RUN_M`, a single-speed one its own distance and duration
+ *  floor, and "none" (other) is never ranked. Every place that decides "is this run ranked" calls
+ *  this. */
 export function isRankEligible(id: ActivityType, distanceM: number, durationS: number): boolean {
   const def = cardioActivity(id);
-  if (def.rank.mode !== "single-speed") return def.rank.mode === "distance-ladder";
+  if (def.rank.mode === "distance-ladder") return distanceM >= MIN_RANKED_RUN_M;
+  if (def.rank.mode !== "single-speed") return false;
   return distanceM >= def.rank.minDistanceM && durationS >= def.rank.minDurationS;
 }

@@ -1,10 +1,13 @@
 import { runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import type { DbClient } from "./dbClient.js";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 
 /** Every logged set's XP-relevant fields, across every workout this user has ever logged. */
-export function findAllSetsForXp(db: LiftrDb, userId: string) {
+export function findAllSetsForXp(db: DbClient, userId: string) {
   return db
     .select({
+      id: sets.id,
+      workoutId: workouts.id,
       weightKg: sets.weightKg,
       reps: sets.reps,
       isWarmup: sets.isWarmup,
@@ -18,7 +21,8 @@ export function findAllSetsForXp(db: LiftrDb, userId: string) {
     .where(eq(sets.userId, userId));
 }
 
-/** Sum of the per-workout consistency/variety XP bonuses across every *finished* workout
+/** Sum of the per-workout consistency/variety XP bonuses, each rounded to whole XP first (as every
+ *  screen shows them), across every *finished* workout
  *  (`endedAt` not null) this user has. `coalesce(..., 0)` guards the case where this user has no
  *  finished workouts at all: SQL `SUM()` over zero rows yields `null`, not `0`, which would
  *  otherwise propagate into `getXpSummary`'s total as `NaN`. */
@@ -28,8 +32,8 @@ export async function findTotalSessionBonusXp(
 ): Promise<{ totalConsistencyBonusXp: number; totalVarietyBonusXp: number }> {
   const [row] = await db
     .select({
-      totalConsistencyBonusXp: sql<number>`coalesce(sum(${workouts.consistencyBonusXp}), 0)`,
-      totalVarietyBonusXp: sql<number>`coalesce(sum(${workouts.varietyBonusXp}), 0)`,
+      totalConsistencyBonusXp: sql<number>`coalesce(sum(round(${workouts.consistencyBonusXp})), 0)`,
+      totalVarietyBonusXp: sql<number>`coalesce(sum(round(${workouts.varietyBonusXp})), 0)`,
     })
     .from(workouts)
     .where(and(eq(workouts.userId, userId), isNotNull(workouts.endedAt)));

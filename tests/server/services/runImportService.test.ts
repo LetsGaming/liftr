@@ -9,6 +9,7 @@ import {
   UnsupportedFileFormatError,
   type HealthConnectPoint,
 } from "~server/services/runImportService.js";
+import { getXpSummary } from "~server/services/xpService.js";
 import { findRunRankByBucket } from "~server/repositories/runRankRepository.js";
 import { createTestDb } from "../helpers/testDb.js";
 
@@ -352,16 +353,73 @@ describe("logManualRun", () => {
   });
 });
 
+/** A straight track north at 5 m/s, a fix every 5 s: `distanceM` metres long. */
+function straightTrack(distanceM: number, startIso: string): HealthConnectPoint[] {
+  const fixes = Math.ceil(distanceM / 25);
+  return Array.from({ length: fixes + 1 }, (_, i) => ({
+    t: new Date(new Date(startIso).getTime() + i * 5000),
+    lat: 52.52 + (i * 25) / 111_195,
+    lon: 13.405,
+  }));
+}
+
+describe("Health Connect totals", () => {
+  it("fills in the distance from the watch when the track holds none", async () => {
+    const result = await importHealthConnectRun(db, OWNER_USER_ID, {
+      platformId: "one-fix",
+      name: "One fix",
+      rawWorkoutType: "RUNNING",
+      startedAt: null,
+      distanceM: 3000,
+      durationS: 900,
+      points: [{ t: new Date("2026-09-05T06:00:00Z"), lat: 52.52, lon: 13.405 }],
+    });
+    expect(result.distanceM).toBe(3000);
+    expect(result.durationS).toBe(900);
+  });
+});
+
+describe("a run under the ranking minimum", () => {
+  const standards = [{ category: "mile", sex: "male", tier: "apprentice", division: 3, threshold: 1.0, trust: "real" }] as const;
+
+  it("a 1000 m run earns XP and no rank", async () => {
+    await db.insert(runStandards).values([...standards]);
+    const result = await importHealthConnectRun(db, OWNER_USER_ID, {
+      platformId: "short-run",
+      name: "Short",
+      rawWorkoutType: "RUNNING",
+      startedAt: null,
+      distanceM: null,
+      durationS: null,
+      points: straightTrack(1000, "2026-09-05T06:00:00Z"),
+    });
+
+    expect(result.distanceM).toBeGreaterThan(900);
+    expect(result.distanceM).toBeLessThan(1287);
+    expect(await findRunRankByBucket(db, OWNER_USER_ID, "mile", "run")).toBeUndefined();
+    expect(await db.query.runRankEvents.findMany()).toHaveLength(0);
+    expect(await db.query.runPrs.findMany()).toHaveLength(0);
+    expect((await getXpSummary(db, OWNER_USER_ID)).totalXp).toBeGreaterThan(0);
+  });
+
+  it("a run over the minimum ranks", async () => {
+    await db.insert(runStandards).values([...standards]);
+    await importHealthConnectRun(db, OWNER_USER_ID, {
+      platformId: "long-run",
+      name: "Long",
+      rawWorkoutType: "RUNNING",
+      startedAt: null,
+      distanceM: null,
+      durationS: null,
+      points: straightTrack(1400, "2026-09-05T06:00:00Z"),
+    });
+    expect(await findRunRankByBucket(db, OWNER_USER_ID, "mile", "run")).toBeDefined();
+  });
+});
+
 describe("rank recompute on finish (GPS-tracked runs only)", () => {
-  // Same shape as VALID_GPX above (3 points, 5s apart, ~13m/interval: well under both the
-  // pause-gap and jitter-speed cutoffs) so distance/duration survive summarizeRun's filtering
-  // intact. Tiny in absolute terms, but nearestRunCategory still buckets it into "mile" (the
-  // closest of the 5 fixed category distances), which is all a rank recompute needs.
-  const rankEligiblePoints: HealthConnectPoint[] = [
-    { t: new Date("2026-09-05T06:00:00Z"), lat: 52.52, lon: 13.405, ele: 34, hr: 140 },
-    { t: new Date("2026-09-05T06:00:05Z"), lat: 52.5201, lon: 13.4051, ele: 35, hr: 145 },
-    { t: new Date("2026-09-05T06:00:10Z"), lat: 52.5202, lon: 13.4052, ele: 36, hr: 150 },
-  ];
+  // A 1400 m track: over the ranking minimum, under the speed ceiling.
+  const rankEligiblePoints = straightTrack(1400, "2026-09-05T06:00:00Z");
 
   it("a GPS-tracked (HealthConnect) import computes plausibility and triggers a rank recompute", async () => {
     await db.insert(runStandards).values([
@@ -391,7 +449,11 @@ describe("rank recompute on finish (GPS-tracked runs only)", () => {
       { category: "mile", sex: "male", tier: "apprentice", division: 3, threshold: 1.0, trust: "real" },
     ]);
 
-    await importRunFile(db, OWNER_USER_ID, "Rank Check.gpx", Buffer.from(VALID_GPX, "utf-8"));
+    const trkpts = straightTrack(1400, "2026-09-05T06:00:00Z")
+      .map((p) => `<trkpt lat="${p.lat}" lon="${p.lon}"><time>${p.t.toISOString()}</time></trkpt>`)
+      .join("");
+    const gpx = `<?xml version="1.0"?><gpx version="1.1" creator="test"><trk><trkseg>${trkpts}</trkseg></trk></gpx>`;
+    await importRunFile(db, OWNER_USER_ID, "Rank Check.gpx", Buffer.from(gpx, "utf-8"));
 
     const rank = await findRunRankByBucket(db, OWNER_USER_ID, "mile", "run");
     expect(rank).toBeDefined();

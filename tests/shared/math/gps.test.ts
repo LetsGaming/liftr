@@ -48,6 +48,41 @@ describe("summarizeRun", () => {
     expect(clean.durationS - withGap.durationS).toBeLessThan(2);
   });
 
+  it("a 15 s sampled track keeps its distance", () => {
+    // 30 minutes at 3 m/s, due north: ~5400 m whatever the sampling interval.
+    const track = (stepS: number): RunPoint[] =>
+      Array.from({ length: 1800 / stepS + 1 }, (_, i) => ({
+        t: 1_700_000_000_000 + i * stepS * 1000,
+        lat: 52.5 + (i * stepS * 3) / 111_195,
+        lon: 13.4,
+      }));
+    const dense = summarizeRun(track(1));
+    const sparse = summarizeRun(track(15));
+    expect(dense.distanceM).toBeGreaterThan(5300);
+    expect(sparse.distanceM).toBeGreaterThan(dense.distanceM * 0.98);
+    expect(sparse.distanceM).toBeLessThan(dense.distanceM * 1.02);
+    expect(sparse.durationS).toBeCloseTo(1800, -1);
+  });
+
+  it("a standing pause is still excluded", () => {
+    const step = 15;
+    const moving = (i: number) => 52.5 + (i * step * 3) / 111_195;
+    const points: RunPoint[] = [];
+    for (let i = 0; i <= 20; i++) points.push({ t: i * step * 1000, lat: moving(i), lon: 13.4 });
+    // Stand still for 5 minutes at the same spot (a few metres of drift), then carry on.
+    const standAt = moving(20);
+    points.push({ t: 20 * step * 1000 + 300_000, lat: standAt + 0.00001, lon: 13.4 });
+    for (let i = 21; i <= 40; i++) {
+      points.push({ t: i * step * 1000 + 300_000, lat: moving(i) + 0.00001, lon: 13.4 });
+    }
+    const s = summarizeRun(points);
+    // 40 intervals of 15 s minus the 300 s standing interval: the pause adds no time.
+    expect(s.durationS).toBeLessThan(40 * step + 1);
+    expect(s.durationS).toBeGreaterThan(38 * step - 1);
+    expect(s.distanceM).toBeGreaterThan(40 * step * 3 * 0.9);
+    expect(s.distanceM).toBeLessThan(40 * step * 3 * 1.05);
+  });
+
   it("returns null avgHr when no points carry HR", () => {
     const points = fixtureRun().map(({ hr: _hr, ...rest }) => rest);
     expect(summarizeRun(points).avgHr).toBeNull();
