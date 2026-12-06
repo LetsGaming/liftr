@@ -35,13 +35,16 @@ flowchart LR
     Shared -.-> SvcS
 ```
 
-The rank/XP/streak math in `@liftr/shared` is **duplicated at runtime, not duplicated in code**:
-the client runs it optimistically offline (e.g. previewing a rank-up the instant a set is logged,
-before the server round-trip completes) and the server runs the exact same functions
-authoritatively once the write lands, via `packages/server/src/recompute.ts` and the per-exercise
-`rankService.recomputeRankForExercise`. Because both sides import the same pure functions from one
-package, they can't drift: there's no separate "client rank formula" and "server rank formula" to
-keep in sync by hand.
+The rank, XP and streak math lives in `@liftr/shared` and runs on the server, which is the only
+authority: it decides ranks, rank-ups, records, XP and streak days when a write lands, via
+`packages/server/src/recompute.ts` and the per-exercise `rankService.recomputeRankForExercise`.
+The client does not compute a rank, a rank-up or a streak, also not offline. It shows what the
+server last sent (kept as offline copies, see [sync-and-offline.md](concepts/sync-and-offline.md))
+and learns the verdicts of a workout from the answer to `finish_workout`. The one calculation it
+repeats is a first-occurrence XP figure per set (`computePerSetXp`, in
+`composables/useWorkoutFinish.ts`) for the "+N XP" chip while a workout runs. The server's total
+replaces it at finish. The client also imports small helpers from `@liftr/shared` (tier order,
+`estimateE1rm`, equipment checks) for display.
 
 ## Data model
 

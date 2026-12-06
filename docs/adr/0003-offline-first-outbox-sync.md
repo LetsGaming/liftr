@@ -32,10 +32,16 @@ wedging the sync queue.
 
 ## Consequences
 
-- The client and server both need to be able to recompute rank purely from synced data,
-  identically: `tiers.ts`'s pure-function design exists specifically so the client can compute
-  optimistically offline and the server can recompute authoritatively after sync with guaranteed-
-  identical results.
+- Superseded in part: this ADR first expected the client to compute rank optimistically offline
+  and the server to recompute after sync. That was never built. The server alone computes ranks,
+  XP and streaks, and the client shows its last answer (offline copies in IndexedDB) and takes the
+  rank verdicts from the `finish_workout` result. Only a first-occurrence XP figure per set is
+  repeated on the client, for the live "+N XP" chip. The rest of the decision (IndexedDB first,
+  outbox, `/api/sync`) stands. See [ARCHITECTURE.md](../ARCHITECTURE.md).
+- The original text, kept as written: the client and server both need to be able to recompute rank
+  purely from synced data, identically: `tiers.ts`'s pure-function design exists specifically so
+  the client can compute optimistically offline and the server can recompute authoritatively after
+  sync with guaranteed-identical results.
 - Every mutation needs a stable `clientId` so the server can dedupe (`already_synced`) rather than
   double-apply a retried item.
 - That queue-size ceiling already caused one production-shaped bug (described above); a dedicated

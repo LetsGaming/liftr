@@ -9,15 +9,24 @@ removed from the repo; this document reflects the current, post-hardening state 
 
 ## Auth model
 
-Every `/api/*` request (other than `/api/auth/{status,setup,login,register}`, which have to be
-reachable before a session exists) carries a session bearer token, checked against the `sessions`
-table (`registerAuthGate` in `packages/server/src/auth.ts` calls `requireAuth`,
-and decides on the matched route, not on the raw URL), resolving to a real per-person `userId`/`role` set on
+Every `/api/*` request except the public routes below carries a session bearer token, checked
+against the `sessions` table (`registerAuthGate` in `packages/server/src/auth.ts` calls
+`requireAuth`, and decides on the matched route, not on the raw URL), resolving to a real per-person `userId`/`role` set on
 `request.userId`/`request.role` for the rest of the request to use (this used to live in a
 separate `userContext.ts` module; it's since been merged into `auth.ts`'s `requireAuth`: see
 [ADR 0006](adr/0006-multi-user-hardening.md) for the schema/scoping groundwork this login system
 was built on).
 
+- **Routes without a bearer token** (`PUBLIC_API_ROUTES` in `auth.ts`), each with its own check:
+  `GET /api/auth/status` (none, it only says whether setup is done); `POST /api/auth/setup` (the
+  setup code, and a limit of 10 tries per 15 minutes per client address); `POST /api/auth/login`
+  (the password, with the three login limits below); `POST /api/auth/register` (a valid invite code,
+  10 tries per 15 minutes per client address); `GET /api/health` (none, it returns only the service
+  name and version); `GET /api/tiles/:provider/:z/:x/:y` (a signed, one-hour tile token in the query
+  that `GET /api/tiles/token` issues to a signed-in user, see
+  [Outbound requests](#outbound-requests)). Owner-only routes (`/api/members/*`,
+  `/api/diagnostics/*`) need a session and then answer `403 owner_only` to a member. The
+  limits per route are in [http-api.md](reference/http-api.md#limits-and-refusals-per-route).
 - **First-run setup**: `POST /api/auth/setup` sets the owner's password once
   (`GET /api/auth/status` reports `needsSetup` so the client knows whether to show setup or login).
   It requires a setup code (`packages/server/src/lib/setupCode.ts`), so that reaching the server

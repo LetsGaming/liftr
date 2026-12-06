@@ -77,10 +77,11 @@ node scripts/dev-down.mjs --id my-session   # stop + clean up when done
 1. Picks two free ports and starts the server (`PORT`, `LIFTR_DB_PATH` pointed at
    `data/agent-<id>/liftr.db`) and the client dev server (`BACKEND_PORT` env var, which
    `vite.config.ts`'s proxy target reads, so it talks to *this* session's backend instead of the
-   default `:3001`). **Known gap:** the seeded database has no owner password set, so the
-   dashboard currently shows the first-run setup screen rather than going straight to content:
-   set any password there once per session to reach the seeded data; auto-provisioning this is a
-   follow-up, not yet done.
+   default `:3001`). The seed sets the owner's password (the dev-only constants in
+   [`scripts/lib/devOwner.mjs`](../../scripts/lib/devOwner.mjs)), and `dev-up.mjs` logs itself in as
+   that owner: the printed dashboard URL is already signed in and goes straight to the seeded
+   content. Pass `--loggedout` to get a plain URL that lands on the login screen. The script also
+   prints the login credentials, for a second device or tab.
 2. Ingests the exercise catalog *and* the running-standards table into that fresh database
    (`tools/catalog/curated.yaml`, plus `ingestRunStandards`'s `run_standards` table, covering run,
    walk, and hike thresholds):

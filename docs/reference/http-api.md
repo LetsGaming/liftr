@@ -244,6 +244,7 @@ Source: `configureApp()`'s `setErrorHandler` in
 |---|---|---|
 | `400` | `{ "error": "invalid_request", "detail": string }` | Zod schema validation failed (body/params/querystring don't match) |
 | `401` | `{ "error": "unauthorized" }` | Missing/wrong bearer token (see [Auth](#auth)) |
+| `403` | `{ "error": "owner_only" }` or `{ "error": "invalid_setup_code" }` | A member calls an owner-only route (members, diagnostics), or `POST /api/auth/setup` got a missing or wrong setup code |
 | `404` | `{ "error": "not_found" }` | Route throws `NotFoundError`: entity looked up by id doesn't exist |
 | `409` | `{ "error": "conflict", "detail": string }` | Route throws `ConflictError`: action conflicts with current state |
 | `413` | `{ "error": "payload_too_large" }` | Body or uploaded file over its limit |
@@ -254,6 +255,32 @@ Source: `configureApp()`'s `setErrorHandler` in
 A few routes without a Zod `body` schema (multipart upload endpoints) do inline validation and
 return their own 400 body shapes instead of `invalid_request`; this is called out under
 [Runs](#runs-runsts) below.
+
+### Limits and refusals per route
+
+Limits that a client can hit. A rate limit is per user unless it says otherwise; every refusal is
+`429 { "error": "rate_limited" }`. The numbers live next to each route (`config`/`userRateLimit`
+in the linked route files); open the file when this table and the code disagree.
+
+| Route | Rate limit | Body or input limit | Other refusals |
+|---|---|---|---|
+| any route with a JSON body | none | 1 MiB (`bodyLimit` in `buildApp`), else `413 payload_too_large` | |
+| `POST /api/auth/setup`, `/register` | 10 per 15 minutes per client address | password 8 to 128 characters | `setup`: `403 invalid_setup_code`, `409 already_set_up` |
+| `POST /api/auth/login` | 60 per address, 10 per address and username, 50 per username, per 15 minutes | | `401 invalid_credentials` |
+| `PATCH /api/auth/me/password`, `/me/username` | 10 per 15 minutes | | `server_busy` when too many hashes run |
+| `POST /api/sync` | 60 per minute | 200 items per batch | `400 invalid_request` over the cap |
+| `POST /api/runs/import` | 20 per minute | 10 MiB file, one file, 100000 track points | `413`, `400 parse_failed`, `429 server_busy` |
+| `POST /api/runs/healthconnect` | 20 per minute | 10 MiB body, 100000 points | `413 payload_too_large` |
+| `POST /api/runs` | 20 per minute | | |
+| `POST /api/planned-routes`, `/preview`, `PATCH /api/planned-routes/:id` | 30 per minute | 2 to 50 waypoints | |
+| `GET /api/export.zip` | 3 per minute | 65535 files, 4 GiB | `409 export_in_progress`, `413 export_too_large` |
+| `GET /api/tiles/token` | 120 per minute | | |
+| `GET /api/tiles/:provider/:z/:x/:y` | 600 per minute (per user in the token) | | `503`, `502` (see its entry) |
+| `GET /api/app-release` | 20 per minute | | `404 no_release`, `502` |
+| `GET /api/history` | none | `limit` is cut to 50 | |
+| `GET /api/runs` | none | the answer holds the newest 50 runs | |
+| `GET /api/bodyweight` | none | the answer holds the newest 60 entries | |
+| `/api/members/*`, `/api/diagnostics/*` | none | owner only | `403 owner_only` |
 
 ---
 
@@ -266,7 +293,8 @@ Feeds `rankEngine.ts`'s load_ratio rank calculation, which otherwise falls back 
 75kg guess.
 
 ### `GET /api/bodyweight`
-Returns recent bodyweight log entries, most-recent-date first.
+Returns the 60 most recent bodyweight log entries (`findRecentBodyweightLogs`), most-recent-date
+first. Older entries are not returned and the route has no paging.
 
 Response `200`:
 ```ts
@@ -330,9 +358,8 @@ Request body:
 }
 ```
 
-Response `201`: the created exercise row (no explicit response schema on this route; shape comes
-from `insertCustomExercise`'s return value; matches the `exerciseResponse` shape above with
-`isCustom: true`).
+Response `201`: the same shape as one `GET /api/exercises` item (the route's `exerciseResponse`
+schema), with `isCustom: true`. Internal columns such as the creator id are not part of it.
 
 Notable statuses: `400` for a slug that doesn't match the required pattern (rejects spaces/
 uppercase), or a missing `name`/`movementPattern`.
@@ -514,7 +541,7 @@ per minute per user, since these routes can call the paid OpenRouteService API.
 
 Common shapes:
 ```ts
-type Waypoint = { lat: number; lon: number };
+type Waypoint = { lat: number; lon: number; gen?: boolean }; // gen: placed by the loop generator
 
 // plannedRouteResponse
 {
@@ -534,10 +561,12 @@ type Waypoint = { lat: number; lon: number };
 ```
 
 ### `GET /api/planned-routes`
-Lists active (non-archived) planned routes. No geometry: `waypoints` only, not the resolved
-`points`, kept minimal for a lightweight list view.
+Lists active (non-archived) planned routes. No full `points` array. Each item instead carries
+`polyline`: the resolved (road-snapped) route line evenly sampled to at most 80 `{ lat, lon }`
+points (the `waypoints` when no points are stored), so a route card can draw its map thumbnail
+without a detail request.
 
-Response `200`: `Array<plannedRouteResponse>`
+Response `200`: `Array<plannedRouteResponse & { polyline: Waypoint[] }>`
 
 ### `GET /api/planned-routes/:id`
 Full detail including the resolved route line.
@@ -906,12 +935,15 @@ Common run shape (`runResponse`):
   avgPaceSPerKm: number | null;
   avgHr: number | null;
   elevationGainM: number | null;
+  plannedRouteId: string | null;
   clientId: string;
 }
 ```
 
 ### `GET /api/runs`
-Response `200`: `Array<runResponse>`, most recent first.
+Response `200`: `Array<runResponse>`, most recent first. The list is cut to the newest 50 runs
+(`findRecentRuns` in `runRepository.ts`) and has no cursor, so an older run is not in this answer
+(the paged `GET /api/history` reaches every run).
 
 ### `GET /api/runs/:id`
 Includes the full GPS point array (route map + replay).
@@ -1289,11 +1321,10 @@ Response `200`:
 
 ## Non-`/api` endpoints
 
-Registered directly in `app.ts`, outside the per-file route registrations above: no auth gate
-(only `/api/*` is gated):
+Registered directly in `app.ts`, outside the per-file route registrations above:
 
-- `GET /api/health`: `{ ok: true, service: "liftr", version: <server version> }` (Zod-validated
-  response schema). **Public** (no token required), despite the `/api/` prefix, deliberately
+- `GET /api/health` (the one route here that is under `/api/`): `{ ok: true, service: "liftr", version: <server version> }` (Zod-validated
+  response schema). **Public** (no token required), deliberately
   exempted in the auth `onRequest` hook alongside the public auth routes, since liveness checks
   (Docker healthchecks, the CI boot-smoke test, monitoring) need to reach it with no credentials.
   `service`/`version` also let a native client tell a real Liftr instance apart from any other

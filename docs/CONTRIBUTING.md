@@ -53,7 +53,7 @@ A pnpm workspace (`pnpm-workspace.yaml`) with five packages under `packages/`:
 | `packages/server` | Fastify API: routes, services, repositories, the SQLite/Drizzle wiring. |
 | `packages/db` | Drizzle schema, migrations, and the DB client shared by `server` and `ingest`. |
 | `packages/ingest` | Builds the exercise catalog (images, i18n, `standards` seed data) from `tools/catalog/curated.yaml`. |
-| `packages/shared` | Pure, environment-agnostic logic used by both client and server (the rank engine, XP math, catalog types), so client-side optimistic recompute and server-side authoritative recompute can never drift. |
+| `packages/shared` | Pure, environment-agnostic logic used by both client and server (the rank engine, XP math, catalog types), so the server and the few display helpers on the client share one definition. Only the server computes ranks, XP and streaks. |
 
 `@liftr/shared` and `@liftr/db` are real workspace packages with a public `exports` map (see
 `tsconfig.base.json`'s `paths` for the `@liftr/shared`/`@liftr/db` aliases); `client`, `server`,

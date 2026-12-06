@@ -7,9 +7,9 @@ since been removed from the repo: this document reflects the current implementat
 This document explains how that system actually works today, and why it's shaped the way it is.
 
 The engine lives almost entirely in `packages/shared/src/rank/` as pure, framework-free
-TypeScript: no DB access, no hidden state. The client can recompute optimistically offline and
-the server recomputes authoritatively after sync, and the two are guaranteed to agree because
-they import the exact same functions.
+TypeScript: no DB access, no hidden state. The server runs it and is the only authority for ranks,
+rank-ups and records. The client shows the stored result and does not compute a rank offline (it
+repeats only a first-occurrence XP figure per set for the live "+N XP" chip).
 
 > **A note on staleness**: this system went through a significant redesign on 2026-09-07 (the
 > "XP/rank balancing redesign": its design doc was a point-in-time planning document that has
