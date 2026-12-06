@@ -664,7 +664,8 @@ describe("login cap per client address", () => {
       for (let i = 0; i < 10; i++) expect((await loginFrom(app, `10.0.1.${address}`, "wrong")).statusCode).toBe(429);
     }
     expect((await loginFrom(app, "10.0.2.1", "ownerpass1")).statusCode).toBe(200);
-  });
+    // 300 real password checks: close to the default 5 s limit on a loaded machine.
+  }, 30000);
 
   it("keeps refused attempts away from the password hash queue", async () => {
     const app = await buildApp(db);
