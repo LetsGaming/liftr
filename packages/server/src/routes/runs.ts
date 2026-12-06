@@ -10,6 +10,7 @@ import {
   logManualRun,
   RunParseError,
   UnsupportedFileFormatError,
+  FileHashMismatchError,
 } from "../services/runImportService.js";
 import { deleteRunAndRebuild } from "../services/runRankService.js";
 import type { ZodFastifyInstance } from "../types.js";
@@ -75,6 +76,7 @@ const importFields = z.object({
   name: z.string().optional(),
   plannedRouteId: z.string().min(1).optional(),
   timeZone: z.string().optional(),
+  fileHash: z.string().regex(/^[A-Fa-f0-9]{64}$/).optional(),
 });
 
 /** The values of the multipart text fields. A repeated field counts as absent. */
@@ -146,9 +148,13 @@ export function registerRunRoutes(app: ZodFastifyInstance, db: AppDb) {
 
     try {
       const run = await importRunFile(db, req.userId, file.filename, buffer, details.data);
-      reply.code(201);
+      // A file that was stored before is not an error: the same run comes back, marked.
+      reply.code(run.alreadyImported ? 200 : 201);
       return run;
     } catch (err) {
+      if (err instanceof FileHashMismatchError) {
+        return reply.code(400).send({ error: "file_hash_mismatch" });
+      }
       if (err instanceof UnsupportedFileFormatError) {
         return reply.code(400).send({ error: "unsupported_format", detail: err.message });
       }

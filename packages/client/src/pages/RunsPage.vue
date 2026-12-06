@@ -92,8 +92,8 @@ async function onFileChosen(e: Event) {
   importing.value = true;
   importError.value = null;
   try {
-    await runsStore.importFile(file);
-    toast(t("runsPage.toast.runImported"));
+    const run = await runsStore.importFile(file);
+    toast(t(run.alreadyImported ? "runsPage.toast.runAlreadyImported" : "runsPage.toast.runImported"));
   } catch (err) {
     const { message } = err as Error;
     importError.value = runUploadErrorMessage(message, message);

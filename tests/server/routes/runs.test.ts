@@ -62,6 +62,47 @@ describe("run routes: the local day", () => {
   });
 });
 
+describe("run routes: importing the same file again", () => {
+  async function setup() {
+    const { app, db } = await createTestApp();
+    await app.register(multipart, { limits: MULTIPART_LIMITS });
+    registerRunRoutes(app, db);
+    const send = (extra: { name: string; value: string }[] = []) => {
+      const { body, headers } = buildMultipart([
+        ...extra,
+        { name: "file", value: validGpx, filename: "run.gpx", contentType: "application/gpx+xml" },
+      ]);
+      return app.inject({ method: "POST", url: "/api/runs/import", payload: body, headers });
+    };
+    return { db, send };
+  }
+
+  it("answers 201 once, then 200 with the same run marked as already imported", async () => {
+    const { db, send } = await setup();
+    const first = await send();
+    const second = await send();
+    expect(first.statusCode).toBe(201);
+    expect(first.json().alreadyImported).toBe(false);
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toMatchObject({ id: first.json().id, alreadyImported: true });
+    expect(await db.select().from(runs)).toHaveLength(1);
+  });
+
+  it("answers 400 for a hash that is not the file's", async () => {
+    const { db, send } = await setup();
+    const res = await send([{ name: "fileHash", value: "b".repeat(64) }]);
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("file_hash_mismatch");
+    expect(await db.select().from(runs)).toHaveLength(0);
+  });
+
+  it("answers 400 for a hash that is not 64 hex characters", async () => {
+    const { send } = await setup();
+    const res = await send([{ name: "fileHash", value: "nope" }]);
+    expect(res.statusCode).toBe(400);
+  });
+});
+
 async function seedRun(db: LiftrDb, overrides: Partial<typeof runs.$inferInsert> = {}) {
   const [row] = await db
     .insert(runs)
@@ -661,7 +702,7 @@ describe("POST /api/runs/import from the live recorder", () => {
     const second = await upload({ clientId: "0f6c2a1e-aaaa-bbbb-cccc-000000000001", name: "" });
 
     expect(first.statusCode).toBe(201);
-    expect(second.statusCode).toBe(201);
+    expect(second.statusCode).toBe(200);
     expect(second.json().id).toBe(first.json().id);
     expect(db.select().from(runs).all()).toHaveLength(1);
     expect(db.select().from(runPoints).all()).toHaveLength(2);

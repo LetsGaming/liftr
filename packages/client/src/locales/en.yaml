@@ -483,6 +483,7 @@ runsPage:
   toast:
     runSaved: Run saved.
     runImported: Run imported.
+    runAlreadyImported: This file was already imported.
 ranksPage:
   navLabel: "Workout or running ranks"
   viewRecords: View records

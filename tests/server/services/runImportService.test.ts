@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { OWNER_USER_ID, runPoints, runs, runStandards, streaks, type LiftrDb } from "@liftr/db";
 import {
+  FileHashMismatchError,
   importHealthConnectRun,
   importRunFile,
   logManualRun,
@@ -11,7 +13,7 @@ import {
 } from "~server/services/runImportService.js";
 import { getXpSummary } from "~server/services/xpService.js";
 import { findRunRankByBucket } from "~server/repositories/runRankRepository.js";
-import { createTestDb } from "../helpers/testDb.js";
+import { createTestDb, insertTestUser } from "../helpers/testDb.js";
 
 let db: LiftrDb;
 
@@ -86,10 +88,48 @@ describe("importRunFile", () => {
     expect(streakRows[0]!.kind).toBe("run");
   });
 
-  it("generates a distinct clientId for each GPX import, so re-importing the same file doesn't collide", async () => {
+  it("the same file twice stores one run", async () => {
     const first = await importRunFile(db, OWNER_USER_ID, "run1.gpx", Buffer.from(VALID_GPX, "utf-8"));
-    const second = await importRunFile(db, OWNER_USER_ID, "run2.gpx", Buffer.from(VALID_GPX, "utf-8"));
-    expect(first.clientId).not.toBe(second.clientId);
+    const second = await importRunFile(db, OWNER_USER_ID, "renamed.gpx", Buffer.from(VALID_GPX, "utf-8"));
+    expect(first.alreadyImported).toBe(false);
+    expect(second.alreadyImported).toBe(true);
+    expect(second.id).toBe(first.id);
+    expect(first.clientId).toBe(`file:${createHash("sha256").update(VALID_GPX).digest("hex")}`);
+    expect(await db.select().from(runs)).toHaveLength(1);
+  });
+
+  it("two different files store two runs", async () => {
+    await importRunFile(db, OWNER_USER_ID, "a.gpx", Buffer.from(VALID_GPX, "utf-8"));
+    await importRunFile(db, OWNER_USER_ID, "b.gpx", Buffer.from(VALID_GPX.replace("10:00:00Z", "11:00:00Z"), "utf-8"));
+    expect(await db.select().from(runs)).toHaveLength(2);
+  });
+
+  it("gives each user their own run for the same file", async () => {
+    const other = await insertTestUser(db);
+    const mine = await importRunFile(db, OWNER_USER_ID, "run.gpx", Buffer.from(VALID_GPX, "utf-8"));
+    const theirs = await importRunFile(db, other.id, "run.gpx", Buffer.from(VALID_GPX, "utf-8"));
+    expect(theirs.alreadyImported).toBe(false);
+    expect(theirs.id).not.toBe(mine.id);
+  });
+
+  it("does not trust a client hash that differs from the file", async () => {
+    await expect(
+      importRunFile(db, OWNER_USER_ID, "run.gpx", Buffer.from(VALID_GPX, "utf-8"), { fileHash: "a".repeat(64) }),
+    ).rejects.toBeInstanceOf(FileHashMismatchError);
+    expect(await db.select().from(runs)).toHaveLength(0);
+  });
+
+  it("accepts a client hash that matches the file", async () => {
+    const fileHash = createHash("sha256").update(VALID_GPX).digest("hex").toUpperCase();
+    const run = await importRunFile(db, OWNER_USER_ID, "run.gpx", Buffer.from(VALID_GPX, "utf-8"), { fileHash });
+    expect(run.alreadyImported).toBe(false);
+  });
+
+  it("keeps the live recorder's own upload id", async () => {
+    const first = await importRunFile(db, OWNER_USER_ID, "live-run.gpx", Buffer.from(VALID_GPX, "utf-8"), { clientId: "live-run-0001" });
+    expect(first.clientId).toBe("upload:live-run-0001");
+    const again = await importRunFile(db, OWNER_USER_ID, "live-run.gpx", Buffer.from(VALID_GPX, "utf-8"), { clientId: "live-run-0001" });
+    expect(again.id).toBe(first.id);
   });
 });
 

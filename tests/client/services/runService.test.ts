@@ -135,6 +135,27 @@ describe("importRunFile", () => {
     expect(result).toEqual({ id: "run3", source: "gpx" });
   });
 
+  it("sends the SHA-256 of the file before the file, and reports an already imported run", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, { id: "run3", alreadyImported: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await importRunFile(new File(["abc"], "run.gpx"));
+
+    const form = fetchMock.mock.calls[0]![1].body as FormData;
+    expect(form.get("fileHash")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    expect([...form.keys()].indexOf("fileHash")).toBeLessThan([...form.keys()].indexOf("file"));
+    expect(result.alreadyImported).toBe(true);
+  });
+
+  it("sends no file hash for a run that carries its own upload id", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(201, {}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await importRunFile(new File(["abc"], "live-run.gpx"), { clientId: "live-run-0001" });
+
+    expect((fetchMock.mock.calls[0]![1].body as FormData).has("fileHash")).toBe(false);
+  });
+
   it("omits the Authorization header when no token is set", async () => {
     const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, {}));
     vi.stubGlobal("fetch", fetchMock);
@@ -207,7 +228,7 @@ describe("the local day of an upload", () => {
     await importRunFile(new File(["x"], "run.gpx"));
 
     const form = fetchMock.mock.calls[0]![1].body as FormData;
-    expect([...form.keys()]).toEqual(["timeZone", "file"]);
+    expect([...form.keys()]).toEqual(["timeZone", "fileHash", "file"]);
     expect(form.get("timeZone")).toBe("Europe/Berlin");
   });
 

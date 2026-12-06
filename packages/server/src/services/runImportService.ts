@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   cardioActivity,
   classifyHealthConnectWorkoutType,
@@ -123,7 +124,12 @@ export interface RunImportDetails {
   plannedRouteId?: string;
   /** The device's IANA time zone. The client does not read the file, so it cannot state the day. */
   timeZone?: string;
+  /** SHA-256 (hex) the device computed over the file. The server hashes the file itself and
+   *  rejects a value that differs, so a client cannot choose the dedupe key. */
+  fileHash?: string;
 }
+
+export class FileHashMismatchError extends Error {}
 
 const NAME_MAX_LENGTH = 200;
 
@@ -144,6 +150,11 @@ export async function importRunFile(
   const isFit = lower.endsWith(".fit");
   if (!isGpx && !isFit) throw new UnsupportedFileFormatError("only .gpx and .fit are supported");
 
+  const fileHash = createHash("sha256").update(buffer).digest("hex");
+  if (details.fileHash && details.fileHash.toLowerCase() !== fileHash) {
+    throw new FileHashMismatchError("fileHash does not match the file");
+  }
+
   const points = await parseRunFile(isGpx ? "gpx" : "fit", buffer);
   const summary = summarizeRun(points);
   const startedAt = new Date(points[0]!.t);
@@ -151,12 +162,12 @@ export async function importRunFile(
   // A route that is gone or belongs to another user must not stop the run from being saved.
   const route = details.plannedRouteId ? await findPlannedRouteById(db, userId, details.plannedRouteId) : undefined;
 
-  const clientId = details.clientId ? `upload:${details.clientId}` : crypto.randomUUID();
+  const clientId = details.clientId ? `upload:${details.clientId}` : `file:${fileHash}`;
   // No await may separate this check from persistRun, or two requests both pass it.
   const existing = findRunByClientId(db, userId, clientId).sync();
-  if (existing) return existing;
+  if (existing) return { ...existing, alreadyImported: true };
 
-  return persistRun(
+  const created = await persistRun(
     db,
     userId,
     {
@@ -175,6 +186,7 @@ export async function importRunFile(
     points.map((p, idx) => ({ ...p, idx })),
     dayInTimeZone(startedAt, details.timeZone),
   );
+  return { ...created, alreadyImported: false };
 }
 
 export interface HealthConnectPoint {

@@ -487,6 +487,7 @@ runsPage:
   toast:
     runSaved: Lauf gespeichert.
     runImported: Lauf importiert.
+    runAlreadyImported: Diese Datei war schon importiert.
 ranksPage:
   navLabel: "Workout- oder Lauf-Ränge"
   viewRecords: Rekorde ansehen

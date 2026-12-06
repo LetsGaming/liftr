@@ -10,6 +10,7 @@ import {
   submitLiveRun as submitLiveRunToServer,
   type LiveRunUpload,
   type RunDetail,
+  type RunImportResult,
   type RunSummary,
 } from "../services/runService";
 
@@ -40,7 +41,7 @@ export const useRunsStore = defineStore("runs", {
       return promise;
     },
 
-    async importFile(file: File): Promise<RunSummary> {
+    async importFile(file: File): Promise<RunImportResult> {
       const run = await importRunFile(file);
       await this.load();
       return run;

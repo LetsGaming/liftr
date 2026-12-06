@@ -56,7 +56,7 @@ export function getRunDetail(id: string): Promise<RunDetail> {
 /** Multipart upload: the one call in this service that can't go through the shared `api`
  *  wrapper (JSON-only), so it builds the request directly, same auth-header convention as
  *  every other call. */
-export async function importRunFile(file: File, fields: Record<string, string> = {}): Promise<RunSummary> {
+export async function importRunFile(file: File, fields: Record<string, string> = {}): Promise<RunImportResult> {
   assertSecureServer(apiBase());
   const token = getToken();
   const form = new FormData();
@@ -65,6 +65,9 @@ export async function importRunFile(file: File, fields: Record<string, string> =
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
   if (timeZone) form.append("timeZone", timeZone);
   for (const [name, value] of Object.entries(fields)) form.append(name, value);
+  // A run with its own upload id keeps it. The server hashes the file too and checks this value.
+  const fileHash = fields.clientId ? null : await sha256Hex(file);
+  if (fileHash) form.append("fileHash", fileHash);
   form.append("file", file);
   const edit = beginEdit("POST", "/api/runs/import");
   const res = await fetch(apiBase() + "/api/runs/import", {
@@ -77,7 +80,17 @@ export async function importRunFile(file: File, fields: Record<string, string> =
     const body = await res.json().catch(() => ({}));
     throw new Error(body.detail ?? body.error ?? `import failed: ${res.status}`);
   }
-  return (await res.json()) as RunSummary;
+  return (await res.json()) as RunImportResult;
+}
+
+/** `alreadyImported` is true when the server held this file or upload id before. */
+export type RunImportResult = RunSummary & { alreadyImported?: boolean };
+
+/** Null where Web Crypto is missing (an insecure context): the server hashes the file itself. */
+async function sha256Hex(file: File): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null;
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /** Keeps the upload far below the server's size limit: more digits than this are noise. */
@@ -105,7 +118,7 @@ export interface LiveRunUpload {
   points: PhoneGpsRunPoint[];
 }
 
-export function submitLiveRun({ clientId, name, plannedRouteId, points }: LiveRunUpload): Promise<RunSummary> {
+export function submitLiveRun({ clientId, name, plannedRouteId, points }: LiveRunUpload): Promise<RunImportResult> {
   const file = new File([buildGpxFromPoints(points)], "live-run.gpx", { type: "application/gpx+xml" });
   return importRunFile(file, { clientId, name: name ?? "", ...(plannedRouteId ? { plannedRouteId } : {}) });
 }
