@@ -108,6 +108,64 @@ describe("ingestImages", () => {
     expect(existsSync(join(tmpDir, "single-leg-rdl", "end.jpg"))).toBe(false);
   });
 
+  describe("a photo url from wger that is not what it should be", () => {
+    const lookup = (image: string) => okJson({ results: [{ image }] });
+
+    async function run(image: string, photo: (init?: RequestInit) => unknown = () => okBinary("x")) {
+      tmpDir = mkdtempSync(join(tmpdir(), "liftr-ingest-images-"));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes("/exerciseimage/")) return lookup(image);
+        return photo(init);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      await ingestImages([entry({ slug: "a", wgerImageId: 5 })], tmpDir);
+      return { fetchMock, written: existsSync(join(tmpDir, "a", "start.jpg")) };
+    }
+
+    it.each([
+      ["another host", "https://evil.example/media/x.jpg"],
+      ["a lookalike host", "https://wger.de.evil.example/media/x.jpg"],
+      ["http", "http://wger.de/media/x.jpg"],
+      ["credentials in the url", "https://wger.de@evil.example/media/x.jpg"],
+      ["an address", "https://127.0.0.1/media/x.jpg"],
+      ["no url at all", "not a url"],
+    ])("is not fetched: %s", async (_name, image) => {
+      const { fetchMock, written } = await run(image);
+      expect(fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => !url.includes("/exerciseimage/"))).toEqual([]);
+      expect(written).toBe(false);
+    });
+
+    it("is fetched without following a redirect", async () => {
+      const { fetchMock, written } = await run("https://wger.de/media/x.jpg");
+      const photoCall = fetchMock.mock.calls.find(([url]) => String(url) === "https://wger.de/media/x.jpg")!;
+      expect(photoCall[1]?.redirect).toBe("error");
+      expect(written).toBe(true);
+    });
+
+    it("is not stored when the server redirects (fetch rejects)", async () => {
+      const { written } = await run("https://wger.de/media/x.jpg", () => {
+        throw new TypeError("fetch failed");
+      });
+      expect(written).toBe(false);
+    });
+
+    it("is not stored when it is larger than 5 MB", async () => {
+      const big = Buffer.alloc(5 * 1024 * 1024 + 1);
+      const { written } = await run("https://wger.de/media/x.jpg", () => ({ ok: true, arrayBuffer: async () => big }));
+      expect(written).toBe(false);
+    });
+
+    it("is not stored when it declares more than 5 MB", async () => {
+      const { written } = await run("https://wger.de/media/x.jpg", () => ({
+        ok: true,
+        headers: new Headers({ "content-length": String(6 * 1024 * 1024) }),
+        arrayBuffer: async () => Buffer.from("x"),
+      }));
+      expect(written).toBe(false);
+    });
+  });
+
   it("prefers free-exercise-db over the wger fallback when both ids are set", async () => {
     tmpDir = mkdtempSync(join(tmpdir(), "liftr-ingest-images-"));
     const fetchMock = vi.fn(async (url: string) => {

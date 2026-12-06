@@ -26,6 +26,8 @@ import { fetchWithTimeout } from "./lib/fetchWithTimeout.js";
 const FREE_EXERCISE_DB_RAW =
   "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises";
 const WGER_API = "https://wger.de/api/v2";
+const WGER_MEDIA_HOST = "wger.de";
+const MAX_WGER_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** "transient" is worth a retry later, "missing" is not. */
 type FetchFailure = "missing" | "transient";
@@ -34,11 +36,36 @@ const failureFor = (status: number): FetchFailure => (status === 429 || status >
 
 const isMirrored = (file: string) => (statSync(file, { throwIfNoEntry: false })?.size ?? 0) > 0;
 
-/** Network errors are thrown, not returned. The file appears under its name only when complete. */
-async function downloadTo(url: string, destPath: string, signal?: AbortSignal): Promise<"ok" | FetchFailure> {
-  const res = await fetchWithTimeout(url, { signal });
+/** A url that wger's JSON names for a photo: https, the wger host, no credentials. */
+function isWgerMediaUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && url.hostname === WGER_MEDIA_HOST && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+/** `strict` is for a url that came from an answer of the network: no redirect, at most 5 MB, and a
+ *  failed request counts as transient. Other network errors are thrown, not returned. The file
+ *  appears under its name only when complete. */
+async function downloadTo(
+  url: string,
+  destPath: string,
+  signal?: AbortSignal,
+  strict = false,
+): Promise<"ok" | FetchFailure> {
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(url, strict ? { signal, redirect: "error" } : { signal });
+  } catch (err) {
+    if (strict && !signal?.aborted) return "transient";
+    throw err;
+  }
   if (!res.ok) return failureFor(res.status);
+  if (strict && Number(res.headers?.get("content-length") ?? "0") > MAX_WGER_IMAGE_BYTES) return "missing";
   const buf = Buffer.from(await res.arrayBuffer());
+  if (strict && buf.length > MAX_WGER_IMAGE_BYTES) return "missing";
   const part = `${destPath}.part`;
   try {
     await writeFile(part, buf);
@@ -51,10 +78,15 @@ async function downloadTo(url: string, destPath: string, signal?: AbortSignal): 
 }
 
 /** Like downloadTo, but a file that is there counts as done and running out of time as transient. */
-async function mirror(url: string, destPath: string, signal?: AbortSignal): Promise<"ok" | FetchFailure> {
+async function mirror(
+  url: string,
+  destPath: string,
+  signal?: AbortSignal,
+  strict = false,
+): Promise<"ok" | FetchFailure> {
   if (isMirrored(destPath)) return "ok";
   try {
-    return await downloadTo(url, destPath, signal);
+    return await downloadTo(url, destPath, signal, strict);
   } catch (err) {
     if (!signal?.aborted) throw err;
     return "transient";
@@ -78,7 +110,7 @@ async function fetchWgerImageUrl(
     if (!res.ok) return { failure: failureFor(res.status) };
     const data = (await res.json()) as WgerImageListResponse;
     const url = data.results[0]?.image;
-    return url ? { url } : { failure: "missing" };
+    return url && isWgerMediaUrl(url) ? { url } : { failure: "missing" };
   } catch {
     return { failure: "transient" };
   }
@@ -137,7 +169,7 @@ export async function ingestImages(
       }
 
       const lookup = await fetchWgerImageUrl(entry.wgerImageId, signal);
-      const result = "url" in lookup ? await mirror(lookup.url, dest, signal) : lookup.failure;
+      const result = "url" in lookup ? await mirror(lookup.url, dest, signal, true) : lookup.failure;
       if (result === "transient") transient++;
       if (result === "ok") {
         wgerOk++;
