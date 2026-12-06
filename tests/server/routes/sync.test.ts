@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { workouts, type LiftrDb } from "@liftr/db";
+import { eq } from "drizzle-orm";
+import { OWNER_USER_ID, routines, workouts, type LiftrDb } from "@liftr/db";
 import { registerSyncRoutes } from "~server/routes/sync.js";
 import { createTestApp } from "../helpers/testApp.js";
-import { insertTestExercise } from "../helpers/testDb.js";
+import { insertTestExercise, insertTestUser } from "../helpers/testDb.js";
 
 /**
  * HTTP-contract coverage only: see tests/server/services/syncService.test.ts for the exhaustive
@@ -43,6 +44,28 @@ describe("POST /api/sync", () => {
     const body = res.json();
     expect(body.results).toHaveLength(1);
     expect(body.results[0]).toMatchObject({ clientId: "client-1", status: "created", serverId: "workout-1" });
+  });
+
+  it("a foreign routine id is rejected", async () => {
+    const other = await insertTestUser(db);
+    const [foreign] = await db.insert(routines).values({ userId: other.id, name: "Not mine" }).returning();
+    const [own] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Mine" }).returning();
+    const start = (clientId: string, id: string, routineId: string) => ({
+      clientId,
+      type: "start_workout",
+      payload: { id, routineId, startedAt: "2026-01-01T10:00:00Z", exercises: [] },
+    });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/sync",
+      payload: { items: [start("c-foreign", "w-foreign", foreign!.id), start("c-own", "w-own", own!.id)] },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().results[0]).toMatchObject({ clientId: "c-foreign", status: "error", error: "unknown_routine" });
+    expect(res.json().results[1]).toMatchObject({ clientId: "c-own", status: "created" });
+    expect(await db.query.workouts.findFirst({ where: eq(workouts.id, "w-foreign") })).toBeUndefined();
+    expect((await db.query.workouts.findFirst({ where: eq(workouts.id, "w-own") }))?.routineId).toBe(own!.id);
   });
 
   it("applies multiple items in one batch, each surfaced in the results array", async () => {

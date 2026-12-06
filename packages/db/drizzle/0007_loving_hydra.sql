@@ -1,0 +1,1 @@
+ALTER TABLE `invite_codes` ADD `used_at` integer;

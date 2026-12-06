@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { OWNER_USER_ID, prs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, prs, routines, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import { registerWorkoutRoutes } from "~server/routes/workouts.js";
 import { createTestApp } from "../helpers/testApp.js";
 import { insertTestExercise, insertTestUser } from "../helpers/testDb.js";
@@ -49,6 +49,37 @@ describe("workout routes", () => {
 
       const rows = await db.query.workouts.findMany({ where: eq(workouts.clientId, "client-workout-2") });
       expect(rows).toHaveLength(1);
+    });
+
+    it("a foreign routine id is rejected", async () => {
+      const other = await insertTestUser(db);
+      const [foreign] = await db.insert(routines).values({ userId: other.id, name: "Not mine" }).returning();
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/workouts",
+        payload: { clientId: "client-foreign", routineId: foreign!.id, startedAt: "2026-01-01T10:00:00Z" },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toMatchObject({ error: "not_found" });
+      expect(await db.query.workouts.findMany({ where: eq(workouts.clientId, "client-foreign") })).toHaveLength(0);
+    });
+
+    it("rejects an unknown routine id and accepts the user's own", async () => {
+      const unknown = await app.inject({
+        method: "POST",
+        url: "/api/workouts",
+        payload: { clientId: "client-unknown", routineId: "does-not-exist", startedAt: "2026-01-01T10:00:00Z" },
+      });
+      expect(unknown.statusCode).toBe(404);
+
+      const [own] = await db.insert(routines).values({ userId: OWNER_USER_ID, name: "Mine" }).returning();
+      const ok = await app.inject({
+        method: "POST",
+        url: "/api/workouts",
+        payload: { clientId: "client-own", routineId: own!.id, startedAt: "2026-01-01T10:00:00Z" },
+      });
+      expect(ok.statusCode).toBe(201);
+      expect(ok.json().routineId).toBe(own!.id);
     });
 
     it("rejects a body missing the required clientId", async () => {

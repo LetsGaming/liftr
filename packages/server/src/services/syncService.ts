@@ -24,6 +24,7 @@ import {
 import { findAllRanks } from "../repositories/rankRepository.js";
 import { findAllSetsForXp } from "../repositories/xpRepository.js";
 import { creditStreak, findAllStreakDates } from "../repositories/streakRepository.js";
+import { findRoutineById } from "../repositories/routineRepository.js";
 import { readJsonSetting } from "../repositories/settingsRepository.js";
 import { advanceMesocycleInTransaction } from "./mesocycleService.js";
 import type { Profile } from "../routes/settings.js";
@@ -158,6 +159,11 @@ function applyStartWorkout(tx: DbClient, userId: string, item: StartWorkoutItem)
 
   if (missing.some((ex) => !findExerciseById(tx, ex.exerciseId).sync())) {
     return { clientId: item.clientId, status: "error", error: "unknown_exercise" };
+  }
+
+  const { routineId } = item.payload;
+  if (!existing && routineId && !findRoutineById(tx, userId, routineId).sync()) {
+    return { clientId: item.clientId, status: "error", error: "unknown_routine" };
   }
 
   if (!existing) {

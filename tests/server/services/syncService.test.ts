@@ -1045,7 +1045,7 @@ describe("applySyncBatch: late and out-of-order data", () => {
     expect(await currentWeek(routineId)).toBe(3);
   });
 
-  it("finish leaves another user's mesocycle alone", async () => {
+  it("a foreign routine id is rejected and its mesocycle stays alone", async () => {
     const other = await insertTestUser(db);
     const routineId = await insertRoutineWithCycle(other.id);
 
@@ -1054,7 +1054,8 @@ describe("applySyncBatch: late and out-of-order data", () => {
       finishItem("w1", "2026-01-01T11:00:00Z"),
     ]);
 
-    expect(results[1]!.status).toBe("created");
+    expect(results[0]).toMatchObject({ status: "error", error: "unknown_routine" });
+    expect(results[1]).toMatchObject({ status: "error", error: "unknown_workout" });
     expect(await currentWeek(routineId)).toBe(1);
   });
 });

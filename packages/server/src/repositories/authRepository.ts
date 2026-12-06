@@ -156,22 +156,27 @@ export async function createInviteCode(
 
 export function findValidInviteCode(db: LiftrDb, code: string) {
   return db.query.inviteCodes.findFirst({
-    where: and(eq(inviteCodes.code, code), gt(inviteCodes.expiresAt, new Date()), isNull(inviteCodes.usedByUserId)),
+    where: and(eq(inviteCodes.code, code), gt(inviteCodes.expiresAt, new Date()), isNull(inviteCodes.usedAt), isNull(inviteCodes.usedByUserId)),
   });
 }
 
-/** Conditional update: only claims the code if it hasn't already been redeemed by someone else.
- *  This closes a TOCTOU race between `findValidInviteCode` (check) and this call (act): two
- *  concurrent registrations against the same code can both pass the check, but only one of the
- *  two `redeemInviteCode` calls will actually affect a row here. Returns whether this call was the
- *  one that claimed it, via `.returning()` (idiomatic for this codebase: see `insertUser` above)
- *  rather than a driver-specific affected-row count. Callers MUST check the return value and treat
- *  `false` the same as an invalid code. */
+/** One conditional update that claims the code only while it is unused and unexpired, so of two
+ *  concurrent registrations on one code exactly one gets `true`. `usedAt` is never cleared: when the
+ *  member is deleted later, `usedByUserId` goes back to null but the code stays spent. Callers MUST
+ *  treat `false` as an invalid code. */
 export async function redeemInviteCode(db: LiftrDb, id: string, usedByUserId: string): Promise<boolean> {
+  const now = new Date();
   const rows = await db
     .update(inviteCodes)
-    .set({ usedByUserId })
-    .where(and(eq(inviteCodes.id, id), isNull(inviteCodes.usedByUserId)))
+    .set({ usedByUserId, usedAt: now })
+    .where(
+      and(
+        eq(inviteCodes.id, id),
+        isNull(inviteCodes.usedAt),
+        isNull(inviteCodes.usedByUserId),
+        gt(inviteCodes.expiresAt, now),
+      ),
+    )
     .returning({ id: inviteCodes.id });
   return rows.length > 0;
 }

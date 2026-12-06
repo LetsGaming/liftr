@@ -193,4 +193,24 @@ describe("invite codes", () => {
     const row = await db.query.inviteCodes.findFirst({ where: (t, { eq }) => eq(t.id, found!.id) });
     expect(row?.usedByUserId).toBe(first.id);
   });
+
+  it("keeps a redeemed code spent after the member who used it is deleted", async () => {
+    await createInviteCode(db, { code: "GONECODE", createdByUserId: OWNER_USER_ID, expiresAt: new Date(Date.now() + 86_400_000) });
+    const found = await findValidInviteCode(db, "GONECODE");
+    const member = await insertUser(db, { username: "gina", name: "Gina", role: "member", passwordHash: "x:y" });
+    await redeemInviteCode(db, found!.id, member.id);
+    await deleteUser(db, member.id);
+
+    expect(await findValidInviteCode(db, "GONECODE")).toBeUndefined();
+    const row = await db.query.inviteCodes.findFirst({ where: (t, { eq }) => eq(t.id, found!.id) });
+    expect(row?.usedAt).toBeInstanceOf(Date);
+    expect(await redeemInviteCode(db, found!.id, OWNER_USER_ID)).toBe(false);
+  });
+
+  it("does not redeem an expired code", async () => {
+    await createInviteCode(db, { code: "LATECODE", createdByUserId: OWNER_USER_ID, expiresAt: new Date(Date.now() - 1000) });
+    const row = await db.query.inviteCodes.findFirst({ where: (t, { eq }) => eq(t.code, "LATECODE") });
+    const member = await insertUser(db, { username: "hank", name: "Hank", role: "member", passwordHash: "x:y" });
+    expect(await redeemInviteCode(db, row!.id, member.id)).toBe(false);
+  });
 });

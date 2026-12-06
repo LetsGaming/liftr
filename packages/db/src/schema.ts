@@ -100,9 +100,13 @@ export const inviteCodes = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-    /** Null until redeemed. A code is single-use: the register route checks this is null before
-     *  accepting it, then sets it in the same operation that creates the new user. */
+    /** Null until redeemed. Set to null again when that user is deleted, so it cannot tell
+     *  whether a code is spent: `usedAt` does. */
     usedByUserId: text("used_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Null until redeemed, and never cleared. A code is single-use: redemption is one conditional
+     *  update that needs this and `usedByUserId` to be null. Codes redeemed before this column
+     *  existed have only `usedByUserId`, which still marks them spent while their user exists. */
+    usedAt: integer("used_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("invite_codes_code_idx").on(t.code)],

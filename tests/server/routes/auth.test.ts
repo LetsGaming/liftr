@@ -7,7 +7,7 @@ import { registerAuthRoutes } from "~server/routes/auth.js";
 import { requireAuth } from "~server/auth.js";
 import { createTestDb } from "../helpers/testDb.js";
 import { hashPassword } from "~server/lib/passwords.js";
-import { createInviteCode, findUserByUsername, setUserPassword } from "~server/repositories/authRepository.js";
+import { createInviteCode, deleteUser, findUserByUsername, setUserPassword } from "~server/repositories/authRepository.js";
 
 let db: LiftrDb;
 
@@ -163,6 +163,36 @@ describe("POST /api/auth/register", () => {
     await app.inject({ method: "POST", url: "/api/auth/register", payload: { code: "ABCD2345", username: "first", password: "memberpass1" } });
     const res = await app.inject({ method: "POST", url: "/api/auth/register", payload: { code: "ABCD2345", username: "second", password: "memberpass1" } });
     expect(res.statusCode).toBe(400);
+  });
+
+  it("a removed member cannot reuse a code", async () => {
+    const app = await buildApp(db);
+    const expiresAt = new Date(Date.now() + 86_400_000);
+    await createInviteCode(db, { code: "ABCD2345", createdByUserId: "00000000-0000-4000-8000-000000000001", expiresAt });
+    await createInviteCode(db, { code: "EFGH6789", createdByUserId: "00000000-0000-4000-8000-000000000001", expiresAt });
+    const first = await app.inject({ method: "POST", url: "/api/auth/register", payload: { code: "ABCD2345", username: "first", password: "memberpass1" } });
+    expect(first.statusCode).toBe(200);
+    const member = await findUserByUsername(db, "first");
+    await deleteUser(db, member!.id);
+
+    const again = await app.inject({ method: "POST", url: "/api/auth/register", payload: { code: "ABCD2345", username: "first", password: "memberpass1" } });
+    expect(again.statusCode).toBe(400);
+    expect(again.json()).toEqual({ error: "invalid_invite_code" });
+    expect(await findUserByUsername(db, "first")).toBeUndefined();
+
+    const other = await app.inject({ method: "POST", url: "/api/auth/register", payload: { code: "EFGH6789", username: "second", password: "memberpass1" } });
+    expect(other.statusCode).toBe(200);
+  });
+
+  it("lets only one of two concurrent registrations use a code", async () => {
+    const app = await buildApp(db);
+    await createInviteCode(db, { code: "ABCD2345", createdByUserId: "00000000-0000-4000-8000-000000000001", expiresAt: new Date(Date.now() + 86_400_000) });
+    const results = await Promise.all(
+      ["one", "two"].map((username) =>
+        app.inject({ method: "POST", url: "/api/auth/register", payload: { code: "ABCD2345", username, password: "memberpass1" } }),
+      ),
+    );
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 400]);
   });
 
   it("rejects a duplicate username", async () => {

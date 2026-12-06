@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AppDb } from "../db.js";
 import { NotFoundError } from "../lib/errors.js";
+import { findRoutineById } from "../repositories/routineRepository.js";
 import {
   findWorkoutById,
   findWorkoutByClientId,
@@ -35,6 +36,8 @@ export function registerWorkoutRoutes(app: ZodFastifyInstance, db: AppDb) {
 
     const existing = await findWorkoutByClientId(db, req.userId, body.clientId);
     if (existing) return existing;
+
+    if (body.routineId && !(await findRoutineById(db, req.userId, body.routineId))) throw new NotFoundError();
 
     const workout = await insertWorkout(db, req.userId, {
       clientId: body.clientId,
