@@ -65,8 +65,7 @@ const overallRank = useOverallRankStore();
 const historyStore = useHistoryStore();
 const { exerciseName } = useStartRoutine();
 
-const restTrigger = ref(0);
-/** Which rest duration RestTimer should run for next, set by logSet() from whatever
+/** The duration RestTimer shows while no rest runs, set by logSet() from whatever
  *  store.logCurrentSet() decided (between-set vs after-exercise pauses can differ). */
 const restSeconds = ref(90);
 /** Which of the three rest states logCurrentSet() just produced: 'between-sets'/
@@ -163,6 +162,13 @@ const { finishedCanvas, sharingFinished, shareFinished, copyingFinished, copyFin
 
 const { toast } = useToast();
 const canCopyShareImage = canCopyToClipboard();
+async function onShare() {
+  try {
+    await shareFinished();
+  } catch {
+    toast(t("shareCard.shareFailed"));
+  }
+}
 async function onCopyFinished() {
   const ok = await copyFinished();
   toast(ok ? t("workout.toast.copied") : t("workout.toast.copyFailed"));
@@ -395,18 +401,14 @@ async function logSet() {
   if (restDuration != null) {
     restSeconds.value = restDuration;
     restKind.value = wasLastUnloggedSet ? "after-exercise" : "between-sets";
-    restTrigger.value += 1;
   } else if (set && reps > 0) {
-    // Mid-superset round-robin: the round hasn't wrapped yet, so there's genuinely no rest to
-    // run. Still bump the trigger so RestTimer.vue can render its distinct "no rest" state
-    // instead of silently doing nothing: RestTimer.vue renders three distinct rest states.
+    // Mid-superset round-robin: the round hasn't wrapped yet, so there's no rest to run.
     //
     // Guarded on set && reps > 0 (snapshotted *before* the await above) so a double-tap that
     // lands on logCurrentSet()'s other null-return cases: no current set, or its belt-and-
     // braces reps<=0 guard: can't masquerade as this case and stomp a real rest state that the
     // first tap just set.
     restKind.value = "superset-continue";
-    restTrigger.value += 1;
   }
 
   if (set) {
@@ -516,7 +518,7 @@ const WORKOUT_RUNS_TABS = computed(() => [
           <StatTile :value="finishedSummary.setCount" :label="t('workout.finished.setsLabel')" />
         </div>
 
-        <Button size="lg" block :disabled="sharingFinished" @click="shareFinished">
+        <Button size="lg" block :disabled="sharingFinished" @click="onShare">
           <template v-if="sharingFinished">{{ t("workout.finished.creatingImage") }}</template>
           <template v-else><AppIcon name="share" /> {{ t("workout.finished.shareImage") }}</template>
         </Button>
@@ -667,7 +669,7 @@ const WORKOUT_RUNS_TABS = computed(() => [
             {{ store.currentSet.notes ? t("workout.notePrefix", { note: store.currentSet.notes }) : t("workout.noteLabel") }}
           </button>
         </div>
-        <RestTimer :trigger="restTrigger" :seconds="restSeconds" :rest-kind="restKind" />
+        <RestTimer :seconds="restSeconds" :rest-kind="restKind" />
 
         <div ref="logSetWrapRef" class="log-set-wrap">
           <template v-if="store.currentSet">

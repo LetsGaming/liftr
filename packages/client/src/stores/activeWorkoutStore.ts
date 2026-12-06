@@ -6,7 +6,6 @@
  * A workout belongs to the scope that started it (lib/ownerScope.ts), and only one tab writes it
  * (lib/tabLock.ts). `otherTab` is true while this tab must not.
  */
-import { LocalNotifications } from "@capacitor/local-notifications";
 import {
   clampReps,
   clampWeightKg,
@@ -20,8 +19,9 @@ import {
 import { defineStore } from "pinia";
 import { t } from "../i18n";
 import { clearActiveWorkout, loadActiveWorkout, saveActiveWorkout } from "../lib/idb";
+import { requestNotificationPermission } from "../lib/notificationPermission";
 import { recordScope, resolveScope, scopedKey } from "../lib/ownerScope";
-import { isNative } from "../lib/platform";
+import { cancelRestAlert, scheduleRestAlert } from "../lib/restAlert";
 import { setKindLabel } from "../lib/setKindLabels";
 import { computeAdvanceAfterLog } from "../lib/supersetAdvance";
 import { claimWriter, lostWriter, releaseWriter } from "../lib/tabLock";
@@ -72,6 +72,12 @@ export interface ActiveExercise {
   restAfterExerciseSeconds: number;
 }
 
+/** The running rest. The end time is the only state, so the countdown also survives a restart. */
+export interface Rest {
+  endsAt: number;
+  totalSeconds: number;
+}
+
 interface ActiveWorkoutState {
   workoutId: string | null;
   routineId: string | null;
@@ -85,6 +91,7 @@ interface ActiveWorkoutState {
    *  `enqueueAndAwaitFlush` payload, the same offline-safe path as everything else in this
    *  loop, rather than a second online-only PATCH call after finish. */
   workoutNotes: string | null;
+  rest: Rest | null;
   /** True while finish() runs. The finish item is queued by then, so nothing may add to the
    *  session or store it again. */
   finishing: boolean;
@@ -149,6 +156,15 @@ function persist(state: ActiveWorkoutState) {
   void saveActiveWorkout(snapshot(state), scope);
 }
 
+function alertAtRestEnd(rest: Rest) {
+  if (rest.endsAt <= Date.now()) return;
+  void scheduleRestAlert(
+    rest.endsAt,
+    t("workoutUi.restTimer.notificationTitle"),
+    t("workoutUi.restTimer.notificationBody"),
+  );
+}
+
 /** Lightweight structural guard for loadActiveWorkout(): catches a persisted value from an
  *  older app version whose shape has since drifted (a missing/renamed field, a value saved
  *  before `exercises` was even an array) so restore() falls back to "nothing saved" instead of
@@ -206,6 +222,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
     currentExerciseIndex: 0,
     exercises: [],
     workoutNotes: null,
+    rest: null,
     finishing: false,
     scope: "",
     otherTab: false,
@@ -270,6 +287,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
 
     /** Drops the workout from memory, so the next session cannot take it over. It stays stored. */
     endSession() {
+      void cancelRestAlert();
       this.$reset();
       releaseWriter();
     },
@@ -317,7 +335,10 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         }
         // Workout-level notes: same undefined-backfill reasoning as above.
         if (saved.workoutNotes === undefined) saved.workoutNotes = null;
+        if (saved.rest === undefined) saved.rest = null;
         this.$patch({ ...saved, finishing: false, scope, otherTab: !writer });
+        // A force stop or a reload drops the alert. Only the writing tab sets it again.
+        if (writer && this.rest) alertAtRestEnd(this.rest);
       }
     },
 
@@ -332,14 +353,8 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
     async start(routineId: string | null, routineName: string, inputs: StartExerciseInput[]): Promise<boolean> {
       if (await this.refusesStart()) return false;
 
-      // Requested lazily on the first real engagement, not on page load, to avoid a naggy
-      // permission popup before the user has done anything. RestTimer.vue's Notification call
-      // was previously a dead branch since nothing requested this; closes that gap.
-      if (isNative()) {
-        void LocalNotifications.requestPermissions();
-      } else if (typeof Notification !== "undefined" && Notification.permission === "default") {
-        void Notification.requestPermission();
-      }
+      // Requested on the first real use, not on page load, for the rest alert.
+      void requestNotificationPermission();
 
       // A session can end while the caller prepares the workout.
       let scope = recordScope();
@@ -372,6 +387,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         pausedAt: null,
         totalPausedMs: 0,
         currentExerciseIndex: 0,
+        rest: null,
         finishing: false,
         exercises: inputs.map((input) => {
           const workoutExerciseId = crypto.randomUUID();
@@ -558,8 +574,31 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         this.currentExerciseIndex = nextIndex;
         persist(this.$state);
       }
+      // No set is left after the last one, so no screen shows a rest and no alert may follow.
+      if (restSeconds === null || this.allSetsLogged) this.clearRest();
+      else this.startRest(restSeconds, set.loggedAt);
 
       return restSeconds;
+    },
+
+    /** Replaces a running rest and its alert. */
+    startRest(seconds: number, from = Date.now()) {
+      if (!this.workoutId || this.finishing || writesElsewhere(this.$state)) return;
+      this.rest = { endsAt: from + seconds * 1000, totalSeconds: seconds };
+      alertAtRestEnd(this.rest);
+      persist(this.$state);
+    },
+
+    /** For when the alert can now be set more precisely. */
+    rescheduleRestAlert() {
+      if (this.rest && !writesElsewhere(this.$state)) alertAtRestEnd(this.rest);
+    },
+
+    clearRest() {
+      if (!this.rest || writesElsewhere(this.$state)) return;
+      this.rest = null;
+      void cancelRestAlert();
+      persist(this.$state);
     },
 
     /** Inserts a 40/60/80% ramp ahead of the working sets, based on the first set's target weight. */
@@ -676,6 +715,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
      */
     async cancelWorkout() {
       if (this.finishing || writesElsewhere(this.$state)) return;
+      this.clearRest();
       await clearActiveWorkout(ownScope(this.$state));
       this.$reset();
       releaseWriter();
@@ -705,6 +745,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       const workoutId = this.workoutId;
 
       const sync = useSyncStore();
+      this.clearRest();
       this.finishing = true;
       let result;
       try {

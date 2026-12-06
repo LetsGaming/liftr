@@ -1,157 +1,172 @@
 // @vitest-environment jsdom
 //
-// RestTimer counts down on a plain setInterval; vi.useFakeTimers() drives that deterministically.
-// Capacitor.isNativePlatform() genuinely returns false under jsdom (no native runtime present,
-// same as production running in a browser (see @capacitor/core's own getPlatform(), which falls
-// back to 'web'), so the LocalNotifications branch is naturally never taken and needs no mocking;
-// only the browser Notification API (which jsdom doesn't implement) is stubbed, as a plain global.
+// RestTimer shows the rest stored in the workout store. The end time is the only state, so fake
+// timers drive both the countdown and the alert. The native alert module is mocked.
+import { mount } from "@vue/test-utils";
+import { createPinia, setActivePinia, type Pinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const alert = vi.hoisted(() => ({
+  scheduleRestAlert: vi.fn(),
+  cancelRestAlert: vi.fn(),
+  restAlertMayBeLate: vi.fn(),
+  allowExactRestAlerts: vi.fn(),
+}));
+vi.mock("~client/lib/restAlert", () => alert);
+vi.mock("~client/lib/idb", () => ({
+  saveActiveWorkout: vi.fn(),
+  loadActiveWorkout: vi.fn(),
+  clearActiveWorkout: vi.fn(),
+}));
+
 import RestTimer from "~client/components/workout/RestTimer.vue";
-import { mountWithProviders } from "../../helpers/mountWithProviders";
+import { i18n } from "~client/i18n";
+import { useActiveWorkoutStore } from "~client/stores/activeWorkoutStore";
 
-let notificationCtor: ReturnType<typeof vi.fn>;
+type Props = InstanceType<typeof RestTimer>["$props"];
 
-function stubNotification(permission: "granted" | "denied" | "default") {
-  notificationCtor = vi.fn();
-  class FakeNotification {
-    static permission = permission;
-    constructor(title: string, options?: NotificationOptions) {
-      notificationCtor(title, options);
-    }
-  }
-  vi.stubGlobal("Notification", FakeNotification);
-}
+let pinia: Pinia;
+let store: ReturnType<typeof useActiveWorkoutStore>;
+
+const render = (props: Partial<Props> = {}) =>
+  mount(RestTimer, { props: { seconds: 90, restKind: "between-sets", ...props }, global: { plugins: [pinia, i18n] } });
 
 beforeEach(() => {
   vi.useFakeTimers();
-  stubNotification("denied");
+  vi.resetAllMocks();
+  alert.restAlertMayBeLate.mockResolvedValue(false);
+  i18n.global.locale.value = "de";
+  pinia = createPinia();
+  setActivePinia(pinia);
+  store = useActiveWorkoutStore();
+  store.$patch({ workoutId: "w-1", startedAt: Date.now() });
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
 });
 
 describe("RestTimer", () => {
-  it("shows the idle display (mm:ss of the configured seconds) before any trigger fires", () => {
-    const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, seconds: 90, restKind: "between-sets" } });
+  it("shows the configured seconds before a rest starts", () => {
+    const wrapper = render();
 
     expect(wrapper.find(".ring i").text()).toBe("1:30");
     expect(wrapper.find(".meta span").text()).toBe("startet nach dem Satz");
   });
 
-  it("defaults to 90 seconds when seconds is omitted", () => {
-    const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, restKind: "between-sets" } });
+  it("counts down to the stored end time", async () => {
+    const wrapper = render({ seconds: 10 });
 
-    expect(wrapper.find(".ring i").text()).toBe("1:30");
-  });
-
-  it("starts counting down when trigger increases past 0", async () => {
-    const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, seconds: 10, restKind: "between-sets" } });
-
-    await wrapper.setProps({ trigger: 1 });
-    expect(wrapper.find(".ring i").text()).toBe("0:10");
-    expect(wrapper.find(".meta span").text()).toBe("läuft…");
-
+    store.startRest(10);
     await vi.advanceTimersByTimeAsync(3000);
+
     expect(wrapper.find(".ring i").text()).toBe("0:07");
+    expect(wrapper.find(".meta span").text()).toBe("läuft…");
   });
 
-  it("does not start (or restart) when trigger is set to 0 or a non-positive value", async () => {
-    const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, seconds: 10, restKind: "between-sets" } });
+  it("the timer survives a tab change", async () => {
+    const first = render();
+    store.startRest(90);
+    await vi.advanceTimersByTimeAsync(10_000);
+    first.unmount();
 
-    await wrapper.setProps({ trigger: -1 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    const second = render();
 
-    expect(wrapper.find(".meta span").text()).toBe("startet nach dem Satz");
+    expect(second.find(".ring i").text()).toBe("1:00");
+    expect(alert.cancelRestAlert).not.toHaveBeenCalled();
   });
 
-  it("reaches zero, stops, marks justFinished (ring-done pulse), and fires a browser notification when permitted", async () => {
-    stubNotification("granted");
-    const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, seconds: 3, restKind: "between-sets" } });
+  it("is idle with a pulse once the rest is over", async () => {
+    const wrapper = render({ seconds: 3 });
 
-    await wrapper.setProps({ trigger: 1 });
+    store.startRest(3);
     await vi.advanceTimersByTimeAsync(3000);
 
-    // running flipped back to false once it stops, so the readout reverts to the idle
-    // "configured seconds" display, not the just-reached 0.
     expect(wrapper.find(".ring i").text()).toBe("0:03");
     expect(wrapper.find(".meta span").text()).toBe("startet nach dem Satz");
     expect(wrapper.find(".ring").classes()).toContain("ring-done");
-    expect(notificationCtor).toHaveBeenCalledWith("Pause vorbei", { body: "Zeit für den nächsten Satz." });
   });
 
-  it("does not fire a browser notification when permission was never granted", async () => {
-    stubNotification("denied");
-    const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, seconds: 3, restKind: "between-sets" } });
+  it("shows no pulse for a rest that ended while it was not shown", async () => {
+    store.startRest(3);
+    await vi.advanceTimersByTimeAsync(10_000);
 
-    await wrapper.setProps({ trigger: 1 });
-    await vi.advanceTimersByTimeAsync(3000);
+    const wrapper = render();
 
-    expect(notificationCtor).not.toHaveBeenCalled();
-  });
-
-  it("clicking the skip button stops the countdown early", async () => {
-    const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, seconds: 30, restKind: "between-sets" } });
-
-    await wrapper.setProps({ trigger: 1 });
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(wrapper.find(".meta span").text()).toBe("läuft…");
-
-    await wrapper.find(".skip-btn").trigger("click");
-
+    expect(wrapper.find(".ring").classes()).not.toContain("ring-done");
     expect(wrapper.find(".meta span").text()).toBe("startet nach dem Satz");
-    // Notification only fires from the interval's own zero-crossing, not from skip()'s stop().
-    expect(notificationCtor).not.toHaveBeenCalled();
   });
 
-  it("re-reads the seconds prop fresh on every trigger, instead of caching the first value", async () => {
-    const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, seconds: 60, restKind: "between-sets" } });
+  it("restarts from the top for a new rest", async () => {
+    const wrapper = render();
+    store.startRest(10);
+    await vi.advanceTimersByTimeAsync(5000);
 
-    await wrapper.setProps({ trigger: 1 });
-    expect(wrapper.find(".ring i").text()).toBe("1:00");
+    store.startRest(20);
+    await vi.advanceTimersByTimeAsync(0);
 
-    // Different exercise's configured rest duration takes effect on the *next* trigger.
-    await wrapper.setProps({ seconds: 20, trigger: 2 });
     expect(wrapper.find(".ring i").text()).toBe("0:20");
   });
 
-  it("a fresh trigger while already running restarts the countdown from the top", async () => {
-    const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, seconds: 10, restKind: "between-sets" } });
-
-    await wrapper.setProps({ trigger: 1 });
+  it("skip cancels it", async () => {
+    const wrapper = render();
+    store.startRest(30);
     await vi.advanceTimersByTimeAsync(5000);
-    expect(wrapper.find(".ring i").text()).toBe("0:05");
 
-    await wrapper.setProps({ trigger: 2 }); // e.g. another set logged before this one finished
-    expect(wrapper.find(".ring i").text()).toBe("0:10");
+    await wrapper.find(".skip-btn").trigger("click");
+
+    expect(alert.cancelRestAlert).toHaveBeenCalledOnce();
+    expect(store.rest).toBeNull();
+    expect(wrapper.find(".meta span").text()).toBe("startet nach dem Satz");
+    expect(wrapper.find(".ring").classes()).not.toContain("ring-done");
   });
 
-  describe("restKind: 'superset-continue'", () => {
-    it("renders the compact acknowledged state instead of the ring/countdown/skip", async () => {
-      const wrapper = mountWithProviders(RestTimer, {
-        props: { trigger: 0, seconds: 90, restKind: "superset-continue" },
-      });
+  it("offers exact alerts during a rest if Android may be late, and sets the alert again", async () => {
+    alert.restAlertMayBeLate.mockResolvedValue(true);
+    const wrapper = render();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find(".late-note").classes()).toContain("late-note-hidden");
 
-      await wrapper.setProps({ trigger: 1 });
+    store.startRest(90);
+    await vi.advanceTimersByTimeAsync(0);
+    alert.restAlertMayBeLate.mockResolvedValue(false);
+    alert.scheduleRestAlert.mockClear();
+    await wrapper.find(".late-note button").trigger("click");
+    await vi.advanceTimersByTimeAsync(0);
 
-      expect(wrapper.find(".rest-timer-continue").exists()).toBe(true);
-      expect(wrapper.find(".ring").exists()).toBe(false);
-      expect(wrapper.find(".skip-btn").exists()).toBe(false);
-      expect(wrapper.text()).toContain("Weiter im Superset");
-      expect(wrapper.text()).toContain("keine Pause");
-    });
+    expect(alert.allowExactRestAlerts).toHaveBeenCalledOnce();
+    expect(alert.scheduleRestAlert).toHaveBeenCalledOnce();
+    expect(wrapper.find(".late-note").exists()).toBe(false);
+  });
 
-    it("stops any in-flight countdown instead of starting a new one", async () => {
-      const wrapper = mountWithProviders(RestTimer, { props: { trigger: 0, seconds: 10, restKind: "between-sets" } });
-      await wrapper.setProps({ trigger: 1 });
-      await vi.advanceTimersByTimeAsync(3000);
-      expect(wrapper.find(".meta span").text()).toBe("läuft…");
+  it("keeps the room of the note when no rest runs, so the save button below does not move", async () => {
+    alert.restAlertMayBeLate.mockResolvedValue(true);
+    const wrapper = render();
+    store.startRest(3);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find(".late-note").classes()).not.toContain("late-note-hidden");
 
-      // Next set was mid-superset: no rest to count down.
-      await wrapper.setProps({ trigger: 2, restKind: "superset-continue" });
+    await vi.advanceTimersByTimeAsync(3000);
 
-      expect(wrapper.find(".rest-timer-continue").exists()).toBe(true);
-      expect(wrapper.find(".ring").exists()).toBe(false);
-    });
+    expect(wrapper.find(".late-note").classes()).toContain("late-note-hidden");
+  });
+
+  it("shows no note if the alert is on time", async () => {
+    const wrapper = render();
+    store.startRest(90);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(wrapper.find(".late-note").exists()).toBe(false);
+  });
+
+  it("shows the compact state for 'superset-continue'", () => {
+    const wrapper = render({ restKind: "superset-continue" });
+
+    expect(wrapper.find(".rest-timer-continue").exists()).toBe(true);
+    expect(wrapper.find(".ring").exists()).toBe(false);
+    expect(wrapper.find(".skip-btn").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Weiter im Superset");
+    expect(wrapper.text()).toContain("keine Pause");
   });
 });

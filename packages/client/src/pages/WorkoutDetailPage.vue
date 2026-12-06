@@ -15,6 +15,7 @@ import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { useConfirmTap } from "../composables/useConfirmTap";
 import { useExerciseName } from "../composables/useExerciseName";
+import { useToast } from "../composables/useToast";
 import { formatDateLong, formatDurationMinutes } from "../lib/format";
 import { canvasToBlob, drawWorkoutCard, shareOrDownloadBlob } from "../lib/shareCard";
 import AppIcon from "../components/base/AppIcon.vue";
@@ -47,6 +48,7 @@ const loading = ref(true);
 const detail = ref<WorkoutDetail | null>(null);
 const shareCanvas = ref<HTMLCanvasElement | null>(null);
 const sharing = ref(false);
+const { toast } = useToast();
 const deleting = ref(false);
 
 /** Deletion reverses LP server-side (routes/workouts.ts recomputes every touched exercise's
@@ -137,6 +139,8 @@ async function share() {
     await drawWorkoutCard(shareCanvas.value, model);
     const blob = await canvasToBlob(shareCanvas.value);
     if (blob) await shareOrDownloadBlob(blob, `liftr-workout-${d.id.slice(0, 8)}.png`, t("workoutDetailPage.shareTitle"));
+  } catch {
+    toast(t("shareCard.shareFailed"));
   } finally {
     sharing.value = false;
   }

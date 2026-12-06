@@ -8,9 +8,9 @@
  */
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { Geolocation, type Position } from "@capacitor/geolocation";
-import { LocalNotifications } from "@capacitor/local-notifications";
 import { t } from "../i18n";
 import { deleteLiveRunFixes, loadLiveRunFixes, saveLiveRunFix } from "./idb";
+import { requestNotificationPermission } from "./notificationPermission";
 import { isAndroid } from "./platform";
 
 export interface RawFix {
@@ -88,17 +88,6 @@ async function requestLocationPermission({ precise }: { precise: boolean }) {
   else if (state.location !== "denied") return;
   if (!granted(state)) {
     throw new RecorderError(state.coarseLocation === "granted" ? "precise_location_needed" : "permission_denied");
-  }
-}
-
-/** Without this permission, Android 13 and newer hide the recording notification. The recording
- *  works either way, so nothing here stops a start. */
-async function requestNotificationPermission() {
-  try {
-    const { display } = await LocalNotifications.checkPermissions();
-    if (display === "prompt") await LocalNotifications.requestPermissions();
-  } catch (err) {
-    console.warn("requesting the notification permission failed", err);
   }
 }
 

@@ -1,8 +1,11 @@
+// @vitest-environment jsdom
+// i18n.ts reads localStorage when it loads.
+//
 // useWorkoutShareCard.ts wraps ~client/lib/shareCard (canvas drawing + native share/clipboard),
 // which already has its own dedicated tests (tests/client/lib/shareCard.test.ts). It is mocked
 // here so these tests exercise only this composable's own orchestration: building the card model from
 // the finish flow's refs, the busy-flag bookkeeping, and each method's early-return guards. No
-// lifecycle hooks/injections here, so no component host or jsdom is needed.
+// lifecycle hooks/injections here, so no component host is needed.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import type { WorkoutCardTier, WorkoutCardTopRankUp } from "@liftr/shared";
@@ -27,6 +30,7 @@ vi.mock("~client/lib/shareCard", () => ({
 }));
 
 import { useWorkoutShareCard } from "~client/composables/useWorkoutShareCard";
+import { i18n } from "~client/i18n";
 
 const summary: FinishedSummary = {
   routineName: "Push Day",
@@ -43,12 +47,13 @@ const rankUps: RankUpSummary[] = [
 ];
 
 // drawWorkoutCard/canvasToBlob are both mocked above, so the composable never actually touches
-// this as a real canvas: a bare object stands in fine and keeps this file off jsdom.
+// this as a real canvas: a bare object stands in fine.
 function makeCanvas(): HTMLCanvasElement {
   return {} as HTMLCanvasElement;
 }
 
 beforeEach(() => {
+  i18n.global.locale.value = "de";
   drawWorkoutCardMock.mockClear().mockResolvedValue(undefined);
   canvasToBlobMock.mockReset();
   copyBlobToClipboardMock.mockReset();

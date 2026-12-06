@@ -6,6 +6,7 @@
  */
 import { ref, type Ref } from "vue";
 import type { WorkoutCardModel, WorkoutCardTier, WorkoutCardTopRankUp } from "@liftr/shared";
+import { t } from "../i18n";
 import { formatDateLong } from "../lib/format";
 import { canvasToBlob, copyBlobToClipboard, drawWorkoutCard, shareOrDownloadBlob } from "../lib/shareCard";
 import type { RankUpSummary } from "../components/workout/FinishSequence.vue";
@@ -58,7 +59,7 @@ export function useWorkoutShareCard(
     try {
       await drawWorkoutCard(finishedCanvas.value, buildCardModel(s, sessionRankUps.value, tier.value, topRankUp.value));
       const blob = await canvasToBlob(finishedCanvas.value);
-      if (blob) await shareOrDownloadBlob(blob, "liftr-workout.png", "Mein Liftr-Workout");
+      if (blob) await shareOrDownloadBlob(blob, "liftr-workout.png", t("shareCard.shareTitle"));
     } finally {
       sharingFinished.value = false;
     }

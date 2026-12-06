@@ -267,6 +267,7 @@ profile:
     hint: "All workouts, sets, runs and body weight as CSV in one ZIP file: readable without Liftr."
     creating: "Creating…"
     download: Download backup
+    shareTitle: My Liftr backup
   about:
     attributions: "Sources & Licenses →"
 recordsPage:
@@ -843,6 +844,8 @@ workoutUi:
     running: "running…"
     waitingToStart: starts after the set
     skip: Skip
+    lateNote: Android often reports the end of a rest late.
+    allowExact: Allow exact alerts
 shell:
   serverGate:
     prompt: Which server should the app connect to?
@@ -1115,6 +1118,8 @@ tiers:
   expert: EXPERT
   apex: APEX
 shareCard:
+  shareTitle: My Liftr workout
+  shareFailed: Sharing did not work.
   prsLabel: PRs
   trainedMuscles: "MUSCLES TRAINED"
   level: "Level {level}"

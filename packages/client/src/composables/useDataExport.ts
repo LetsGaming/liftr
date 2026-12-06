@@ -5,12 +5,11 @@
  * opens (there'd be nowhere to attach the auth header). Extracted out of ProfilePage.vue, which
  * mixed six+ unrelated settings concerns together.
  *
- * Handing the blob to `shareOrDownloadBlob` (native share sheet, then a real "Save As" dialog on
- * desktop, `<a download>` only as a last resort) rather than clicking a plain `<a download>`
- * ourselves, since Capacitor's Android WebView is known to silently drop blob: downloads triggered
- * that way, so a bare `<a download>` here would fail exactly where this matters most.
+ * The blob goes to `shareOrDownloadBlob`, never to a plain `<a download>`: the Android web view
+ * drops downloads of blob: URLs.
  */
 import { ref } from "vue";
+import { t } from "../i18n";
 import { shareOrDownloadBlob } from "../lib/shareCard";
 import { fetchExportZip } from "../services/exportService";
 
@@ -23,7 +22,7 @@ export function useDataExport() {
     exportError.value = "";
     try {
       const blob = await fetchExportZip();
-      await shareOrDownloadBlob(blob, `liftr-export-${new Date().toISOString().slice(0, 10)}.zip`, "Mein Liftr-Backup");
+      await shareOrDownloadBlob(blob, `liftr-export-${new Date().toISOString().slice(0, 10)}.zip`, t("profile.export.shareTitle"));
     } catch (err) {
       exportError.value = err instanceof Error ? err.message : "Export fehlgeschlagen";
     } finally {

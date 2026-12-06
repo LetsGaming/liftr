@@ -19,6 +19,8 @@
  * centered headline section, so "rank and level" reads as a badge, not the headline: freeing
  * vertical space for the trained-muscle figures and exercise grid.
  */
+import { shareFileNatively } from "./nativeShare";
+import { isNative } from "./platform";
 import {
   CARD_DIMENSIONS,
   chooseCardSize,
@@ -755,14 +757,15 @@ interface FileSystemFileHandleLike {
 type WindowWithSavePicker = Window & { showSaveFilePicker?: (opts?: SaveFilePickerOptions) => Promise<FileSystemFileHandleLike> };
 
 /**
- * navigator.share() with a Files payload where supported (mobile: this is a PWA/Capacitor
- * build, so that's the primary target). Desktop has no such share sheet, but Chromium desktop
+ * In the Android app: the system share sheet. In a browser: navigator.share() with a Files payload where supported. Desktop has no such share sheet, but Chromium desktop
  * does support the File System Access API's showSaveFilePicker(): a real "Save As" dialog with
  * a destination picker, instead of always silently dropping into the browser's default downloads
  * folder. Falls back to the plain `<a download>` blob-click for anything without either API
  * (Firefox, Safari).
  */
 export async function shareOrDownloadBlob(blob: Blob, filename: string, shareTitle: string): Promise<void> {
+  if (isNative()) return shareFileNatively(blob, filename, shareTitle);
+
   const file = new File([blob], filename, { type: blob.type });
   const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
   if (nav.canShare?.({ files: [file] }) && navigator.share) {

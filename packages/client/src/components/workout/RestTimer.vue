@@ -1,91 +1,71 @@
 <script setup lang="ts">
 /**
- * Auto-starts after each logged set (plan 1.5). Purely a UI timer: not persisted to
- * IndexedDB, since losing a rest countdown on a crash is a minor annoyance, not lost data.
- * Fires a Notification when it hits zero, if permission was granted.
+ * Shows the rest of the active workout. The store holds its end time and sets the alert
+ * (lib/restAlert.ts), so leaving this page changes neither.
  */
-import { LocalNotifications } from "@capacitor/local-notifications";
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { formatClock } from "../../lib/format";
-import { isNative } from "../../lib/platform";
+import { allowExactRestAlerts, restAlertMayBeLate } from "../../lib/restAlert";
+import { useActiveWorkoutStore } from "../../stores/activeWorkoutStore";
+
+const TICK_MS = 250;
 
 const { t } = useI18n();
+const store = useActiveWorkoutStore();
 
-async function fireRestOverNotification() {
-  const title = t("workoutUi.restTimer.notificationTitle");
-  const body = t("workoutUi.restTimer.notificationBody");
-  if (isNative()) {
-    await LocalNotifications.schedule({
-      notifications: [{ id: Date.now() % 2147483647, title, body }],
-    });
-  } else if (Notification.permission === "granted") {
-    new Notification(title, { body });
-  }
-}
-
-// `restKind` discriminates why `trigger` fired: 'between-sets' and 'after-exercise' both render
-// the normal ring+countdown+skip state; 'superset-continue' renders a distinct compact
-// "acknowledged, move on" state with no ring/countdown/skip, since there is genuinely nothing to
-// count down mid-superset (logCurrentSet() returned null: round not yet complete, no rest).
+// `restKind` 'between-sets' and 'after-exercise' render the ring, countdown and skip.
+// 'superset-continue' renders a compact state: mid-superset there is nothing to count down.
 const props = defineProps<{
-  trigger: number;
   seconds?: number;
   restKind: "between-sets" | "after-exercise" | "superset-continue";
 }>();
-// RestTimer is one persistent instance for the whole workout, so `currentTotal` must be a ref
-// re-read fresh on every start() rather than a plain const captured once from props.seconds:
-// otherwise moving to an exercise with a different configured rest duration ("adjust the pause,
-// per set and per exercise") would silently have no effect. Keeping it in a ref also lets
-// progressPercent's denominator stay correct.
-const currentTotal = ref(props.seconds ?? 90);
-const left = ref(currentTotal.value);
-const running = ref(false);
-// Fires a one-shot pulse class on the ring at zero (engagement rework W3): a still ring at
-// 00:00 reads as "stopped/broken", a pulse reads as "time's up".
+
+const now = ref(Date.now());
+const left = computed(() => (store.rest ? Math.max(0, Math.ceil((store.rest.endsAt - now.value) / 1000)) : 0));
+const running = computed(() => left.value > 0);
+// A one-shot pulse at zero: a still ring at 00:00 reads as "stopped", a pulse as "time's up".
 const justFinished = ref(false);
-let interval: ReturnType<typeof setInterval> | null = null;
-
-function stop() {
-  if (interval) clearInterval(interval);
-  interval = null;
-  running.value = false;
-}
-
-function start() {
-  stop();
-  currentTotal.value = props.seconds ?? 90;
-  left.value = currentTotal.value;
-  running.value = true;
-  justFinished.value = false;
-  interval = setInterval(() => {
-    left.value -= 1;
-    if (left.value <= 0) {
-      stop();
-      justFinished.value = true;
-      void fireRestOverNotification();
-    }
-  }, 1000);
-}
 
 watch(
-  () => props.trigger,
-  (v) => {
-    if (v <= 0) return;
-    // 'superset-continue' has no rest to count down (logCurrentSet() returned null): stop any
-    // in-flight ring instead of starting a new countdown, so the template's third state renders
-    // cleanly instead of a stale ring sitting mid-fill underneath it.
-    if (props.restKind === "superset-continue") {
-      stop();
-      return;
-    }
-    start();
+  () => store.rest,
+  () => {
+    now.value = Date.now();
+    justFinished.value = false;
   },
 );
+watch(running, (is, was) => {
+  if (was && !is && store.rest) justFinished.value = true;
+});
 
-onBeforeUnmount(stop);
+const mayBeLate = ref(false);
+async function checkAlert() {
+  mayBeLate.value = await restAlertMayBeLate();
+}
+async function allowExact() {
+  await allowExactRestAlerts();
+  await checkAlert();
+  store.rescheduleRestAlert();
+}
+watch(running, (is) => {
+  if (is) void checkAlert();
+});
 
-const progressPercent = () => Math.round((1 - Math.max(left.value, 0) / currentTotal.value) * 100);
+let interval: ReturnType<typeof setInterval> | null = null;
+onMounted(() => {
+  now.value = Date.now();
+  interval = setInterval(() => (now.value = Date.now()), TICK_MS);
+  void checkAlert();
+});
+onBeforeUnmount(() => {
+  if (interval) clearInterval(interval);
+});
+
+const progressPercent = computed(() => {
+  if (justFinished.value) return 100;
+  if (!running.value) return 0;
+  return Math.round((1 - left.value / store.rest!.totalSeconds) * 100);
+});
 </script>
 
 <template>
@@ -95,16 +75,23 @@ const progressPercent = () => Math.round((1 - Math.max(left.value, 0) / currentT
       <span>{{ t("workoutUi.restTimer.noRestNote") }}</span>
     </div>
   </div>
-  <div v-else class="rest-timer surface-hybrid">
-    <div class="ring" :class="{ 'ring-done': justFinished }" :style="{ '--p': progressPercent() + '%' }">
-      <i class="tnum">{{ running ? formatClock(Math.max(left, 0)) : formatClock(props.seconds ?? 90) }}</i>
+  <template v-else>
+    <div class="rest-timer surface-hybrid">
+      <div class="ring" :class="{ 'ring-done': justFinished }" :style="{ '--p': progressPercent + '%' }">
+        <i class="tnum">{{ formatClock(running ? left : (props.seconds ?? 90)) }}</i>
+      </div>
+      <div class="meta">
+        <b>{{ t("workoutUi.restTimer.pauseLabel") }}</b>
+        <span>{{ running ? t("workoutUi.restTimer.running") : t("workoutUi.restTimer.waitingToStart") }}</span>
+      </div>
+      <button class="skip-btn surface-hybrid" @click="store.clearRest()">{{ t("workoutUi.restTimer.skip") }}</button>
     </div>
-    <div class="meta">
-      <b>{{ t("workoutUi.restTimer.pauseLabel") }}</b>
-      <span>{{ running ? t("workoutUi.restTimer.running") : t("workoutUi.restTimer.waitingToStart") }}</span>
+    <!-- Hidden, not removed, between rests: the button below must not move under a second tap. -->
+    <div v-if="mayBeLate" class="late-note" :class="{ 'late-note-hidden': !running }">
+      <span>{{ t("workoutUi.restTimer.lateNote") }}</span>
+      <button class="surface-hybrid" @click="allowExact">{{ t("workoutUi.restTimer.allowExact") }}</button>
     </div>
-    <button class="skip-btn surface-hybrid" @click="stop">{{ t("workoutUi.restTimer.skip") }}</button>
-  </div>
+  </template>
 </template>
 
 <style scoped>
@@ -188,6 +175,27 @@ const progressPercent = () => Math.round((1 - Math.max(left.value, 0) / currentT
 }
 .rest-timer-continue .meta span {
   color: var(--faint);
+}
+.late-note {
+  display: flex;
+  align-items: center;
+  gap: var(--sp3);
+  padding: var(--sp2) var(--sp4) 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+.late-note-hidden {
+  visibility: hidden;
+}
+.late-note span {
+  flex: 1;
+}
+.late-note button {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 12px;
+  border-radius: var(--r-sm);
+  color: var(--text);
 }
 /* .surface-hybrid, same as .rest-timer above. */
 .skip-btn {
