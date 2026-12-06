@@ -177,6 +177,24 @@ describe("POST /api/sync", () => {
     expect(res.json()).toMatchObject({ error: "invalid_request" });
   });
 
+  it("accepts a batch of exactly 200 items", async () => {
+    const exercise = await insertTestExercise(db);
+    const items = Array.from({ length: 200 }, (_, i) => ({
+      clientId: `client-${i}`,
+      type: "start_workout" as const,
+      payload: {
+        id: `workout-${i}`,
+        startedAt: "2026-01-01T10:00:00Z",
+        exercises: [{ id: `we-${i}`, exerciseId: exercise.id, orderIndex: 0 }],
+      },
+    }));
+
+    const res = await app.inject({ method: "POST", url: "/api/sync", payload: { items } });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().results).toHaveLength(200);
+  });
+
   it("rejects a batch over the 200-item cap", async () => {
     const exercise = await insertTestExercise(db);
     const items = Array.from({ length: 201 }, (_, i) => ({

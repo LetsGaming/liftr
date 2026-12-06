@@ -17,6 +17,7 @@
 // registers `window` event listeners in startAutoFlush().
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SYNC_MAX_BATCH } from "@liftr/shared";
 import { i18n } from "~client/i18n";
 
 const {
@@ -91,10 +92,9 @@ vi.mock("@capacitor/network", () => ({
   Network: { addListener: networkAddListenerMock },
 }));
 
-import { useSyncStore } from "~client/stores/syncStore";
+import { SYNC_CHUNK_SIZE, useSyncStore } from "~client/stores/syncStore";
 import type { SyncResult } from "~client/services/syncService";
 
-const SYNC_CHUNK_SIZE = 150;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -141,6 +141,10 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+it("sends batches that the server accepts", () => {
+  expect(SYNC_CHUNK_SIZE).toBeLessThanOrEqual(SYNC_MAX_BATCH);
 });
 
 describe("syncStore: initial state", () => {

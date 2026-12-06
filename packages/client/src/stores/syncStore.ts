@@ -43,7 +43,7 @@ export type RankVerdict = NonNullable<SyncResult["ranks"]>[number];
  *  large only happens after an extended offline stretch ("gym basement, no signal"), but when
  *  it does, sending the whole thing in one request meant every flush attempt 400'd forever:
  *  chunking is what keeps the queue draining instead of wedging permanently. */
-const SYNC_CHUNK_SIZE = 150;
+export const SYNC_CHUNK_SIZE = 150;
 
 /** An item that the server still rejects this long after its first rejection stops being sent.
  *  The age in the queue does not count: an item that was never rejected is always sent, however
