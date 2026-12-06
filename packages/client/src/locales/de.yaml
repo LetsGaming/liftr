@@ -502,6 +502,23 @@ diagnosticsPage:
     rescanResultNone: "Letzte {days} Tage geprüft: keine neuen Aktivitäten gefunden."
     copySuccess: Bericht kopiert.
     copyFailed: Kopieren fehlgeschlagen.
+  install:
+    heading: Installation
+    hint: "Ob der Übungskatalog und seine Daten auf diesem Server vollständig sind."
+    allSeeded: Es fehlt nichts.
+    steps:
+      catalog: Der Übungskatalog fehlt.
+      standards: Die Kraftstandards fehlen.
+      runStandards: Die Laufstandards fehlen.
+      images: Die Übungsbilder fehlen.
+      muscles: Die Muskelgrafiken fehlen.
+    catalog:
+      current: Der Katalog ist aktuell.
+      outdated: Das letzte Katalog-Update wurde nicht abgeschlossen. Der Server versucht es beim nächsten Start erneut.
+      unknown: Der Katalogstand ist noch nicht gespeichert.
+    recalculation:
+      done: Die einmalige Neuberechnung der Ränge ist gelaufen.
+      pending: Die einmalige Neuberechnung der Ränge steht noch aus.
   errors:
     heading: Serverfehler
     hint: "Die letzten unerwarteten Serverfehler. Hilfreich, falls mal etwas nicht funktioniert."

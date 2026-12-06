@@ -209,6 +209,11 @@ The last 100 unexpected (500) errors, newest first: a capped ring buffer, not a 
 
 Response `200`: `Array<{ id: string; occurredAt: Date; method: string; url: string; statusCode: number; message: string; stack: string | null }>`
 
+### `GET /api/diagnostics/health`
+Which seed steps are still missing, read from the database and the seed marker files in the images folder (no network, no catalog file). Holds fixed labels only, no paths.
+
+Response `200`: `{ pendingSeedSteps: Array<"catalog" | "standards" | "runStandards" | "images" | "muscles">; catalog: "current" | "outdated" | "unknown"; recalculation: "done" | "pending" }`. `standards` is listed when the table is empty, not per exercise. `recalculation` is `pending` until `app_meta.rulesVersion` matches, which also covers a failed run.
+
 ## Error shapes
 
 Source: `configureApp()`'s `setErrorHandler` in

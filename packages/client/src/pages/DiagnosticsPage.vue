@@ -5,18 +5,19 @@
  * Diagnose sub-section, or a sync toast's onClick), never required by any normal flow, same
  * "reachable, not surfaced" pattern AttributionsPage.vue already follows for /attributions.
  *
- * Two sections:
+ * Three sections:
  * 1. Synchronisierung: every user, not owner-gated, but Health-Connect-only (native Android) like
  *    ProfilePage.vue's own Health Connect card. The client-side sync log (syncLog.ts) lives in
  *    this device's localStorage, so it's always empty on web/iOS anyway, never a stale display.
- * 2. Serverfehler: the previous owner-only list from ProfilePage.vue, moved here unchanged.
+ * 2. Installation (owner only): missing seed data, catalog and recalculation state.
+ * 3. Serverfehler: the previous owner-only list from ProfilePage.vue, moved here unchanged.
  */
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import BasePage from "../components/patterns/BasePage.vue";
 import Button from "../components/base/Button.vue";
 import EmptyNote from "../components/base/EmptyNote.vue";
-import { getMe, getRecentErrors, type ErrorLogEntry, type Me } from "../services/authService";
+import { getInstallHealth, getMe, getRecentErrors, type ErrorLogEntry, type InstallHealth, type Me } from "../services/authService";
 import {
   importNewHealthConnectWorkouts,
   isHealthConnectAvailable,
@@ -40,6 +41,8 @@ const expandedEntry = ref<number | null>(null); // index into syncLog, one repor
 const rawDataOpen = ref(new Set<string>()); // workoutId set, per-row "Rohdaten anzeigen" toggle
 const rescanBusy = ref<30 | 90 | null>(null);
 
+const installHealth = ref<InstallHealth | null>(null);
+
 const errorLogs = ref<ErrorLogEntry[]>([]);
 const errorLogsOpen = ref(false);
 const errorLogsLoading = ref(false);
@@ -59,6 +62,13 @@ onMounted(async () => {
   refreshSyncLog();
   me.value = await getMe();
   healthConnectAvailable.value = await isHealthConnectAvailable();
+  if (me.value?.role === "owner") {
+    try {
+      installHealth.value = await getInstallHealth();
+    } catch {
+      installHealth.value = null;
+    }
+  }
 });
 
 function toggleEntry(idx: number) {
@@ -220,6 +230,25 @@ function formatAt(iso: string): string {
         </ul>
       </section>
 
+      <section v-if="installHealth" class="card card--quiet surface-hybrid" data-test="install-health">
+        <h2 class="eyebrow">{{ t("diagnosticsPage.install.heading") }}</h2>
+        <p class="hint">{{ t("diagnosticsPage.install.hint") }}</p>
+        <ul v-if="installHealth.pendingSeedSteps.length > 0" class="install-list">
+          <li v-for="step in installHealth.pendingSeedSteps" :key="step" class="is-problem" data-test="pending-step">
+            {{ t(`diagnosticsPage.install.steps.${step}`) }}
+          </li>
+        </ul>
+        <p v-else class="current">{{ t("diagnosticsPage.install.allSeeded") }}</p>
+        <ul class="install-list">
+          <li :class="{ 'is-problem': installHealth.catalog === 'outdated' }">
+            {{ t(`diagnosticsPage.install.catalog.${installHealth.catalog}`) }}
+          </li>
+          <li :class="{ 'is-problem': installHealth.recalculation === 'pending' }">
+            {{ t(`diagnosticsPage.install.recalculation.${installHealth.recalculation}`) }}
+          </li>
+        </ul>
+      </section>
+
       <section v-if="me?.role === 'owner'" class="card card--quiet surface-hybrid">
         <h2 class="eyebrow">{{ t("diagnosticsPage.errors.heading") }}</h2>
         <p class="hint">{{ t("diagnosticsPage.errors.hint") }}</p>
@@ -251,6 +280,18 @@ function formatAt(iso: string): string {
   display: flex;
   flex-direction: column;
   gap: var(--sp4);
+}
+.install-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp1);
+  margin-top: var(--sp3);
+  font-size: 13px;
+  color: var(--dim);
+}
+.install-list .is-problem {
+  color: var(--danger);
 }
 .rescan-row {
   display: flex;

@@ -11,6 +11,7 @@ const {
   readSyncLogMock,
   clearSyncLogMock,
   getMeMock,
+  getInstallHealthMock,
 } = vi.hoisted(() => ({
   importNewHealthConnectWorkoutsMock: vi.fn(),
   isHealthConnectAvailableMock: vi.fn(),
@@ -20,6 +21,7 @@ const {
   readSyncLogMock: vi.fn(),
   clearSyncLogMock: vi.fn(),
   getMeMock: vi.fn(),
+  getInstallHealthMock: vi.fn(),
 }));
 
 vi.mock("~client/health/healthConnect", () => ({
@@ -38,6 +40,7 @@ vi.mock("~client/lib/syncLog", () => ({
 vi.mock("~client/services/authService", () => ({
   getMe: getMeMock,
   getRecentErrors: vi.fn(),
+  getInstallHealth: getInstallHealthMock,
 }));
 
 import DiagnosticsPage from "~client/pages/DiagnosticsPage.vue";
@@ -56,6 +59,7 @@ beforeEach(() => {
   getMeMock.mockResolvedValue({ id: "u1", role: "member" });
   readSyncLogMock.mockReturnValue([]);
   isHealthConnectAvailableMock.mockResolvedValue(true);
+  getInstallHealthMock.mockResolvedValue({ pendingSeedSteps: [], catalog: "current", recalculation: "done" });
 });
 
 describe("DiagnosticsPage: rescan", () => {
@@ -161,5 +165,40 @@ describe("DiagnosticsPage: Health Connect gating", () => {
 
     expect(wrapper.text()).not.toContain("Synchronisierung");
     expect(wrapper.findAll("button").find((b) => b.text().includes("30 Tage"))).toBeFalsy();
+  });
+});
+
+describe("DiagnosticsPage: install health", () => {
+  it("lists the missing seed steps for the owner", async () => {
+    getMeMock.mockResolvedValue({ id: "u1", role: "owner" });
+    getInstallHealthMock.mockResolvedValue({
+      pendingSeedSteps: ["standards", "images"],
+      catalog: "outdated",
+      recalculation: "pending",
+    });
+    const wrapper = mountWithProviders(DiagnosticsPage);
+    await flushPromises();
+
+    const health = wrapper.find("[data-test='install-health']");
+    expect(health.text()).toContain("Kraftstandards");
+    expect(health.text()).toContain("bungsbilder");
+    expect(health.text()).not.toContain("Muskelgrafiken");
+  });
+
+  it("shows no missing step on a healthy install", async () => {
+    getMeMock.mockResolvedValue({ id: "u1", role: "owner" });
+    const wrapper = mountWithProviders(DiagnosticsPage);
+    await flushPromises();
+
+    expect(wrapper.find("[data-test='install-health']").exists()).toBe(true);
+    expect(wrapper.find("[data-test='pending-step']").exists()).toBe(false);
+  });
+
+  it("does not ask a member for it", async () => {
+    const wrapper = mountWithProviders(DiagnosticsPage);
+    await flushPromises();
+
+    expect(getInstallHealthMock).not.toHaveBeenCalled();
+    expect(wrapper.find("[data-test='install-health']").exists()).toBe(false);
   });
 });

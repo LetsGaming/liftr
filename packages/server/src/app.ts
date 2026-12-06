@@ -299,7 +299,7 @@ export async function buildApp() {
 
   registerAuthRoutes(app, db, { setupCode: env.setupCode });
   registerMemberRoutes(app, db);
-  registerDiagnosticsRoutes(app, db);
+  registerDiagnosticsRoutes(app, db, imagesRoot);
   registerExerciseRoutes(app, db, imagesRoot);
   registerRoutineRoutes(app, db);
   registerRoutineSuggestionRoutes(app, db);

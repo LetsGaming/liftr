@@ -69,6 +69,19 @@ export function getRecentErrors(): Promise<ErrorLogEntry[]> {
   return api.get<ErrorLogEntry[]>("/api/diagnostics/errors");
 }
 
+export type PendingSeedStep = "catalog" | "standards" | "runStandards" | "images" | "muscles";
+
+export interface InstallHealth {
+  pendingSeedSteps: PendingSeedStep[];
+  catalog: "current" | "outdated" | "unknown";
+  recalculation: "done" | "pending";
+}
+
+/** Owner-only: see routes/diagnostics.ts. */
+export function getInstallHealth(): Promise<InstallHealth> {
+  return api.get<InstallHealth>("/api/diagnostics/health");
+}
+
 export async function deleteMyAccount(): Promise<void> {
   const scope = recordScope();
   await api.del("/api/auth/me");

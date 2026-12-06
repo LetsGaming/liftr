@@ -19,9 +19,14 @@ export async function ensureCatalogImages(catalogPath: string, imagesDir: string
   // muscle assets (or vice versa) would skip the missing half forever. Check each independently.
   const hasExerciseImages = () =>
     fs.existsSync(imagesDir) && fs.readdirSync(imagesDir).some((name) => name !== "muscles" && name !== ".lock");
+  // The same marker files bootstrap writes. Diagnostics reads them to tell a complete install from a partial one.
+  const markSeeded = () => {
+    for (const name of [".seeded-images", ".seeded-muscles"]) fs.writeFileSync(path.join(imagesDir, name), "");
+  };
   const hasMuscleAssets = () => fs.existsSync(path.join(imagesDir, "muscles", "front-body.svg"));
   if (hasExerciseImages() && hasMuscleAssets()) {
     console.log(`  ${imagesDir} already has exercise images and muscle assets, skipping fetch.`);
+    markSeeded();
     return;
   }
 
@@ -50,6 +55,7 @@ export async function ensureCatalogImages(catalogPath: string, imagesDir: string
   try {
     if (hasExerciseImages() && hasMuscleAssets()) {
       console.log(`  ${imagesDir} was fully populated by another session while waiting, skipping fetch.`);
+      markSeeded();
       return;
     }
     const entries = await loadCatalog(catalogPath);
@@ -61,6 +67,7 @@ export async function ensureCatalogImages(catalogPath: string, imagesDir: string
       console.log("  fetching muscle-map assets...");
       await ingestMuscleAssets(imagesDir);
     }
+    if (hasExerciseImages() && hasMuscleAssets()) markSeeded();
   } catch (err) {
     // Not fatal: exercises without a photo already fall back to the icon UI. That's a real,
     // supported state, not a broken one, so a flaky/offline network here shouldn't fail the whole session.

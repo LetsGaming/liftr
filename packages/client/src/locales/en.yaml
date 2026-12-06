@@ -498,6 +498,23 @@ diagnosticsPage:
     rescanResultNone: "Checked the last {days} days: no new activity found."
     copySuccess: Report copied.
     copyFailed: Copy failed.
+  install:
+    heading: Installation
+    hint: "Whether the exercise catalog and its data are complete on this server."
+    allSeeded: Nothing is missing.
+    steps:
+      catalog: The exercise catalog is missing.
+      standards: The strength standards are missing.
+      runStandards: The running standards are missing.
+      images: The exercise photos are missing.
+      muscles: The muscle diagrams are missing.
+    catalog:
+      current: The catalog is up to date.
+      outdated: The last catalog update did not finish. The server tries again at the next start.
+      unknown: The catalog state is not recorded yet.
+    recalculation:
+      done: The one-time recalculation of ranks has run.
+      pending: The one-time recalculation of ranks is still pending.
   errors:
     heading: Server errors
     hint: "The most recent unexpected server errors. Useful if something isn't working."
