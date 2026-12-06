@@ -28,7 +28,9 @@ current than any prose restating it): there are 9 **anchor** exercises, which om
 Nearly every other entry declares `anchor: <one-of-the-9-slugs>` and a `ratio`: the load (or
 rep-count) multiplier applied to that anchor's own threshold table. `trust: derived` marks a close
 variant of the anchor movement; `trust: synthetic` marks the long-tail isolation catalog, where the
-ratio is closer to an informed guess than a sourced number. (Two entries, `plank` and
+ratio is closer to an informed guess than a sourced number. A bodyweight
+entry is ranked in reps and must use one of the four rep anchors, every other entry one of the five
+loaded ones; ingest rejects a mismatch. (Two entries, `plank` and
 `side-plank`, currently have neither an anchor identity nor an `anchor`/`ratio` pair; they resolve
 to no threshold table and get no rank at all. That's a real gap, not a documented third category;
 see `packages/ingest/src/ingestStandards.ts`.) This is the "synthetic-standard method"

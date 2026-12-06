@@ -30,6 +30,10 @@ anchor: back-squat # must be one of the 9 anchor slugs
 ratio: 0.85 # load (or rep-count, for bodyweight anchors) multiplier
 ```
 
+The anchor must match how the exercise is ranked: an `isBodyweight: true` entry is ranked in reps
+and needs `pushup`, `pullup`, `chinup` or `dip`, every other entry needs one of the five loaded
+lifts. Ingest rejects a mismatch.
+
 The rank/standards engine applies your `ratio` to the anchor's real threshold table to synthesize
 a standard for your new exercise (this is the "synthetic-standard method" the catalog header
 refers to). Ratios are **starting estimates, not measured values**: pick something defensible by

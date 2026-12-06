@@ -10,6 +10,8 @@
 #     the load (or rep-count) multiplier applied to the anchor's threshold table
 #     (audit §7's synthetic-standard method). `trust: derived` for close variants of the
 #     anchor movement, `trust: synthetic` for the isolation long tail.
+#     An `isBodyweight` entry is ranked in reps and must use a rep anchor, every other entry a
+#     loaded one. Ingest rejects a mismatch.
 #
 # primaryMuscles/secondaryMuscles use wger's 15-muscle taxonomy (Anterior deltoid, Biceps
 # brachii, Biceps femoris, Brachialis, Gastrocnemius, Gluteus maximus, Latissimus dorsi,
@@ -1052,8 +1054,9 @@ exercises:
       - lats
     secondaryMuscles:
       - biceps
-    anchor: barbell-row
-    ratio: 0.5
+    # bodyweightLeverage of pullup over the one here
+    anchor: pullup
+    ratio: 2
     trust: synthetic
     freeExerciseDbId: Inverted_Row
   - slug: face-pull
@@ -1255,8 +1258,9 @@ exercises:
       - glutes
     secondaryMuscles:
       - hamstrings
-    anchor: deadlift
-    ratio: 0.35
+    # bodyweightLeverage of pushup over the one here, no rep anchor exists for a hinge
+    anchor: pushup
+    ratio: 1.3
     trust: synthetic
   - slug: crunch
     wgerId: 167

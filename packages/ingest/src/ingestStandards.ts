@@ -26,21 +26,27 @@ import type { CatalogEntry } from "./catalogSchema.js";
 const SEXES = ["male", "female"] as const;
 type Sex = (typeof SEXES)[number];
 
+/** Throws when the entry's source table measures something other than what the entry is ranked in,
+ *  because a load ratio read as a rep count (or the reverse) ranks nonsense. */
 export function resolveThresholds(entry: CatalogEntry, sex: Sex): StandardThreshold[] | null {
-  const anchors = sex === "male" ? ANCHOR_STANDARDS : FEMALE_ANCHOR_STANDARDS;
+  const loadStandards = sex === "male" ? ANCHOR_STANDARDS : FEMALE_ANCHOR_STANDARDS;
+  const [sameMetric, otherMetric] = entry.isBodyweight
+    ? [REP_STANDARDS, loadStandards]
+    : [loadStandards, REP_STANDARDS];
 
-  if (entry.isBodyweight && REP_STANDARDS[entry.slug]) {
-    return REP_STANDARDS[entry.slug]!;
+  if (sameMetric[entry.slug]) {
+    return sameMetric[entry.slug]!;
   }
-  if (anchors[entry.slug]) {
-    return anchors[entry.slug]!;
+  const source = otherMetric[entry.slug] ? entry.slug : entry.ratio != null ? entry.anchor : null;
+  if (!source) return null;
+  if (otherMetric[source]) {
+    const mismatch = entry.isBodyweight
+      ? `is ranked in reps but "${source}" is a load ratio standard`
+      : `is ranked as a load ratio but "${source}" is a rep standard`;
+    throw new Error(`"${entry.slug}" ${mismatch}`);
   }
-  if (entry.anchor && entry.ratio != null) {
-    const anchorThresholds = anchors[entry.anchor] ?? REP_STANDARDS[entry.anchor];
-    if (!anchorThresholds) return null;
-    return deriveStandards(anchorThresholds, entry.ratio, entry.trust === "synthetic" ? "synthetic" : "derived");
-  }
-  return null;
+  if (!sameMetric[source]) return null;
+  return deriveStandards(sameMetric[source], entry.ratio!, entry.trust === "synthetic" ? "synthetic" : "derived");
 }
 
 export async function ingestStandards(db: LiftrDb, entries: CatalogEntry[]) {
@@ -48,12 +54,17 @@ export async function ingestStandards(db: LiftrDb, entries: CatalogEntry[]) {
 
   const exerciseBySlug = new Map((await db.select().from(exercises)).map((e) => [e.slug, e]));
 
-  for (const entry of entries) {
+  // resolved up front so that a rejected entry leaves the table untouched
+  const resolved = entries.map((entry) => {
     const bySex = new Map<Sex, StandardThreshold[]>();
     for (const sex of SEXES) {
       const thresholds = resolveThresholds(entry, sex);
       if (thresholds) bySex.set(sex, thresholds);
     }
+    return { entry, bySex };
+  });
+
+  for (const { entry, bySex } of resolved) {
     if (bySex.size === 0) {
       console.warn(`  ! "${entry.slug}" has no anchor/ratio and no default standard: skipped`);
       continue;
