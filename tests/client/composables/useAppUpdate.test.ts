@@ -18,6 +18,7 @@ function fakeRelease(tagName: string, apkUrl: string | null): Response {
 
 beforeEach(() => {
   vi.resetModules();
+  localStorage.clear();
   getInfoMock.mockReset().mockResolvedValue({ version: "1.0.0" });
 });
 
@@ -48,6 +49,33 @@ describe("isNewerVersion", () => {
 });
 
 describe("useAppUpdate", () => {
+  it("no GitHub request when the check is off", async () => {
+    localStorage.setItem("liftr.privacy.updateCheck", "off");
+    const fetchMock = vi.fn().mockResolvedValue(fakeRelease("v9.0.0", null));
+    vi.stubGlobal("fetch", fetchMock);
+    const { useAppUpdate } = await import("~client/composables/useAppUpdate");
+    const { check, latestVersion, updateAvailable, error } = useAppUpdate();
+
+    await check();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(latestVersion.value).toBeNull();
+    expect(updateAvailable.value).toBe(false);
+    expect(error.value).toBeNull();
+  });
+
+  it("stops a check that is switched off after the module loaded", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(fakeRelease("v9.0.0", null));
+    vi.stubGlobal("fetch", fetchMock);
+    const { useAppUpdate } = await import("~client/composables/useAppUpdate");
+    const { useThirdPartyRequests } = await import("~client/composables/useThirdPartyRequests");
+    useThirdPartyRequests().updateCheckEnabled.value = false;
+
+    await useAppUpdate().check();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("check() populates currentVersion/latestVersion/downloadUrl and flags updateAvailable", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeRelease("v1.2.0", "https://example.com/liftr.apk")));
     const { useAppUpdate } = await import("~client/composables/useAppUpdate");

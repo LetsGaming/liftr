@@ -154,12 +154,43 @@ them too.
 
 Vue 3 + Ionic/Capacitor (installable PWA) · Fastify + SQLite/Drizzle · TypeScript throughout, in a pnpm monorepo.
 
+## Outbound requests
+
+Your training data stays on your server. The parts of the product that talk to third parties are
+listed here, with what the other side learns. Details: [docs/SECURITY.md](docs/SECURITY.md#outbound-requests).
+
+| Sent by | To | Why | What the other side learns | When | Switch |
+| --- | --- | --- | --- | --- | --- |
+| Browser or phone app | `tile.openstreetmap.org` | Standard map tiles | IP address, user agent, tile numbers (zoom, x, y: roughly where you look) | Whenever a map is on screen: planned route, run detail, run recorder, route wizard, route thumbnails | Profile, "Load map tiles" (per device) |
+| Browser or phone app | `server.arcgisonline.com` (Esri) | Satellite tiles and place-name overlay | Same as above | Only after you pick the satellite view | Profile, "Load map tiles" (per device) |
+| Phone app (Android only) | `api.github.com` | Latest release, to offer an app update | IP address, user agent | At app launch, when you open the Profile page, and when you tap "Check for updates" | Profile, "Check for app updates" (per device) |
+| Phone app (Android only) | GitHub release download | The update itself | IP address, user agent, the file you download | Only when you tap "Download" | Do not tap it |
+| Server | OpenRouteService (`LIFTR_ORS_BASE_URL`, default `api.openrouteservice.org`) | Road-snapped distance and elevation for planned routes | Every waypoint coordinate of the route, your API key, the server's IP address | When you create, update or preview a planned route, and only with `LIFTR_ORS_API_KEY` set | Leave the key unset, or self-host ORS |
+| Server (catalog bootstrap before the server starts) | `wger.de` | Equipment data, exercise photos | The server's IP address, the exercise IDs it asks for | First start, first start of a new catalog version, and while an earlier download is incomplete | None. No user data is sent |
+| Server (catalog bootstrap) | `raw.githubusercontent.com` | free-exercise-db exercise data and photos, wger muscle figures | The server's IP address | Same as above | None. No user data is sent |
+
+Everything else stays on your own server. These are the answers for the rest of the product,
+found by searching the client, server and ingest code, the Dockerfile and entrypoint, and the
+Android project:
+
+- No analytics, crash reporting or telemetry: none in the client, the server or the Android
+  build.
+- No web fonts, scripts or styles from a CDN. The app loads everything from your server.
+- Health Connect runs on the device. The app reads it and sends the result only to your server.
+- The Android build has no Firebase SDK and no `google-services.json`. Its location plugin uses
+  Google Play services location (`play-services-location`) on the device to read the GPS position.
+  That is an operating system service, not a request that Liftr sends.
+- The server never contacts GitHub or the tile providers for a user. The update check and the
+  tiles come straight from the device.
+
+The update check and the map tiles can be switched off in Profile, under "Konto & App". Both are on
+by default. The switches work offline, take effect at once, and apply to the device only. With tiles
+off, maps show the route line on a plain background.
+
 ---
 
-<p align="center"><sub>One household's home gym, one server, no third parties in between.*</sub> <img src="docs/assets/icon-dumbbell.svg" width="14" height="14" align="absmiddle" alt="" /></p>
+<p align="center"><sub>One household's home gym, one server, your data stays with you.*</sub> <img src="docs/assets/icon-dumbbell.svg" width="14" height="14" align="absmiddle" alt="" /></p>
 
-<sub>\* With one opt-in exception: planned-route creation can call OpenRouteService for road-snapped
-distance/elevation if you set `LIFTR_ORS_API_KEY`: unset by default, gracefully degrades to
-straight-line distance, and self-hostable via `LIFTR_ORS_BASE_URL` to remove the third party
-entirely. See [docs/SECURITY.md](docs/SECURITY.md#outbound-requests-openrouteservice) and
-[ADR 0007](docs/adr/0007-openrouteservice-external-routing-exception.md).</sub>
+<sub>\* Some requests go to third parties: see [Outbound requests](#outbound-requests). You can switch off map tiles
+and the update check in Profile. Planned-route road snapping is opt-in and self-hostable via `LIFTR_ORS_BASE_URL`
+([ADR 0007](docs/adr/0007-openrouteservice-external-routing-exception.md)).</sub>

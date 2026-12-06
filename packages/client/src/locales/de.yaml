@@ -248,6 +248,12 @@ profile:
       available: "Update verfügbar: v{version}"
       check: Nach Updates suchen
       download: Herunterladen
+  thirdParty:
+    title: "Anfragen an Dritte"
+    updateCheck: "Nach App-Updates suchen"
+    updateCheckHint: "Fragt GitHub nach der neuesten Version. GitHub sieht deine IP-Adresse und den User-Agent deines Geräts. Gilt nur für dieses Gerät."
+    mapTiles: "Kartenkacheln laden"
+    mapTilesHint: "Lädt Kartenbilder von OpenStreetMap und Esri (Satellit). Die Anbieter sehen deine IP-Adresse, den User-Agent und die Kachelnummern des Kartenausschnitts, also grob, wo auf der Welt du schaust. Ohne Kacheln zeigt die Karte nur die Route auf einfachem Hintergrund. Gilt nur für dieses Gerät."
   diagnostics:
     title: Diagnose
     syncLog: Sync-Protokoll

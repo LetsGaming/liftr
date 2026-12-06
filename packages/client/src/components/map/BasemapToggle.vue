@@ -7,12 +7,15 @@
  */
 import AppIcon from "../base/AppIcon.vue";
 import { useBasemap } from "../../composables/useBasemap";
+import { useThirdPartyRequests } from "../../composables/useThirdPartyRequests";
 
 const { basemap, toggle } = useBasemap();
+const { mapTilesEnabled } = useThirdPartyRequests();
 </script>
 
 <template>
   <button
+    v-if="mapTilesEnabled"
     type="button"
     class="basemap-toggle"
     :class="{ active: basemap === 'satellite' }"

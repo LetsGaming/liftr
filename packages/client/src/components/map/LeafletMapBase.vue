@@ -19,6 +19,7 @@ import "leaflet/dist/leaflet.css";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createLabelsTileLayer, createTileLayer, type BasemapId } from "../../lib/leafletTheme";
 import { useBasemap } from "../../composables/useBasemap";
+import { useThirdPartyRequests } from "../../composables/useThirdPartyRequests";
 
 const props = defineProps<{
   mapOptions?: Partial<L.MapOptions>;
@@ -34,6 +35,7 @@ const props = defineProps<{
 const emit = defineEmits<{ ready: [map: L.Map]; resize: [] }>();
 
 const { basemap: sharedBasemap } = useBasemap();
+const { mapTilesEnabled } = useThirdPartyRequests();
 
 const container = ref<HTMLDivElement | null>(null);
 let map: L.Map | null = null;
@@ -45,15 +47,26 @@ let intersectionObserver: IntersectionObserver | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf: number | null = null;
 
-function createMap(el: HTMLDivElement) {
-  map = L.map(el, { attributionControl: true, zoomControl: true, ...props.mapOptions });
-  const resolved = props.basemap ?? sharedBasemap.value;
+function addBaseLayers(resolved: BasemapId) {
+  if (!map) return;
   tileLayer = createTileLayer(resolved);
   tileLayer.addTo(map);
   if (resolved === "satellite") {
     labelsLayer = createLabelsTileLayer();
     labelsLayer.addTo(map);
   }
+}
+
+function removeBaseLayers() {
+  tileLayer?.remove();
+  labelsLayer?.remove();
+  tileLayer = null;
+  labelsLayer = null;
+}
+
+function createMap(el: HTMLDivElement) {
+  map = L.map(el, { attributionControl: true, zoomControl: true, ...props.mapOptions });
+  if (mapTilesEnabled.value) addBaseLayers(props.basemap ?? sharedBasemap.value);
   if (props.initialView) map.setView(props.initialView.center, props.initialView.zoom);
 
   resizeObserver = new ResizeObserver(() => {
@@ -75,7 +88,7 @@ function createMap(el: HTMLDivElement) {
 watch(
   () => (props.basemap ? null : sharedBasemap.value),
   (next) => {
-    if (!next || !map) return;
+    if (!next || !map || !mapTilesEnabled.value) return;
     // Add the new layer before removing the old one, so there's never a frame with no tiles at
     // all underneath whatever's currently drawn on top (route line, markers). Same add-then-
     // remove ordering applies to the labels layer, which only exists alongside satellite.
@@ -90,6 +103,14 @@ watch(
     labelsLayer = nextLabels;
   },
 );
+
+// Off: no tile layer exists afterwards, so no tile request starts. On: the layers come back for
+// the current basemap.
+watch(mapTilesEnabled, (enabled) => {
+  if (!map) return;
+  removeBaseLayers();
+  if (enabled) addBaseLayers(props.basemap ?? sharedBasemap.value);
+});
 
 onMounted(() => {
   if (!container.value) return;

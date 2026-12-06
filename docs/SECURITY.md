@@ -192,16 +192,50 @@ app.
   posture every other route's central error handler already had (see
   [http-api.md](reference/http-api.md#error-shapes)).
 
-## Outbound requests (OpenRouteService)
+## Outbound requests
+
+Every request that Liftr sends to a third party is in this table. The same table is in the
+[README](../README.md#outbound-requests).
+
+| Sent by | To | Why | What the other side learns | When | Switch |
+| --- | --- | --- | --- | --- | --- |
+| Browser or phone app | `tile.openstreetmap.org` | Standard map tiles | IP address, user agent, tile numbers (zoom, x, y: roughly where you look) | Whenever a map is on screen: planned route, run detail, run recorder, route wizard, route thumbnails | Profile, "Load map tiles" (per device) |
+| Browser or phone app | `server.arcgisonline.com` (Esri) | Satellite tiles and place-name overlay | Same as above | Only after you pick the satellite view | Profile, "Load map tiles" (per device) |
+| Phone app (Android only) | `api.github.com` | Latest release, to offer an app update | IP address, user agent | At app launch, when you open the Profile page, and when you tap "Check for updates" | Profile, "Check for app updates" (per device) |
+| Phone app (Android only) | GitHub release download | The update itself | IP address, user agent, the file you download | Only when you tap "Download" | Do not tap it |
+| Server | OpenRouteService (`LIFTR_ORS_BASE_URL`, default `api.openrouteservice.org`) | Road-snapped distance and elevation for planned routes | Every waypoint coordinate of the route, your API key, the server's IP address | When you create, update or preview a planned route, and only with `LIFTR_ORS_API_KEY` set | Leave the key unset, or self-host ORS |
+| Server (catalog bootstrap before the server starts) | `wger.de` | Equipment data, exercise photos | The server's IP address, the exercise IDs it asks for | First start, first start of a new catalog version, and while an earlier download is incomplete | None. No user data is sent |
+| Server (catalog bootstrap) | `raw.githubusercontent.com` | free-exercise-db exercise data and photos, wger muscle figures | The server's IP address | Same as above | None. No user data is sent |
+
+Everything else stays on your own server. These are the answers for the rest of the product,
+found by searching the client, server and ingest code, the Dockerfile and entrypoint, and the
+Android project:
+
+- No analytics, crash reporting or telemetry: none in the client, the server or the Android
+  build.
+- No web fonts, scripts or styles from a CDN. The app loads everything from your server.
+- Health Connect runs on the device. The app reads it and sends the result only to your server.
+- The Android build has no Firebase SDK and no `google-services.json`. Its location plugin uses
+  Google Play services location (`play-services-location`) on the device to read the GPS position.
+  That is an operating system service, not a request that Liftr sends.
+- The server never contacts GitHub or the tile providers for a user. The update check and the
+  tiles come straight from the device.
+
+The update check and the map tiles can be switched off in Profile, under "Konto & App". Both are
+on by default. The switches work offline and take effect at once. They are stored on the device,
+not on the server. With tiles off, maps show the route line on a plain background. The satellite
+tiles come from Esri. Esri's terms nominally expect an ArcGIS account or key for this use, and
+Liftr uses none (see the comment on `createSatelliteTileLayer` in
+`packages/client/src/lib/leafletTheme.ts`).
+
+### OpenRouteService
 
 With `LIFTR_ORS_API_KEY` configured, planned-route creation/update/preview
 (`packages/server/src/routes/plannedRoutes.ts`) sends every waypoint coordinate set to
 OpenRouteService (`LIFTR_ORS_BASE_URL`, default `https://api.openrouteservice.org`): or to a
 self-hosted ORS instance, if `LIFTR_ORS_BASE_URL` points there instead: to resolve road-snapped
-distance and elevation. This is the only outbound request that a user's action causes; every other
-feature of the running server is either self-hosted or entirely offline (see
-[docs/features.md](features.md)'s "PWA / offline" section, whose "no third party in the loop"
-framing for self-hosting carries the same caveat as this section).
+distance and elevation. It is the only request the running server sends for a user's action. The
+device sends the other requests in the table above.
 
 The key is opt-in: unset by default, and unset is a fully supported state (straight-line distance,
 no elevation), not a degraded error path. Self-hosting your own ORS instance and pointing
@@ -212,9 +246,9 @@ variables.
 
 ### Catalog and image downloads
 
-Separately, the bootstrap step that runs before the server sends requests to wger (`wger.de`) and
-GitHub (`raw.githubusercontent.com`) for exercise data, photos and muscle figures. It does so on a
-first start, on the first start of a new catalog version, and while an earlier download is not
+The bootstrap step that runs before the server sends requests to wger (`wger.de`) and GitHub
+(`raw.githubusercontent.com`) for exercise data, photos and muscle figures. It does so on a first
+start, on the first start of a new catalog version, and while an earlier download is not
 complete. These requests carry no user data, but both hosts see the server's address.
 
 ## Where secrets live

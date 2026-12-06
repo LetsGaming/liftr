@@ -2,6 +2,7 @@ import { App } from "@capacitor/app";
 import { computed, ref } from "vue";
 import { isAndroid } from "../lib/platform";
 import { t } from "../i18n";
+import { useThirdPartyRequests } from "./useThirdPartyRequests";
 
 /** This app's own GitHub repo: release.yml publishes a signed APK to a GitHub Release on every
  *  `v*.*.*` tag (see scripts/bump-version.mjs), so this is where the client checks for one. Not
@@ -45,6 +46,8 @@ const error = ref<string | null>(null);
 // nothing visible when the check succeeds but finds no newer release.
 const lastChecked = ref<Date | null>(null);
 
+const { updateCheckEnabled } = useThirdPartyRequests();
+
 const updateAvailable = computed(
   () => !!currentVersion.value && !!latestVersion.value && isNewerVersion(latestVersion.value, currentVersion.value),
 );
@@ -80,6 +83,8 @@ export async function resolveCurrentVersion(): Promise<string> {
 
 export function useAppUpdate() {
   async function check(): Promise<void> {
+    // The switch is read here, not at the call sites, so no caller can send the request by accident.
+    if (!updateCheckEnabled.value) return;
     checking.value = true;
     error.value = null;
     try {

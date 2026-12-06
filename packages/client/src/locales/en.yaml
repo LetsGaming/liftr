@@ -244,6 +244,12 @@ profile:
       available: "Update available: v{version}"
       check: Check for updates
       download: Download
+  thirdParty:
+    title: "Requests to third parties"
+    updateCheck: "Check for app updates"
+    updateCheckHint: "Asks GitHub for the latest version. GitHub sees your IP address and your device's user agent. Applies to this device only."
+    mapTiles: "Load map tiles"
+    mapTilesHint: "Loads map images from OpenStreetMap and Esri (satellite). The providers see your IP address, your user agent and the tile numbers of the map section, which roughly says where in the world you are looking. With tiles off, the map shows only the route on a plain background. Applies to this device only."
   diagnostics:
     title: Diagnostics
     syncLog: Sync log

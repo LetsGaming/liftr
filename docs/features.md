@@ -115,10 +115,10 @@ scored against the running ladder), plus any other cardio activity as XP/streak-
   track to independently verify) are XP-only, never rank-eligible regardless of activity type.
   See [rank-engine.md](concepts/rank-engine.md#cardio-ranks-running-walking-hiking).
 
-\* With one opt-in exception: planned-route creation can call OpenRouteService for road-snapped
+\* Map tiles load from OpenStreetMap and Esri unless you switch them off in Profile. One opt-in exception on the server: planned-route creation can call OpenRouteService for road-snapped
 distance/elevation if you set `LIFTR_ORS_API_KEY`: unset by default, gracefully degrades to
 straight-line distance, and self-hostable via `LIFTR_ORS_BASE_URL` to remove the third party
-entirely. See [SECURITY.md](SECURITY.md#outbound-requests-openrouteservice) and
+entirely. See [SECURITY.md](SECURITY.md#outbound-requests) and
 [ADR 0007](adr/0007-openrouteservice-external-routing-exception.md).
 
 ## Routines and planning
@@ -179,12 +179,12 @@ real or derivable strength standards, each with:
   available offline too.
 - **Self-hosted, real accounts.** Runs on your own server, data lives in one SQLite file you can
   back up or move; the owner and any invited members log in with their own username/password, but
-  there's no third-party cloud account, no analytics, no third party in the loop\*\*.
+  there's no third-party cloud account and no analytics. A few requests do go to third parties (map tiles, the update check, optional routing): see the table in [SECURITY.md](SECURITY.md#outbound-requests)\*\*.
 
 \*\* With one opt-in exception: planned-route creation can call OpenRouteService for road-snapped
 distance/elevation if you set `LIFTR_ORS_API_KEY`: unset by default, gracefully degrades to
 straight-line distance, and self-hostable via `LIFTR_ORS_BASE_URL` to remove the third party
-entirely. See [SECURITY.md](SECURITY.md#outbound-requests-openrouteservice) and
+entirely. See [SECURITY.md](SECURITY.md#outbound-requests) and
 [ADR 0007](adr/0007-openrouteservice-external-routing-exception.md).
 
 ## Stack, for reference

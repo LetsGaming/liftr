@@ -18,6 +18,7 @@ import Input from "../components/base/Input.vue";
 import FormField from "../components/patterns/FormField.vue";
 import ListRow from "../components/patterns/ListRow.vue";
 import { useAppUpdate } from "../composables/useAppUpdate";
+import { useThirdPartyRequests } from "../composables/useThirdPartyRequests";
 import { useConfirmTap } from "../composables/useConfirmTap";
 import { useDataExport } from "../composables/useDataExport";
 import { useGymSetup, PLATE_SIZES_KG, supportEquipmentSlugs } from "../composables/useGymSetup";
@@ -138,6 +139,7 @@ async function saveServer() {
 // state, see useAppUpdate.ts's header comment) so the section is never stuck showing a stale
 // "no update" from before a release went out mid-session.
 const isAndroidPlatform = isAndroid();
+const { updateCheckEnabled, mapTilesEnabled } = useThirdPartyRequests();
 const {
   currentVersion: appVersion,
   latestVersion: appLatestVersion,
@@ -154,6 +156,7 @@ const {
  *  the user gets here, so re-running check() alone can look like a dead button when it finds
  *  nothing new. A toast makes every tap visibly do something regardless of the outcome. */
 async function checkForAppUpdateManually() {
+  if (!updateCheckEnabled.value) return;
   await checkForAppUpdate();
   if (!appUpdateAvailable.value && !appUpdateError.value) {
     useToast().toast(t("profile.update.upToDate"));
@@ -716,12 +719,24 @@ async function saveWeight() {
           <p v-else-if="appUpdateError" class="error">{{ appUpdateError }}</p>
           <p v-else-if="appUpdateLastChecked" class="hint">{{ t("profile.update.upToDate") }}</p>
           <div class="server-actions">
-            <Button variant="secondary" :disabled="appUpdateChecking" @click="checkForAppUpdateManually">
+            <Button variant="secondary" :disabled="appUpdateChecking || !updateCheckEnabled" @click="checkForAppUpdateManually">
               {{ appUpdateChecking ? t("profile.checkingEllipsis") : t("profile.accountApp.update.check") }}
             </Button>
             <Button v-if="appUpdateAvailable" @click="openAppUpdateDownload">{{ t("profile.accountApp.update.download") }}</Button>
           </div>
         </template>
+
+        <h3 class="eyebrow sub-eyebrow">{{ t("profile.thirdParty.title") }}</h3>
+        <label v-if="isAndroidPlatform" class="switch-row">
+          <input v-model="updateCheckEnabled" type="checkbox" />
+          <span>{{ t("profile.thirdParty.updateCheck") }}</span>
+        </label>
+        <p v-if="isAndroidPlatform" class="hint">{{ t("profile.thirdParty.updateCheckHint") }}</p>
+        <label class="switch-row">
+          <input v-model="mapTilesEnabled" type="checkbox" />
+          <span>{{ t("profile.thirdParty.mapTiles") }}</span>
+        </label>
+        <p class="hint">{{ t("profile.thirdParty.mapTilesHint") }}</p>
 
         <h3 class="eyebrow sub-eyebrow">{{ t("profile.diagnostics.title") }}</h3>
         <p class="hint">
@@ -883,6 +898,12 @@ async function saveWeight() {
   font-size: 12px;
   color: var(--faint);
   margin-bottom: var(--sp3);
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp2);
+  min-height: 44px;
 }
 input.server-address-input {
   margin-bottom: var(--sp2);
