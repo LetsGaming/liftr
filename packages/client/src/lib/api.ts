@@ -111,79 +111,103 @@ export class ApiError extends Error {
   }
 }
 
-// A reachable-but-hung server (weak wifi, captive portal) would otherwise never settle: no
-// caller currently passes its own `init.signal`, so a flat per-request timeout is enough; 20s is
-// generous for a slow mobile connection while still bounding syncStore's `flushing` flag (which
-// this timeout, surfaced as a rejection, resets via its existing try/finally) to a sane worst
-// case. Same AbortController + setTimeout pattern as useServerConnection.ts's
-// checkServerIdentity() (VERIFY_TIMEOUT_MS) rather than AbortSignal.timeout(), since that native
-// timer doesn't run on vitest's fake-timer clock, and a request that hangs by design is exactly
-// what a fake-timer test needs to simulate.
+// A reachable-but-hung server (weak wifi, captive portal) would otherwise never settle, so every
+// request has a timeout. 20s is generous for a small JSON call on a slow mobile connection while
+// still bounding syncStore's `flushing` flag (which this timeout, surfaced as a rejection, resets
+// via its existing try/finally). A caller with a large body or answer passes its own `timeoutMs`:
+// UPLOAD_TIMEOUT_MS and DOWNLOAD_TIMEOUT_MS below. Same AbortController + setTimeout pattern as
+// useServerConnection.ts's checkServerIdentity() (VERIFY_TIMEOUT_MS) rather than
+// AbortSignal.timeout(), since that native timer doesn't run on vitest's fake-timer clock, and a
+// request that hangs by design is exactly what a fake-timer test needs to simulate.
 const REQUEST_TIMEOUT_MS = 20_000;
+/** A file of 10 MiB needs about 3 minutes on a 0.5 Mbit/s uplink. */
+export const UPLOAD_TIMEOUT_MS = 180_000;
+/** The server builds the whole export before the first byte, and the ZIP can be large. */
+export const DOWNLOAD_TIMEOUT_MS = 300_000;
 
-/** `timeoutMs` replaces the default for a request with a large body. */
-export type RequestOptions = RequestInit & { timeoutMs?: number };
+/** `timeoutMs` replaces the default for a request with a large body or answer. It runs until the
+ *  body has arrived. `responseType` "blob" returns the body as a Blob instead of JSON. */
+export type RequestOptions = RequestInit & { timeoutMs?: number; responseType?: "json" | "blob" };
 
 async function request<T>(path: string, options?: RequestOptions): Promise<T> {
-  const { timeoutMs = REQUEST_TIMEOUT_MS, ...init }: RequestOptions = options ?? {};
+  const { timeoutMs = REQUEST_TIMEOUT_MS, responseType = "json", ...init }: RequestOptions = options ?? {};
   assertSecureServer(apiBase());
   const token = getToken();
   const edit = beginEdit(init.method ?? "GET", path);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  let res: Response;
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const callerSignal = init.signal;
+  const forwardAbort = () => controller.abort(callerSignal?.reason);
+  if (callerSignal?.aborted) forwardAbort();
+  else callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+  const timeoutError = () => new ApiError(`${init.method ?? "GET"} ${path} timed out`, 0, "timeout");
+  const isAbort = (err: unknown) => err instanceof Error && err.name === "AbortError";
   try {
-    res = await fetch(apiBase() + path, {
-      ...init,
-      signal: init?.signal ?? controller.signal,
-      headers: {
-        // Only set Content-Type when there's actually a body: Fastify's default JSON body
-        // parser rejects an empty body sent with this header (400), which silently broke
-        // every bodyless DELETE (e.g. routine deletion) until caught by an actual click test.
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...init?.headers,
-      },
-    });
-  } catch (err) {
-    const timedOut = err instanceof Error && err.name === "AbortError" && !init?.signal;
-    await edit?.(timedOut);
-    if (timedOut) {
-      throw new ApiError(`${init?.method ?? "GET"} ${path} timed out`, 0, "timeout");
+    let res: Response;
+    try {
+      res = await fetch(apiBase() + path, {
+        ...init,
+        signal: controller.signal,
+        headers: {
+          // Only set Content-Type for a JSON body: Fastify's default JSON body parser rejects an
+          // empty body sent with this header (400), which silently broke every bodyless DELETE
+          // (e.g. routine deletion). A FormData body gets its multipart boundary from fetch.
+          ...(typeof init.body === "string" ? { "Content-Type": "application/json" } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...init.headers,
+        },
+      });
+    } catch (err) {
+      const hung = timedOut && isAbort(err);
+      await edit?.(hung);
+      if (hung) throw timeoutError();
+      throw err;
     }
-    throw err;
+    // A 504 is the timeout of a proxy, so the result is unknown.
+    await edit?.(res.ok || res.status === 504);
+    if (!res.ok) {
+      let detail: string | undefined;
+      let code: string | undefined;
+      try {
+        const body: unknown = await res.clone().json();
+        if (body && typeof body === "object") {
+          if (typeof (body as { detail?: unknown }).detail === "string") {
+            detail = (body as { detail: string }).detail;
+          }
+          if (typeof (body as { error?: unknown }).error === "string") {
+            code = (body as { error: string }).error;
+          }
+        }
+      } catch {
+        // Non-JSON or empty error body (e.g. a 429 with no body): no detail/code available.
+      }
+      // "invalid_credentials" is a 401 too, but means a wrong password, not a dead session. The token
+      // check ignores a late answer to a request of an earlier session.
+      if (res.status === 401 && code === "unauthorized" && token === getToken()) {
+        setToken("");
+        void clearResponseCopies().catch((err) => console.warn("removing offline copies failed", err));
+        for (const listener of sessionExpiredListeners) listener();
+      }
+      throw new ApiError(`${init.method ?? "GET"} ${path} failed: ${res.status}`, res.status, detail, code);
+    }
+    if (res.status === 204) return undefined as T;
+    try {
+      return (responseType === "blob" ? await res.blob() : await res.json()) as T;
+    } catch (err) {
+      if (timedOut && isAbort(err)) throw timeoutError();
+      if (responseType === "blob" && !isAbort(err)) {
+        throw new ApiError(`${init.method ?? "GET"} ${path} body failed`, 0, "incomplete");
+      }
+      throw err;
+    }
   } finally {
     clearTimeout(timeout);
+    callerSignal?.removeEventListener("abort", forwardAbort);
   }
-  // A 504 is the timeout of a proxy, so the result is unknown.
-  await edit?.(res.ok || res.status === 504);
-  if (!res.ok) {
-    let detail: string | undefined;
-    let code: string | undefined;
-    try {
-      const body: unknown = await res.clone().json();
-      if (body && typeof body === "object") {
-        if (typeof (body as { detail?: unknown }).detail === "string") {
-          detail = (body as { detail: string }).detail;
-        }
-        if (typeof (body as { error?: unknown }).error === "string") {
-          code = (body as { error: string }).error;
-        }
-      }
-    } catch {
-      // Non-JSON or empty error body (e.g. a 429 with no body): no detail/code available.
-    }
-    // "invalid_credentials" is a 401 too, but means a wrong password, not a dead session. The token
-    // check ignores a late answer to a request of an earlier session.
-    if (res.status === 401 && code === "unauthorized" && token === getToken()) {
-      setToken("");
-      void clearResponseCopies().catch((err) => console.warn("removing offline copies failed", err));
-      for (const listener of sessionExpiredListeners) listener();
-    }
-    throw new ApiError(`${init?.method ?? "GET"} ${path} failed: ${res.status}`, res.status, detail, code);
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
 }
 
 export const api = {
@@ -193,4 +217,9 @@ export const api = {
   put: <T>(path: string, body: unknown) => request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
   del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  /** Multipart upload: pass a FormData and no Content-Type, fetch adds the boundary. */
+  upload: <T>(path: string, body: FormData, init?: RequestOptions) =>
+    request<T>(path, { timeoutMs: UPLOAD_TIMEOUT_MS, ...init, method: "POST", body }),
+  download: (path: string, init?: RequestOptions) =>
+    request<Blob>(path, { timeoutMs: DOWNLOAD_TIMEOUT_MS, ...init, responseType: "blob" }),
 };

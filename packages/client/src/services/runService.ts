@@ -1,7 +1,5 @@
 import { localDateString } from "@liftr/shared";
-import { api, apiBase, getToken } from "../lib/api";
-import { assertSecureServer } from "../lib/serverSecurity";
-import { beginEdit } from "../lib/copyInvalidation";
+import { api, ApiError } from "../lib/api";
 import { getWithCopy } from "../lib/offlineCopy";
 
 export interface RunPoint {
@@ -66,12 +64,10 @@ export function getRunDetail(id: string): Promise<RunDetail> {
   return api.get<RunDetail>(`/api/runs/${id}`);
 }
 
-/** Multipart upload: the one call in this service that can't go through the shared `api`
- *  wrapper (JSON-only), so it builds the request directly, same auth-header convention as
- *  every other call. */
+/** Multipart upload. A refused file throws an Error whose message is the server's reason code
+ *  (see runUploadErrorMessage). A timeout or a lost connection is the original error, so the
+ *  caller can tell it from a refusal and try again. */
 export async function importRunFile(file: File, fields: Record<string, string> = {}): Promise<RunImportResult> {
-  assertSecureServer(apiBase());
-  const token = getToken();
   const form = new FormData();
   // The server reads only the fields that come before the file.
   // With it, the server finds the local day of the start time that the file holds.
@@ -82,18 +78,14 @@ export async function importRunFile(file: File, fields: Record<string, string> =
   const fileHash = fields.clientId ? null : await sha256Hex(file);
   if (fileHash) form.append("fileHash", fileHash);
   form.append("file", file);
-  const edit = beginEdit("POST", "/api/runs/import");
-  const res = await fetch(apiBase() + "/api/runs/import", {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: form,
-  });
-  await edit?.(res.ok || res.status === 504);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail ?? body.error ?? `import failed: ${res.status}`);
+  try {
+    return await api.upload<RunImportResult>("/api/runs/import", form);
+  } catch (err) {
+    if (err instanceof ApiError && err.status > 0) {
+      throw new Error(err.detail ?? err.code ?? `import failed: ${err.status}`, { cause: err });
+    }
+    throw err;
   }
-  return (await res.json()) as RunImportResult;
 }
 
 /** `alreadyImported` is true when the server held this file or upload id before. */

@@ -5,37 +5,33 @@ vi.mock("~client/lib/api", () => ({
   api: {
     get: vi.fn(),
     post: vi.fn(),
+    upload: vi.fn(),
     put: vi.fn(),
     patch: vi.fn(),
     del: vi.fn(),
   },
-  // runService's importRunFile builds a multipart request directly (JSON-only `api` wrapper
-  // can't carry a File), so it imports apiBase/getToken straight from ~client/lib/api too.
-  apiBase: vi.fn(() => ""),
-  getToken: vi.fn(() => ""),
+  ApiError: class ApiError extends Error {
+    constructor(
+      message: string,
+      public status: number,
+      public detail?: string,
+      public code?: string,
+    ) {
+      super(message);
+    }
+  },
 }));
 
-import { api, apiBase, getToken } from "~client/lib/api";
+import { api, ApiError } from "~client/lib/api";
 import { deleteRun, getRunDetail, getRuns, importRunFile, logManualRun, submitLiveRun } from "~client/services/runService";
 
 const mockGet = vi.mocked(api.get);
 const mockPost = vi.mocked(api.post);
 const mockDel = vi.mocked(api.del);
-const mockApiBase = vi.mocked(apiBase);
-const mockGetToken = vi.mocked(getToken);
-
-function fakeResponse(status: number, body?: unknown): Response {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: () => Promise.resolve(body),
-  } as Response;
-}
+const mockUpload = vi.mocked(api.upload);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockApiBase.mockReturnValue("");
-  mockGetToken.mockReturnValue("");
 });
 
 afterEach(() => {
@@ -120,101 +116,63 @@ describe("deleteRun", () => {
 });
 
 describe("importRunFile", () => {
-  it("POSTs the file as multipart/form-data to /api/runs/import without going through the api wrapper", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, { id: "run3", source: "gpx" }));
-    vi.stubGlobal("fetch", fetchMock);
+  it("uploads the file as multipart form data through api.upload ", async () => {
+    mockUpload.mockResolvedValue({ id: "run3", source: "gpx" });
     const file = new File(["gpx contents"], "run.gpx", { type: "application/gpx+xml" });
 
     const result = await importRunFile(file);
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("/api/runs/import");
-    expect(init.method).toBe("POST");
-    expect(init.body).toBeInstanceOf(FormData);
-    expect((init.body as FormData).get("file")).toBe(file);
-    // Never a JSON api.post call: this bypasses the shared wrapper entirely.
+    expect(mockUpload).toHaveBeenCalledTimes(1);
+    const [path, form] = mockUpload.mock.calls[0]!;
+    expect(path).toBe("/api/runs/import");
+    expect(form).toBeInstanceOf(FormData);
+    expect((form as FormData).get("file")).toBe(file);
     expect(mockPost).not.toHaveBeenCalled();
     expect(result).toEqual({ id: "run3", source: "gpx" });
   });
 
   it("sends the SHA-256 of the file before the file, and reports an already imported run", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, { id: "run3", alreadyImported: true }));
-    vi.stubGlobal("fetch", fetchMock);
+    mockUpload.mockResolvedValue({ id: "run3", alreadyImported: true });
 
     const result = await importRunFile(new File(["abc"], "run.gpx"));
 
-    const form = fetchMock.mock.calls[0]![1].body as FormData;
+    const form = mockUpload.mock.calls[0]![1] as FormData;
     expect(form.get("fileHash")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     expect([...form.keys()].indexOf("fileHash")).toBeLessThan([...form.keys()].indexOf("file"));
     expect(result.alreadyImported).toBe(true);
   });
 
   it("sends no file hash for a run that carries its own upload id", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(201, {}));
-    vi.stubGlobal("fetch", fetchMock);
+    mockUpload.mockResolvedValue({});
 
     await importRunFile(new File(["abc"], "live-run.gpx"), { clientId: "live-run-0001" });
 
-    expect((fetchMock.mock.calls[0]![1].body as FormData).has("fileHash")).toBe(false);
+    expect((mockUpload.mock.calls[0]![1] as FormData).has("fileHash")).toBe(false);
   });
 
-  it("omits the Authorization header when no token is set", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, {}));
-    vi.stubGlobal("fetch", fetchMock);
-
-    await importRunFile(new File(["x"], "run.gpx"));
-
-    const [, init] = fetchMock.mock.calls[0]!;
-    expect(init.headers).toEqual({});
-  });
-
-  it("sends a Bearer Authorization header once a token is set", async () => {
-    mockGetToken.mockReturnValue("my-token");
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, {}));
-    vi.stubGlobal("fetch", fetchMock);
-
-    await importRunFile(new File(["x"], "run.gpx"));
-
-    const [, init] = fetchMock.mock.calls[0]!;
-    expect(init.headers).toEqual({ Authorization: "Bearer my-token" });
-  });
-
-  it("prefixes the request with apiBase() (native/Capacitor case)", async () => {
-    mockApiBase.mockReturnValue("http://192.168.1.5:3000");
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, {}));
-    vi.stubGlobal("fetch", fetchMock);
-
-    await importRunFile(new File(["x"], "run.gpx"));
-
-    const [url] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("http://192.168.1.5:3000/api/runs/import");
-  });
-
-  it("throws with the server's `detail` message on a non-ok JSON response", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(422, { detail: "unsupported file format" }));
-    vi.stubGlobal("fetch", fetchMock);
+  it("throws the server's `detail` as the message on a refused upload", async () => {
+    mockUpload.mockRejectedValue(new ApiError("POST /api/runs/import failed: 422", 422, "unsupported file format", "parse_failed"));
 
     await expect(importRunFile(new File(["x"], "run.gpx"))).rejects.toThrow("unsupported file format");
   });
 
-  it("falls back to `error` when `detail` is absent", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(400, { error: "bad request" }));
-    vi.stubGlobal("fetch", fetchMock);
+  it("falls back to the error code when `detail` is absent", async () => {
+    mockUpload.mockRejectedValue(new ApiError("POST /api/runs/import failed: 400", 400, undefined, "bad request"));
 
     await expect(importRunFile(new File(["x"], "run.gpx"))).rejects.toThrow("bad request");
   });
 
-  it("falls back to a generic status message when the error body isn't parseable JSON", async () => {
-    const res = {
-      ok: false,
-      status: 500,
-      json: () => Promise.reject(new Error("not json")),
-    } as unknown as Response;
-    const fetchMock = vi.fn().mockResolvedValue(res);
-    vi.stubGlobal("fetch", fetchMock);
+  it("falls back to a generic status message when the error body has neither", async () => {
+    mockUpload.mockRejectedValue(new ApiError("POST /api/runs/import failed: 500", 500));
 
     await expect(importRunFile(new File(["x"], "run.gpx"))).rejects.toThrow("import failed: 500");
+  });
+
+  it("passes a timeout on as the same ApiError, so the caller can retry", async () => {
+    const timeout = new ApiError("POST /api/runs/import timed out", 0, "timeout");
+    mockUpload.mockRejectedValue(timeout);
+
+    await expect(importRunFile(new File(["x"], "run.gpx"))).rejects.toBe(timeout);
   });
 });
 
@@ -225,12 +183,11 @@ describe("the local day of an upload", () => {
 
   it("sends the device's time zone with a file, as a field before it", async () => {
     vi.stubEnv("TZ", "Europe/Berlin");
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(201, {}));
-    vi.stubGlobal("fetch", fetchMock);
+    mockUpload.mockResolvedValue({});
 
     await importRunFile(new File(["x"], "run.gpx"));
 
-    const form = fetchMock.mock.calls[0]![1].body as FormData;
+    const form = mockUpload.mock.calls[0]![1] as FormData;
     expect([...form.keys()]).toEqual(["timeZone", "fileHash", "file"]);
     expect(form.get("timeZone")).toBe("Europe/Berlin");
   });
@@ -248,11 +205,10 @@ describe("the local day of an upload", () => {
 
 describe("submitLiveRun", () => {
   async function upload(input: Partial<Parameters<typeof submitLiveRun>[0]>) {
-    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(201, {}));
-    vi.stubGlobal("fetch", fetchMock);
+    mockUpload.mockResolvedValue({});
     const point = { t: "2026-12-05T08:00:00.000Z", lat: 52.123456789012, lon: 13.5, ele: 34.56789, hr: null, cadence: null };
     await submitLiveRun({ clientId: "client-123", name: "Loop", plannedRouteId: "route-1", points: [point], ...input });
-    return fetchMock.mock.calls[0]![1].body as FormData;
+    return mockUpload.mock.calls[0]![1] as FormData;
   }
 
   it("sends the name, route and clientId as fields before the file", async () => {
