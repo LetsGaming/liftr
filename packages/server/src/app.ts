@@ -137,6 +137,17 @@ export function configureApp(
   typedApp.setValidatorCompiler(validatorCompiler);
   typedApp.setSerializerCompiler(serializerCompiler);
 
+  // Behind a proxy that is not trusted, every client has the proxy's address, so the login limit
+  // is shared by everyone. One warning per start tells the operator, with no header value in it.
+  let warnedAboutForwarding = false;
+  typedApp.addHook("onRequest", async (request) => {
+    if (warnedAboutForwarding || request.ips !== undefined || !request.headers["x-forwarded-for"]) return;
+    warnedAboutForwarding = true;
+    request.log.warn(
+      "a request carries X-Forwarded-For but no proxy is trusted, so all clients share the proxy address and its login limit; set LIFTR_TRUST_PROXY to the proxy address",
+    );
+  });
+
   // API answers hold private data, so no browser or proxy may store one. It decides on the matched
   // route, like the auth gate (auth.ts).
   typedApp.addHook("onSend", async (request, reply, payload) => {
