@@ -18,6 +18,13 @@
  *               runs the full CI suite, then builds a signed Android release
  *               APK and attaches it to a new GitHub Release. Implies --tag.
  *   --yes       skip the confirmation prompt
+ *   --short-notes
+ *               write only the first sentence of each [Unreleased] entry into the
+ *               released section (and so into the release notes). Off by default:
+ *               a release keeps every entry whole, nested bullets included.
+ *   --keep-unreleased-details
+ *               accepted and ignored. Whole entries are the default now; the flag
+ *               stays so that older release instructions keep working.
  *
  * Updates: the root package.json and every workspace package's package.json under
  * packages/ (all currently pinned at 0.0.0, all private — this repo doesn't publish
@@ -54,12 +61,12 @@ const dryRun = flags.has("--dry-run");
 const doPush = flags.has("--push");
 const doTag = flags.has("--tag") || doPush;
 const assumeYes = flags.has("--yes");
-const keepUnreleasedDetails = flags.has("--keep-unreleased-details");
+const shortNotes = flags.has("--short-notes");
 
 if (!bumpArg) {
   console.error(
     "Usage: node scripts/bump-version.mjs <version|major|minor|patch> " +
-      "[--dry-run] [--tag] [--push] [--yes] [--keep-unreleased-details]",
+      "[--dry-run] [--tag] [--push] [--yes] [--short-notes]",
   );
   process.exit(1);
 }
@@ -87,7 +94,15 @@ function resolveVersion(cur, arg) {
 const version = resolveVersion(current, bumpArg);
 const tag = `v${version}`;
 
-// ── Helper: Summarize Unreleased Section ──────────────────────────────────
+// ── Helper: first sentence (only for --short-notes) ───────────────────────
+// A sentence ends at . ! or ? that is followed by a space and a capital letter, a quote, a
+// bracket or a backtick, or by the end of the text. So "e.g. a", "1.10.0" and "2.5 kg" stay whole.
+function firstSentence(text) {
+  const m = text.match(/^(.*?[.!?])(?=\s+[A-Z"'(`*[]|$)/);
+  return (m ? m[1] : text).trim();
+}
+
+// ── Helper: Summarize Unreleased Section (only for --short-notes) ─────────
 function summarizeUnreleasedBlock(rawUnreleasedText) {
   const categories = {};
   let currentCategory = "General";
@@ -116,18 +131,13 @@ function summarizeUnreleasedBlock(rawUnreleasedText) {
     if (match) {
       const [, title, description] = match;
       if (description) {
-        // First sentence only (up to the first . ! or ?).
-        const sentenceEndMatch = description.match(/^([^.!?]*[.!?])/);
-        const firstSentence = sentenceEndMatch ? sentenceEndMatch[1].trim() : description.trim();
-        categories[currentCategory].push(`${title} ${firstSentence}`);
+        categories[currentCategory].push(`${title} ${firstSentence(description)}`);
       } else {
         categories[currentCategory].push(title);
       }
     } else {
       // No **Title** — fall back to the entry's first sentence.
-      const sentenceEndMatch = cleanedText.match(/^([^.!?]*[.!?])/);
-      const firstSentence = sentenceEndMatch ? sentenceEndMatch[1].trim() : cleanedText.trim();
-      categories[currentCategory].push(firstSentence);
+      categories[currentCategory].push(firstSentence(cleanedText));
     }
 
     currentItemRaw = "";
@@ -193,6 +203,7 @@ const workspacePkgRelPaths = fs.existsSync(packagesDir)
 
 // ── Collect the edits (compute first, write once) ─────────────────────────
 const edits = [];
+let releasedSection = null;
 
 // package.json — root + each workspace package
 for (const rel of ["package.json", ...workspacePkgRelPaths]) {
@@ -224,9 +235,14 @@ if (fs.existsSync(clPath)) {
       nextHeaderIndex !== -1 ? cl.slice(afterUnreleased, nextHeaderIndex) : cl.slice(afterUnreleased);
     const remainder = nextHeaderIndex !== -1 ? cl.slice(nextHeaderIndex) : "";
 
-    const versionContent = keepUnreleasedDetails
-      ? unreleasedBody.trim()
-      : summarizeUnreleasedBlock(unreleasedBody);
+    const EMPTY_RELEASE = "- Internal updates and minor improvements.";
+    const wholeBody = unreleasedBody.replace(/\r\n/g, "\n").trim();
+    const versionContent = shortNotes
+      ? summarizeUnreleasedBlock(unreleasedBody)
+      : /^[-*]\s/m.test(wholeBody)
+        ? wholeBody
+        : EMPTY_RELEASE;
+    releasedSection = versionContent;
 
     // "- " (hyphen), matching this file's existing "## [1.0.0] - 2026-09-16" entry.
     const updatedChangelog =
@@ -249,6 +265,9 @@ if (edits.length === 0) {
   console.log("Everything is already at this version.");
 } else {
   for (const e of edits) console.log(`  ${dryRun ? "would update" : "update"}  ${e.rel}`);
+}
+if (dryRun && releasedSection !== null) {
+  console.log(`\nReleased section of CHANGELOG.md:\n\n## [${version}]\n\n${releasedSection}`);
 }
 if (doTag) console.log(`  ${dryRun ? "would tag" : "tag"}       ${tag}${doPush ? "  (+ push)" : ""}`);
 

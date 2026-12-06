@@ -1,0 +1,120 @@
+# Releasing
+
+How a maintainer cuts a release, from the changelog entry to the GitHub Release. The script is
+[`scripts/bump-version.mjs`](../../scripts/bump-version.mjs) and the pipeline is
+[`release.yml`](../../.github/workflows/release.yml). When this guide and those files disagree,
+the files are right.
+
+## 1. Write the changelog before you release
+
+The release script moves everything under `## [Unreleased]` into the new version's section, and
+the GitHub Release body is that section. So the text you write now is the text users read.
+
+- Every user-facing change has its entry under `### Added`, `### Changed`, `### Fixed` or
+  `### Removed`. See the rules in the project's `CLAUDE.md`.
+- Entries stay whole. Write as many sentences as the reader needs. Put the key fact first, so
+  that the entry still reads well when someone only skims it.
+- Nested bullets stay too. They go into the release as written.
+- An empty `[Unreleased]` makes a release with the one line "Internal updates and minor
+  improvements.".
+
+## 2. Run the gates
+
+From a clean working tree on `main`, with everything committed:
+
+```bash
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm i18n:check
+pnpm -r --filter=./packages/* build
+```
+
+[`ci.yml`](../../.github/workflows/ci.yml) runs the same checks, plus a smoke test of the compiled
+server and a debug Android build.
+
+## 3. Push and wait for CI
+
+Push `main`. The `CI` workflow runs on that push. Wait until its `check` job is green. The release
+workflow looks for exactly that result on the commit that you tag, and it only repeats the test
+suite when it cannot find one.
+
+[`docker.yml`](../../.github/workflows/docker.yml) builds the image when the Dockerfile or the
+dependencies change. It does not rehearse backup and restore. That rehearsal runs in the release
+workflow.
+
+## 4. Optional: rehearse the release without a tag
+
+In GitHub, open Actions, choose `Release` and use "Run workflow" on `main`. The run does
+everything except the GitHub Release: the CI gate, the Docker build with the backup and restore
+rehearsal (`scripts/ci-docker-rehearsal.sh`) and the Android release build. It uploads the APK as
+a workflow artifact named `liftr-0.0.0-dev.apk`. A step warns when the signing secrets are
+missing, and the APK is then unsigned. See
+[android-release-signing.md](../operations/android-release-signing.md).
+
+## 5. Look at what the script would write
+
+```bash
+node scripts/bump-version.mjs <version|major|minor|patch> --dry-run
+```
+
+A dry run writes nothing and creates no tag. It lists the files it would change and prints the
+section that it would put into `CHANGELOG.md`. Read that section. It must be the text you wrote.
+The script stops, before it writes anything, when a released database migration changed (see
+[`CONTRIBUTING.md`](../CONTRIBUTING.md)).
+
+The script changes these files:
+
+- the root `package.json` and every `packages/*/package.json` (the version);
+- `CHANGELOG.md`: `[Unreleased]` becomes `## [<version>] - <today>` and a new empty `[Unreleased]`
+  opens above it. If the changelog already has a section for that version, it is left alone;
+- `tests/db/fixtures/released-migrations.json` and `tests/db/fixtures/releases.json`, when there
+  is something new to record.
+
+| Flag | Effect |
+|---|---|
+| `--dry-run` | Prints the plan and the changelog section. Writes nothing, tags nothing. |
+| `--tag` | Commits the changed files as `chore(release): v<version>` and creates the annotated tag `v<version>`. Stops when the tag exists or when other files are uncommitted. If the files are already committed, it only creates the tag. |
+| `--push` | Implies `--tag`. Pushes the current branch and then the tag. |
+| `--yes` | Skips the confirmation prompt. |
+| `--short-notes` | Writes only the first sentence of each entry into the release. Off by default. Use it only when you want short release notes, and read the dry run first. |
+| `--keep-unreleased-details` | Does nothing. Whole entries are the default now. The flag stays so that older release instructions keep working. |
+
+Without `--tag`, the script only writes the files. You commit them yourself, and then run it again
+with `--tag`.
+
+## 6. Cut the release
+
+```bash
+node scripts/bump-version.mjs <version|major|minor|patch> --tag --push
+```
+
+The script asks for confirmation, then commits, tags and pushes. The `v*.*.*` tag starts
+`release.yml`. To redo a release before anyone used it, the script prints the commands that delete
+the tag locally and on the remote. Deleting a published tag is a decision for the maintainer, not
+a routine step.
+
+## 7. What the release workflow does
+
+1. `check-ci` waits up to 30 minutes for the `check` result of the tagged commit.
+2. `test` runs the CI suite again, but only when that result is not green.
+3. `docker-build` starts the compose stack from `.env.example`, then runs
+   `scripts/ci-docker-rehearsal.sh`: first seed, backup and restore with the commands from the
+   [deployment guide](../operations/docker-deployment.md).
+4. `build-apk` builds and signs the release APK. The version name comes from the tag. The version
+   code is the run number. It takes this version's section from `CHANGELOG.md` with
+   `scripts/changelog-section.mjs` and creates the GitHub Release with the APK and that section as
+   the body. If it finds no section, the body is a generic line.
+
+The workflow does not publish a Docker image. Operators build from the tagged source.
+
+## 8. Check the result
+
+- The `Release` run is green in all four jobs.
+- The release page for `v<version>` has the file `liftr-<version>.apk`, and the body is the
+  changelog section. To compare, run `node scripts/changelog-section.mjs <version>`.
+- The run shows no warning about a missing keystore, unless you meant to publish an unsigned APK.
+- `git ls-remote --tags origin v<version>` shows the tag.
+- Install the APK on a phone and open Profil, Version. It shows the new version, and the update
+  check of an older install offers it.
+- Tell operators to follow [the upgrade steps in the runbook](../operations/runbook.md#upgrade).

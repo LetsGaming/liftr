@@ -67,20 +67,20 @@ These run from the repo root with `node`, not as `pnpm` scripts:
 
 ## Release
 
-A maintainer cuts a release with `node scripts/bump-version.mjs <version|major|minor|patch>`; the
-flags (`--dry-run`, `--tag`, `--push`, `--yes`) and exactly which files it changes are in the
-header comment of [`scripts/bump-version.mjs`](../../scripts/bump-version.mjs). With `--push` it
-pushes the commit and the `v<version>` tag. The tag starts
-[`release.yml`](../../.github/workflows/release.yml), which in order:
+A maintainer cuts a release with `node scripts/bump-version.mjs <version|major|minor|patch>`. The
+whole procedure, the flags (`--dry-run`, `--tag`, `--push`, `--yes`, `--short-notes`, and
+`--keep-unreleased-details`, which does nothing now) and what the release workflow does are in
+[the releasing guide](../guides/releasing.md). By default a release keeps every changelog entry
+whole. The files the script changes are listed in the header comment of
+[`scripts/bump-version.mjs`](../../scripts/bump-version.mjs). With `--push` it pushes the commit
+and the `v<version>` tag, which starts [`release.yml`](../../.github/workflows/release.yml). That
+workflow reuses the CI result of the commit or runs [`ci.yml`](../../.github/workflows/ci.yml),
+rehearses the Docker image (`scripts/ci-docker-rehearsal.sh`: first seed, backup and restore),
+builds the signed Android APK and creates the GitHub Release with the version's `CHANGELOG.md`
+section as its body (`scripts/changelog-section.mjs`).
 
-1. reuses the result of the CI run on the same commit, or runs [`ci.yml`](../../.github/workflows/ci.yml) itself;
-2. builds the Docker image and runs `scripts/ci-docker-rehearsal.sh` (first seed, backup and restore, the same commands as the [deployment guide](../operations/docker-deployment.md));
-3. builds the signed Android APK (see [android-release-signing.md](../operations/android-release-signing.md));
-4. creates the GitHub Release with the APK and the version's `CHANGELOG.md` section as its body (`scripts/changelog-section.mjs`).
-
-[`docker.yml`](../../.github/workflows/docker.yml) builds and rehearses the image on pushes and
-pull requests that touch the Dockerfile or the dependencies, so a broken image shows up before the
-tag. Operators then follow [the upgrade steps in the runbook](../operations/runbook.md#upgrade).
+[`docker.yml`](../../.github/workflows/docker.yml) builds the image on pushes and pull requests
+that touch the Dockerfile or the dependencies, so a broken build shows up before the tag.
 
 ## Database
 

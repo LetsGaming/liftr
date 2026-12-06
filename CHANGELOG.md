@@ -161,8 +161,8 @@ cut.
 ### Added
 
 - Ranks that haven't been confirmed on a second day now show a "Vorläufig" note, so a single strong session doesn't look like a fully-earned rank.
-- English language support, alongside German.
-- A routine's exercise list can now include the same exercise more than once (e.
+- English language support, alongside German. Switch languages any time in Profil → Darstellung, right next to the theme toggle. The whole app, including exercise names and how-to instructions, updates immediately.
+- A routine's exercise list can now include the same exercise more than once (e.g. a warm-up ramp and the working sets as separate entries): duplicate an exercise from the "Alle Details anpassen" arrange step.
 - Up/down buttons next to each exercise's drag handle in the routine builder's arrange step, as a precise alternative to dragging on mobile.
 
 ### Changed
@@ -177,7 +177,7 @@ cut.
 
 - A rank that was never confirmed on a second day used to stay stuck at its first value forever instead of fading over time like every other rank.
 - Weights, distances, and other numbers now use a comma as the decimal separator in the German UI, matching how the rest of the German app already writes numbers.
-- Active-session device labels ("Chrome · Windows" etc.
+- Active-session device labels ("Chrome · Windows" etc.) on the Profil page, the "no route or distance" Health Connect import error, and set-kind labels (warm-up/normal/failure/drop set) now translate properly in English instead of always showing German.
 - Password-strength errors during setup/signup are now detected reliably rather than by matching the server's English error text, which could occasionally show the wrong message.
 - On the Ränge tier ladder, a never-ranked account now highlights its actual starting division (the lowest one) on the bottom tier instead of showing no highlighted division at all.
 - The Übersicht activity filter's "Alle"/"Beides" pill and its dropdown filter now line up at the same height instead of one sitting slightly taller than the other.
@@ -238,13 +238,13 @@ cut.
 ### Fixed
 
 - Health Connect runs with a route could fail to import entirely when the device reported elevation as text instead of a number; elevation is now coerced properly before syncing.
-- A request validation failure on a long list (e.
+- A request validation failure on a long list (e.g. every point of a route) no longer produces one log line/error message per item; repeated issues on the same field are now collapsed into a single count.
 
 ## [1.7.0] - 2026-09-22
 
 ### Added
 
-- Liftr is now licensed under AGPL-3.
+- Liftr is now licensed under AGPL-3.0, and the project has a Code of Conduct.
 
 ### Changed
 
@@ -255,8 +255,8 @@ cut.
 
 ### Added
 
-- **Walking and hiking are now tracked alongside running** , each with its own rank based on average pace, its own Personal Records, and its own XP rate, separate from running because they take real, different effort.
-- **A new Diagnose page** shows exactly what happened on every Health Connect sync, including activities that were skipped and why (no route, route not shared, etc.
+- **Walking and hiking are now tracked alongside running**, each with its own rank based on average pace, its own Personal Records, and its own XP rate, separate from running because they take real, different effort. Walking and hiking don't count toward your Overall Runner Rank; the ranks page says so.
+- **A new Diagnose page** shows exactly what happened on every Health Connect sync, including activities that were skipped and why (no route, route not shared, etc.), so you can tell what Liftr saw without guessing. Reachable from Profil → Konto & App → Diagnose; a re-scan button lets you re-check the last 30 or 90 days if something was skipped before this existed.
 - A toast after an automatic Health Connect sync tells you what happened, when anything actually imported or failed (a sync that found nothing new stays quiet, as before).
 
 ### Changed
@@ -274,7 +274,7 @@ cut.
 
 ### Fixed
 
-- **A fresh `docker compose up --build` still failed after the previous fix** , this time with `better-sqlite3 install: node-gyp rebuild exited with exit status 1` / "Could not find any Python installation to use".
+- **A fresh `docker compose up --build` still failed after the previous fix**, this time with `better-sqlite3 install: node-gyp rebuild exited with exit status 1` / "Could not find any Python installation to use". `better-sqlite3`'s native addon needs Python plus a C++ toolchain to compile, which the `node:22-slim` base image doesn't include by default; the shipped image installs and removes that toolchain in the same layer so the final image doesn't carry it.
 
 ## [1.5.3] - 2026-09-21
 
@@ -286,7 +286,7 @@ cut.
 
 ### Fixed
 
-- **A single Health Connect workout with a bad GPS point could get stuck retrying forever, showing a bare "failed: 400" with no way to tell why.** One malformed route point (a real device data quirk, not a Liftr bug) used to reject the *entire* workout and block the sync from advancing past it, so every future "connect" tap or app-start sync re-hit the exact same broken workout.
+- **A single Health Connect workout with a bad GPS point could get stuck retrying forever, showing a bare "failed: 400" with no way to tell why.** One malformed route point (a real device data quirk, not a Liftr bug) used to reject the *entire* workout and block the sync from advancing past it, so every future "connect" tap or app-start sync re-hit the exact same broken workout. Bad points are now dropped individually instead of failing the whole workout; a failure in one workout no longer blocks the others or gets stuck retrying; and the error message shown now explains the actual reason instead of a generic status code.
 
 ### Changed
 
@@ -306,10 +306,10 @@ cut.
 
 ### Changed
 
-- **Tier badges were redesigned from the ground up ("Orbit"), and the tier colors changed.** Every rank badge is now a segmented ring around Liftr's own logomark instead of the old flat hex, with escalating side "wings" starting once you reach Sportler (Stufe 4) and growing through Apex; the 9-tier color ramp was reworked into a coherent bronze/silver/gold-into-cyan/violet/magenta progression, replacing the previous mismatched hues.
-- **Fixed: flipping a rank card showed your overall account rank instead of that exercise's own rank.** Every card's back face showed identical account-wide numbers; it now shows that specific exercise's tier, LP, and which muscles it trains.
+- **Tier badges were redesigned from the ground up ("Orbit"), and the tier colors changed.** Every rank badge is now a segmented ring around Liftr's own logomark instead of the old flat hex, with escalating side "wings" starting once you reach Sportler (Stufe 4) and growing through Apex; the 9-tier color ramp was reworked into a coherent bronze/silver/gold-into-cyan/violet/magenta progression, replacing the previous mismatched hues. Rank tiles also carry a subtle tier-tinted wash and show your next weight/rep target as two small chips instead of a plain text line, and the tier ladder's backdrop is now a properly pointed triangle (it used to look cut off at the top) sitting in front of a soft violet-to-blue wash, with tiers above your current one keeping their real color instead of fading to gray; badges for Sportler and above (the tiers with wings) now render their ring at the same size as the lower tiers instead of visibly smaller; the "Auszubildender" and "Fortgeschritten" tier names are now shown as "Azubi" and "Geübt", the old names were too long to fit next to a rank badge on phones without wrapping awkwardly.
+- **Fixed: flipping a rank card showed your overall account rank instead of that exercise's own rank.** Every card's back face showed identical account-wide numbers; it now shows that specific exercise's tier, LP, and which muscles it trains. Kraft rank cards were also redesigned around a big centered rank medal (closer to how the reference rank system this was modeled on lays its own cards out) with the weight/rep target shown as two labeled fields, are narrower now so two sit side by side on phones too (not just tablet/desktop, where they already did), and flipping is a genuine full-card turn, name included, instead of a static header with a panel swapping underneath it. Tapping the flipped card now turns it back to the front too (previously only the "Zurück" button did, which is gone now that the whole card does the job); the flipped side's muscle diagram is a bit smaller so it no longer touches the card's top and bottom edges; the exercise name now sits at the same height on both sides of the card instead of jumping up or down when it flips.
 - **The rank ladder's glow around your current rank is more subtle.** It was noticeably bright on the resting screen; the effect is still there, just toned down.
-- **Documentation overhaul (no app behavior changed).** Fixed several docs that still described the old single-account/single-shared-token login (now years out of date) as if it were current, corrected a handful of stale technical references (an old rate-limit description, a renamed internal module), documented a few real features that had no write-up yet (the Health Connect XP bonus, the Android update checker, offline sync's stuck-item handling), added a missing architecture decision record for the login/session system, and trimmed outdated status-tracking clutter from the design docs.
+- **Documentation overhaul (no app behavior changed).** Fixed several docs that still described the old single-account/single-shared-token login (now years out of date) as if it were current, corrected a handful of stale technical references (an old rate-limit description, a renamed internal module), documented a few real features that had no write-up yet (the Health Connect XP bonus, the Android update checker, offline sync's stuck-item handling), added a missing architecture decision record for the login/session system, and trimmed outdated status-tracking clutter from the design docs. The README banner's tier ladder was also redrawn with the real "Orbit" badge shapes (it still showed the old flat-hex design from before the rank redesign).
 
 ## [1.4.0] - 2026-09-20
 
@@ -359,7 +359,7 @@ cut.
 
 ### Fixed
 
-- **Live GPS run tracking didn't work at all in the installed Android app.** The app never requested location permission, so starting a run silently failed to record any route.
+- **Live GPS run tracking didn't work at all in the installed Android app.** The app never requested location permission, so starting a run silently failed to record any route. Fixed for the next release.
 - **A workout logged fully offline could silently vanish from history instead of syncing.** If the offline queue happened to flush out of order, finishing a workout could be reported as synced before it actually existed on the server, permanently losing that session with no error shown.
 - **A hung server connection (weak wifi, captive portal) could leave sync stuck "syncing" forever.** Requests now time out instead of waiting indefinitely.
 - **Pausing a live-tracked run didn't actually pause GPS recording.** Location fixes kept being added to the route while paused, inflating distance against a duration that correctly excluded the paused time: an artificially fast pace that could get a real run rejected.
@@ -380,23 +380,23 @@ cut.
 
 - **First login/setup on a new device could leave the app stuck with no data and no onboarding.** Setting the owner password (or logging in) on a device with no cached session left the level ring, streak, and onboarding wizard silently empty until the app was fully restarted. The app now reloads that data immediately after signing in.
 - **"Health Connect verbinden" crashed with `permissions.every is not a function`.** A wrong type in the Health Connect plugin masked a real runtime shape mismatch.
-- **The barbell/EZ-bar/trap-bar weight couldn't go below 5 kg** , even though some aluminum barbells weigh less.
+- **The barbell/EZ-bar/trap-bar weight couldn't go below 5 kg**, even though some aluminum barbells weigh less. Lowered the floor to 1 kg, matching the dumbbell handle. Also fixed the settings page silently rejecting a dumbbell handle weight above its 10 kg cap.
 
 ### Changed
 
 - **The app no longer draws under the Android status bar / camera notch** , including onboarding, the routine/route wizards, and the live-run screen.
 - **"Nach Updates suchen" now confirms when you're already up to date** , instead of appearing to do nothing.
-- **Profil page reorganized** : "Scheiben & Stange" merged into the Equipment card, and Server/Version/Diagnose/Abmelden merged into one "Konto & App" card.
+- **Profil page reorganized**: "Scheiben & Stange" merged into the Equipment card, and Server/Version/Diagnose/Abmelden merged into one "Konto & App" card. Trainingsprofil, Equipment, and Konto & App are now collapsed by default.
 
 ## [1.1.2] - 2026-09-17
 
 ### Fixed
 
-- **Native app couldn't connect to a server with `LIFTR_ALLOWED_ORIGINS` set.** The Android app's own WebView origin was never on the allow-list, so the server rejected its requests with no useful error; the app just showed "Server nicht erreichbar".
+- **Native app couldn't connect to a server with `LIFTR_ALLOWED_ORIGINS` set.** The Android app's own WebView origin was never on the allow-list, so the server rejected its requests with no useful error; the app just showed "Server nicht erreichbar". The app's origin is now always allowed alongside your configured list.
 
 ### Changed
 
-- **New app icon and logo.** Replaced the plain blue hexagon with a new mark on the app's Nebula gradient: favicons, the installed-app icon, and the Android launcher/splash screens all updated.
+- **New app icon and logo.** Replaced the plain blue hexagon with a new mark on the app's Nebula gradient: favicons, the installed-app icon, and the Android launcher/splash screens all updated. The README banner and step-by-step graphic were refreshed to match.
 
 ## [1.1.1] - 2026-09-17
 
@@ -406,8 +406,8 @@ cut.
 
 ### Added
 
-- **In-app version display + update checks.** Every platform now shows the app's own version on Profil → Version.
-- **Runtime server connection for the native app.** The Android app now asks for its server's address on first launch and verifies it's actually a running Liftr instance (`GET /api/health` now returns `service: "liftr"`) before proceeding, instead of baking a fixed backend URL in at build time, the same pattern as Home Assistant/Jellyfin.
+- **In-app version display + update checks.** Every platform now shows the app's own version on Profil → Version. On Android only, this also checks this repo's latest GitHub Release on launch (and on demand) and, if newer, offers a one-tap download that opens the release APK in the system browser; Android's own download manager and "tap to install" notification handle the rest, with no new permissions or native code needed. Web/other platforms show only the version, with no update mechanism.
+- **Runtime server connection for the native app.** The Android app now asks for its server's address on first launch and verifies it's actually a running Liftr instance (`GET /api/health` now returns `service: "liftr"`) before proceeding, instead of baking a fixed backend URL in at build time, the same pattern as Home Assistant/Jellyfin. Change it later from Profil → Server. The web/PWA build is unaffected (same-origin, no picker needed).
 
 ### Changed
 

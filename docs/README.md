@@ -22,7 +22,8 @@ running, or extending Liftr.
   scripts, and [loop-findings.md](reference/loop-findings.md)'s notes on running-loop closure
   behavior.
 - **[guides/](guides/)**: task-oriented walkthroughs: local dev setup, adding an exercise, adding
-  or maintaining a language, writing tests, getting the app on a phone.
+  or maintaining a language, writing tests, getting the app on a phone, [cutting a
+  release](guides/releasing.md).
 - **[operations/](operations/)**: running it for real: Android release signing, deployment,
   backups, troubleshooting, and the [operator runbook](operations/runbook.md) (admin tasks, upgrade,
   rollback).
