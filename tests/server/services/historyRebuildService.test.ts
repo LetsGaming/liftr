@@ -210,6 +210,19 @@ describe("rebuildAllHistory", () => {
     expect((await db.select().from(ranks))[0]!.tier).not.toBe("apex");
   });
 
+  it("logs the backup path and the completion line at warn level", async () => {
+    const { set } = await logSet(60);
+    await writeStoredStrength(OWNER_USER_ID, "apex", { setId: set.id });
+
+    await run({ backup: backupInChild });
+
+    const warned = vi.mocked(log.warn).mock.calls.map(([, message]) => message);
+    expect(warned).toContain("backed up the database before recalculating stored history");
+    expect(warned).toContain("recalculated stored ranks, records and consistency bonuses");
+    const infoMessages = vi.mocked(log.info).mock.calls.map(([, message]) => message);
+    expect(infoMessages).not.toContain("recalculated stored ranks, records and consistency bonuses");
+  });
+
   it("changes no row and keeps the old version when the backup fails", async () => {
     const { set } = await logSet(60);
     await writeStoredStrength(OWNER_USER_ID, "apex", { setId: set.id });

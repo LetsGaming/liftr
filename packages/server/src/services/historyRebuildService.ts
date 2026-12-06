@@ -473,7 +473,7 @@ export async function rebuildAllHistory(db: LiftrDb, options: RebuildOptions): P
     } finally {
       clearInterval(heartbeat);
     }
-    log.info({ backupPath }, "backed up the database before recalculating stored history");
+    log.warn({ backupPath }, "backed up the database before recalculating stored history");
 
     const plan = planSteps(db);
     let failedSteps = 0;
@@ -525,7 +525,7 @@ export async function rebuildAllHistory(db: LiftrDb, options: RebuildOptions): P
       },
       { behavior: "immediate" },
     );
-    log.info({ steps, bonusesChanged, backupPath }, "recalculated stored ranks, records and consistency bonuses");
+    log.warn({ steps, bonusesChanged, backupPath }, "recalculated stored ranks, records and consistency bonuses");
     return { status: "done", steps, backupPath, bonusesChanged };
   } catch (err) {
     log.error({ err }, "recalculating stored history failed, trying again at the next start");
