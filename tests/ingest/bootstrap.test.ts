@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appMeta, exercises, runStandards, standards } from "@liftr/db";
+import { appMeta, CATALOG_CURRENT_KEY, exercises, runStandards, standards } from "@liftr/db";
 import { catalogVersion } from "~ingest/catalogUpdate.js";
 import { loadCatalog, resolveCatalog } from "~ingest/ingestCatalog.js";
 import type { CatalogEntry } from "~ingest/catalogSchema.js";
@@ -183,6 +183,36 @@ describe("runBootstrap catalog resume", () => {
 
     expect(await db.select().from(exercises)).toHaveLength(2);
     expect((await standardsFor(db, "bench-press")).length).toBeGreaterThan(0);
+  });
+});
+
+describe("runBootstrap catalog state", () => {
+  const flag = async (db: ReturnType<typeof createTestDb>) =>
+    (await db.select().from(appMeta).where(eq(appMeta.key, CATALOG_CURRENT_KEY)))[0]?.value;
+
+  it("records that the installed catalog is current, also at a start with nothing to seed", async () => {
+    const db = createTestDb();
+    stubFetch();
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+    expect(await flag(db)).toBe("1");
+
+    await db.delete(appMeta).where(eq(appMeta.key, CATALOG_CURRENT_KEY));
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+    expect(await flag(db)).toBe("1");
+  });
+
+  it("records that it is not current when the update of an existing catalog failed", async () => {
+    const db = createTestDb();
+    stubFetch();
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+    addBenchPressToCatalog();
+    const failing = async () => {
+      throw new Error("wger down");
+    };
+
+    await runBootstrap({ db, catalogPath, imagesDir, network: { ...network, resolveCatalog: failing } });
+
+    expect(await flag(db)).toBe("0");
   });
 });
 

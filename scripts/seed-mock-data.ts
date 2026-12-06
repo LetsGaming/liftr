@@ -810,6 +810,8 @@ async function main() {
   console.log("[seed] recalculating stored history (same as the server's one-time run)...");
   const rebuild = await rebuildAllHistory(db, {
     dbPath: DB_PATH!,
+    // The server may have marked the empty database before this seed filled it.
+    force: true,
     log: {
       info: (_details, message) => console.log(`  ${message}`),
       warn: (details, message) => console.warn(`  ${message}`, details),

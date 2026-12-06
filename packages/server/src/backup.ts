@@ -4,30 +4,13 @@
  *
  * Must not import db.ts: that opens the app database and runs migrations on import.
  */
-import { createDb } from "@liftr/db";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { env } from "./env.js";
+import { copyDatabase } from "./lib/copyDatabase.js";
 
-export function backupDatabase(sourcePath: string, targetPath: string): void {
-  // createDb would create an empty database here and the backup of it would look successful.
-  if (!existsSync(sourcePath)) throw new Error(`Source database does not exist: ${sourcePath}`);
-  // VACUUM INTO accepts an existing empty file.
-  if (existsSync(targetPath)) throw new Error(`Target already exists: ${targetPath}`);
-  mkdirSync(path.dirname(targetPath), { recursive: true });
-
-  const sqlite = createDb(sourcePath).$client;
-  try {
-    sqlite.prepare("VACUUM INTO ?").run(targetPath);
-  } catch (err) {
-    rmSync(targetPath, { force: true });
-    throw err;
-  } finally {
-    sqlite.close();
-  }
-}
+export const backupDatabase = copyDatabase;
 
 function defaultTargetPath(): string {
   const stamp = new Date().toISOString().replaceAll(":", "-");

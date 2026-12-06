@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CatalogEntry } from "./catalogSchema.js";
-import { isCatalogCurrent, isWgerPending, updateCatalog } from "./catalogUpdate.js";
+import { isCatalogCurrent, isWgerPending, recordCatalogState, updateCatalog } from "./catalogUpdate.js";
 import { loadCatalog, resolveCatalog, type ResolvedCatalog } from "./ingestCatalog.js";
 import { ingestImages } from "./ingestImages.js";
 import { ingestMuscleAssets } from "./ingestMuscleAssets.js";
@@ -137,6 +137,7 @@ export async function runBootstrap({ db, catalogPath, imagesDir, network }: Boot
   const entries = await loadCatalog(catalogPath);
   let pending = await pendingSeedSteps(db, entries, imagesDir);
   if (pending.length === 0) {
+    recordCatalogState(db, entries);
     console.log("bootstrap: nothing to seed, skipping.");
     return;
   }
@@ -157,5 +158,6 @@ export async function runBootstrap({ db, catalogPath, imagesDir, network }: Boot
     await runDownload("images", imagesDir, () => steps.ingestImages(wanted, imagesDir));
   }
   if (pending.includes("muscles")) await runDownload("muscles", imagesDir, () => steps.ingestMuscleAssets(imagesDir));
+  recordCatalogState(db, entries);
   console.log("bootstrap: done.");
 }

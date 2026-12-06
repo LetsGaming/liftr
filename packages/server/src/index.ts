@@ -1,5 +1,6 @@
 import { buildApp, scheduleHistoryRebuild } from "./app.js";
 import { env } from "./env.js";
+import { releaseHistoryRebuildLease } from "./services/historyRebuildService.js";
 
 const app = await buildApp();
 
@@ -21,6 +22,7 @@ app
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
     app.log.info(`${signal} received, shutting down`);
+    releaseHistoryRebuildLease();
     app.close().then(
       () => process.exit(0),
       (err) => {

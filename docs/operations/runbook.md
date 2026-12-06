@@ -64,7 +64,7 @@ docker compose exec liftr node packages/server/dist/recompute.js
 
 It runs the same recalculation as the [one-time run after an update](#one-time-recalculation-after-an-update),
 for every user. It saves a copy of the database first (`liftr-before-recalculation-<timestamp>.db`
-in `/data/backups`, kept), so each run adds one file. It prints the outcome and exits with a code
+in `/data/backups`; the first copy and the newest three stay), so a run can remove an older copy. It prints the outcome and exits with a code
 other than 0 when anything failed.
 
 Know these effects before you run it:
@@ -85,16 +85,27 @@ requests keep working during it.
 
 What it does, in this order:
 
-1. Stops if `app_meta` holds `rulesVersion` = `2`. A new install without history only stores that
+1. The start first does its own steps: the catalog update (the bootstrap before the server), the
+   repair of stored runs and the dating of stored ranks. The recalculation comes after them.
+2. Stops if `app_meta` holds `rulesVersion` = `2`. A new install without history only stores that
    value.
-2. Takes a lease in `app_meta` (`rulesRebuildClaim`), so a second process does not run it too. The
-   lease expires after 5 minutes without progress, so a crashed run does not block the next start.
-3. Saves a copy of the database as `/data/backups/liftr-before-recalculation-<timestamp>.db`, opens
-   it and checks it. It changes no row when this fails. The server does not remove this copy.
-4. Derives ranks, peaks, rank events and records again for every exercise and run bucket that has
-   history or stored rows, for every user.
-5. Sets the consistency bonus of each finished workout from the streak as of its day.
-6. Stores `rulesVersion` = `2` only when every step succeeded.
+3. Waits when the catalog update of this version is not confirmed (`app_meta.catalogCurrent` is not
+   `1`, for example after `catalog update failed`). It changes nothing and the next start tries again.
+4. Takes a lease in `app_meta` (`rulesRebuildClaim`), so a second process does not run it too. The
+   lease expires after 5 minutes without progress. A process that finds a lease waits for it to
+   expire and tries once more. A stop signal gives the lease back.
+5. Saves a copy of the database as `/data/backups/liftr-before-recalculation-<timestamp>.db` with a
+   separate process, so the server keeps answering, then opens it and checks it. A copy that fails the
+   check is removed. It changes no row when this fails. Only the first copy ever made and the newest
+   three are kept, so repeated failures cannot push out the first good copy. Other file names in the
+   folder are never touched.
+6. Derives ranks, peaks, rank events and records again for every exercise and run bucket that has
+   history or stored rows, for every user. History that has no standards, where standards are
+   expected, counts as a failed step.
+7. Sets the consistency bonus of each finished workout from the streak as of its day. The day is the
+   UTC date, or the neighbor day that the user's workouts usually credit, because the device's day is
+   not stored. A workout with no stored bonus keeps none.
+8. Stores `rulesVersion` = `2` only when every step succeeded.
 
 A failure is logged (`recalculating one part of the stored history failed`) and the server keeps
 running. The next start tries again. Stored distances and durations of runs, and the variety bonus,
@@ -325,7 +336,7 @@ The server and the backup tool write to `/data/backups`:
 | `pre-migration-<timestamp>.db` | Before an update changes the database schema | Yes, it keeps at most 3 |
 | `liftr-before-upgrade-<timestamp>.db` | Before the upgrade of a database from before 1.3.0 | No |
 | `liftr-before-repair-<timestamp>.db` | Before a start repairs stored runs | No |
-| `liftr-before-recalculation-<timestamp>.db` | Before the one-time recalculation of ranks, records and bonus XP, and before each `recompute.js` run | No |
+| `liftr-before-recalculation-<timestamp>.db` | Before the one-time recalculation of ranks, records and bonus XP, and before each `recompute.js` run | Yes, it keeps the first copy and the newest 3 |
 | `liftr-<timestamp>.db` | A run of `backup.js` without a target | No |
 
 Timestamps in the names in this table are UTC. The backup blocks and the scheduled job name their

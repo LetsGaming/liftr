@@ -3,7 +3,7 @@
  * The running standards are not part of this: the server syncs them itself and recomputes the ranks
  * that depend on them only when its own sync changed something.
  */
-import { appMeta, type LiftrDb } from "@liftr/db";
+import { appMeta, CATALOG_CURRENT_KEY, type LiftrDb } from "@liftr/db";
 import { deriveRequirements, type TieredRequirement } from "@liftr/shared";
 import { eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -51,6 +51,17 @@ function setMeta(db: LiftrDb, key: string, value: string) {
   db.insert(appMeta).values({ key, value }).onConflictDoUpdate({ target: appMeta.key, set: { value } }).run();
 }
 
+/** Tells the server whether the installed catalog is the one this version ships. The one-time
+ *  recalculation of ranks waits for it, because it needs the new standards. */
+export function recordCatalogState(db: LiftrDb, entries: CatalogEntry[]) {
+  try {
+    setMeta(db, CATALOG_CURRENT_KEY, isCatalogCurrent(db, entries) ? "1" : "0");
+  } catch (err) {
+    // The recalculation then waits for the next start. A start must not fail for this.
+    console.error("bootstrap: could not record the catalog state.", err);
+  }
+}
+
 /** All or nothing: the version is recorded only together with the rows it describes. */
 export function updateCatalog(db: LiftrDb, entries: CatalogEntry[], resolved: ResolvedCatalog) {
   const value = catalogVersion(entries);
@@ -59,6 +70,7 @@ export function updateCatalog(db: LiftrDb, entries: CatalogEntry[], resolved: Re
       writeCatalog(db, entries, resolved);
       writeStandards(db, entries);
       setMeta(db, VERSION_KEY, value);
+      setMeta(db, CATALOG_CURRENT_KEY, "1");
       const usesWger = entries.some((e) => e.wgerId != null && !e.requiresEquipment);
       if (resolved.wgerIndex === null && usesWger) setMeta(db, WGER_PENDING_KEY, "1");
       else db.delete(appMeta).where(eq(appMeta.key, WGER_PENDING_KEY)).run();

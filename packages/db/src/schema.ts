@@ -138,6 +138,10 @@ const userId = () =>
     .references(() => users.id, { onDelete: "cascade" });
 
 /** Facts about this installation as a whole, such as which catalog version it holds. */
+/** `app_meta` key that the server start (bootstrap) sets to "1" when the installed catalog is the
+ *  one that this version ships, and to "0" when its update failed. */
+export const CATALOG_CURRENT_KEY = "catalogCurrent";
+
 export const appMeta = sqliteTable("app_meta", {
   key: text("key").primaryKey(),
   value: text("value"),

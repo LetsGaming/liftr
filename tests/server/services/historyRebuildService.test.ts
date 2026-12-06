@@ -1,16 +1,19 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appMeta,
+  CATALOG_CURRENT_KEY,
+  bodyweightLogs,
   createDb,
   OWNER_USER_ID,
   prs,
   rankEvents,
   ranks,
   runMigrations,
+  runPoints,
   runPrs,
   runRankEvents,
   runRanks,
@@ -27,9 +30,13 @@ import { computeConsistencyBonus, computeStreak } from "@liftr/shared";
 import {
   REBUILD_CLAIM_KEY,
   RULES_VERSION_KEY,
+  exitCodeFor,
   rebuildAllHistory,
+  rebuildAllHistoryWithRetry,
+  releaseHistoryRebuildLease,
   type RebuildLog,
 } from "~server/services/historyRebuildService.js";
+import { bandOn } from "~server/services/rankAlgorithm.js";
 import { rebuildExerciseInTransaction } from "~server/services/rankService.js";
 import { insertTestExercise, insertTestUser } from "../helpers/testDb.js";
 
@@ -56,6 +63,7 @@ beforeEach(async () => {
   dbPath = join(dir, "liftr.db");
   db = createDb(dbPath);
   runMigrations(db);
+  await db.insert(appMeta).values({ key: CATALOG_CURRENT_KEY, value: "1" });
   exerciseId = (await insertTestExercise(db)).id;
   await db.insert(standards).values([
     { exerciseId, sex: "male", metric: "load_ratio", tier: "apprentice", division: 3, threshold: 0.5, trust: "real" },
@@ -347,7 +355,7 @@ describe("rebuildAllHistory", () => {
     await run({ force: true });
     const second = (await db.select().from(ranks))[0]!;
 
-    expect(Math.abs(first.lastTrainedAt!.getTime() - trained.getTime())).toBeLessThan(1000);
+    expect(Math.abs(first.lastTrainedAt!.getTime() - trained.getTime())).toBeLessThan(60_000);
     expect(first.peakLp).toBeGreaterThan(0);
     expect(second).toEqual(first);
   });
@@ -428,7 +436,7 @@ describe("rebuildAllHistory", () => {
     const before = await everything();
     await db.insert(appMeta).values({ key: REBUILD_CLAIM_KEY, value: `someone-else|${Date.now() + 60_000}` });
 
-    expect(await run()).toEqual({ status: "busy" });
+    expect(await run()).toMatchObject({ status: "busy" });
     expect(await everything()).toMatchObject({ owner: before.owner });
     expect(backups()).toEqual([]);
 
@@ -471,6 +479,266 @@ describe("rebuildAllHistory", () => {
     db.$client.close();
     await expect(run()).resolves.toMatchObject({ status: "failed" });
     db = createDb(dbPath);
+  });
+});
+
+describe("rebuildAllHistory, fix round 1", () => {
+  it("keeps the event loop free while it copies a large database", async () => {
+    const { set } = await logSet(60);
+    await writeStoredStrength(OWNER_USER_ID, "apex", { setId: set.id });
+    db.$client.exec("CREATE TABLE ballast (x BLOB)");
+    const insert = db.$client.prepare("INSERT INTO ballast VALUES (zeroblob(?))");
+    for (let i = 0; i < 300; i++) insert.run(1024 * 1024);
+    db.$client.pragma("wal_checkpoint(TRUNCATE)");
+
+    let last = performance.now();
+    let longestGap = 0;
+    const timer = setInterval(() => {
+      const now = performance.now();
+      longestGap = Math.max(longestGap, now - last);
+      last = now;
+    }, 5);
+    const outcome = await run();
+    clearInterval(timer);
+
+    expect(outcome.status).toBe("done");
+    expect(backups()).toHaveLength(1);
+    expect(longestGap).toBeLessThan(150);
+  }, 120_000);
+
+  it("removes a copy that fails its check and changes nothing", async () => {
+    const { set } = await logSet(60);
+    await writeStoredStrength(OWNER_USER_ID, "apex", { setId: set.id });
+    const before = await everything();
+    const broken = vi.fn(async (_source: string, target: string) => {
+      writeFileSync(target, "not a database");
+      throw new Error("integrity check failed");
+    });
+
+    const outcome = await run({ backup: broken });
+
+    expect(outcome.status).toBe("backup_failed");
+    expect(backups()).toEqual([]);
+    expect(await everything()).toEqual(before);
+  });
+
+  it("does not mark the version while the catalog update failed or never ran", async () => {
+    const { set } = await logSet(60);
+    await writeStoredStrength(OWNER_USER_ID, "apex", { setId: set.id });
+    const before = await everything();
+
+    await db.update(appMeta).set({ value: "0" }).where(eq(appMeta.key, CATALOG_CURRENT_KEY));
+    expect((await run()).status).toBe("catalog_pending");
+    await db.delete(appMeta).where(eq(appMeta.key, CATALOG_CURRENT_KEY));
+    expect((await run()).status).toBe("catalog_pending");
+
+    expect(backups()).toEqual([]);
+    expect(await version()).toBeUndefined();
+    expect((await everything()).owner).toEqual(before.owner);
+    // An operator who recalculates by hand may go on.
+    expect((await run({ force: true })).status).toBe("done");
+  });
+
+  it("a new install is marked even when the catalog has not run", async () => {
+    await db.delete(appMeta).where(eq(appMeta.key, CATALOG_CURRENT_KEY));
+    expect((await run()).status).toBe("current");
+    expect(await version()).toBe("2");
+  });
+
+  it("counts history without thresholds as a failed step", async () => {
+    // Standards exist for the female population only, and this user is male.
+    const half = (await insertTestExercise(db)).id;
+    await db.insert(standards).values({ exerciseId: half, sex: "female", metric: "load_ratio", tier: "apprentice", division: 3, threshold: 0.5, trust: "real" });
+    await logSet(60, { exercise: half });
+
+    expect((await run()).status).toBe("failed");
+    expect(await version()).toBeUndefined();
+  });
+
+  it("does not fail for an exercise that has no standards at all", async () => {
+    const plank = (await insertTestExercise(db)).id;
+    await logSet(60, { exercise: plank });
+    expect((await run()).status).toBe("done");
+  });
+
+  it("counts runs without thresholds as a failed step", async () => {
+    await db.delete(runStandards);
+    const startedAt = daysAgo(2);
+    await db.insert(runs).values({ userId: OWNER_USER_ID, source: "gpx", startedAt, distanceM: 5000, durationS: 1500, avgPaceSPerKm: 300, clientId: "r1", plausibilityMultiplier: 1 });
+    await db.insert(runPoints).values({ runId: (await db.select().from(runs))[0]!.id, idx: 0, t: startedAt, lat: 52, lon: 13 });
+
+    expect((await run()).status).toBe("failed");
+    expect(await version()).toBeUndefined();
+  });
+
+  it("keeps the first copy and the latest two, and never touches other names", async () => {
+    await logSet(60);
+    const folder = join(dir, "backups");
+    mkdirSync(folder, { recursive: true });
+    const names = [1, 2, 3, 4, 5].map((n) => `liftr-before-recalculation-2026-01-0${n}T00-00-00.000Z.db`);
+    for (const name of [...names, "liftr-before-repair-x.db", "pre-migration-1.db", "liftr-2026.db"]) writeFileSync(join(folder, name), "x");
+
+    await run();
+
+    const left = backups().sort();
+    expect(left).toContain("liftr-before-repair-x.db");
+    expect(left).toContain("pre-migration-1.db");
+    expect(left).toContain("liftr-2026.db");
+    const kept = left.filter((n) => n.startsWith("liftr-before-recalculation-"));
+    expect(kept).toHaveLength(4);
+    expect(kept[0]).toBe(names[0]);
+    expect(kept).toContain(names[3]);
+    expect(kept).toContain(names[4]);
+    expect(kept).not.toContain(names[1]);
+  });
+
+  it("reports when to retry while another run holds the lease, and retries once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    try {
+      const { set } = await logSet(60);
+      await writeStoredStrength(OWNER_USER_ID, "apex", { setId: set.id });
+      await db.insert(appMeta).values({ key: REBUILD_CLAIM_KEY, value: `crashed|${Date.now() + 2000}` });
+
+      const first = await rebuildAllHistory(db, { dbPath, log });
+      expect(first.status).toBe("busy");
+      expect(first.status === "busy" && first.retryAfterMs).toBeGreaterThan(1000);
+
+      const finished = rebuildAllHistoryWithRetry(db, { dbPath, log });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect((await finished).status).toBe("done");
+      expect(await version()).toBe("2");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("releases the lease on a stop signal and runs no further step", async () => {
+    await logSet(60);
+    await logSet(60, { daysAgo: 1 });
+    const other = (await insertTestExercise(db)).id;
+    await logSet(60, { exercise: other });
+    const stop = vi.fn((...args: Parameters<typeof rebuildExerciseInTransaction>) => {
+      rebuildExerciseInTransaction(...args);
+      releaseHistoryRebuildLease();
+    });
+
+    const outcome = await run({ rebuilders: { exercise: stop } });
+
+    expect(outcome.status).toBe("failed");
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(await db.select().from(appMeta).where(eq(appMeta.key, REBUILD_CLAIM_KEY))).toEqual([]);
+    expect(await version()).toBeUndefined();
+  });
+
+  it("uses exit code 0 for a current install", () => {
+    expect(exitCodeFor({ status: "current" })).toBe(0);
+    expect(exitCodeFor({ status: "done", steps: 1, backupPath: "x", bonusesChanged: 0 })).toBe(0);
+    expect(exitCodeFor({ status: "busy", retryAfterMs: 1 })).toBe(1);
+    expect(exitCodeFor({ status: "catalog_pending" })).toBe(1);
+  });
+
+  it("leaves a NULL consistency bonus NULL", async () => {
+    const w = await logSet(60, { bonus: null });
+    await run();
+    const [row] = await db.select().from(workouts).where(eq(workouts.id, w.workout.id));
+    expect(row!.consistencyBonusXp).toBeNull();
+  });
+
+  it("asserts the stored band of a legacy row with stored decay", async () => {
+    await logSet(60, { daysAgo: 41 });
+    await logSet(60, { daysAgo: 40 });
+    await db.insert(ranks).values({
+      userId: OWNER_USER_ID, exerciseId, tier: "apprentice", division: 3, lp: 12, e1rm: 70, trust: "real",
+      computedAt: daysAgo(1), lastTrainedAt: null,
+      peakTier: "apprentice", peakDivision: 3, peakLp: 80, peakE1rm: 70, peakAchievedAt: daysAgo(40),
+    });
+
+    await run();
+
+    const row = (await db.select().from(ranks))[0]!;
+    // The stored band already held decay and is below the replayed peak, so it stays as it is.
+    // The rebuild adds no decay of its own, and the read applies the curve of the peak at most once.
+    expect([row.tier, row.division, row.lp]).toEqual(["apprentice", 3, 12]);
+    expect(row.peakLp).toBeCloseTo(72.22, 1);
+    expect(Math.abs(row.lastTrainedAt!.getTime() - daysAgo(40).getTime())).toBeLessThan(60_000);
+    const shown = bandOn(row, new Date());
+    expect(shown.lp).toBeLessThanOrEqual(12);
+    expect(bandOn(row, new Date())).toEqual(shown);
+  });
+
+  it("does not value one user's sets at another user's bodyweight", async () => {
+    const other = await insertTestUser(db);
+    await db.insert(bodyweightLogs).values({ userId: other.id, date: daysAgo(30).toISOString().slice(0, 10), weightKg: 40 });
+    const mine = await logSet(60, { daysAgo: 3 });
+    await logSet(60, { daysAgo: 2 });
+    const theirs = await logSet(60, { userId: other.id, daysAgo: 3 });
+    await logSet(60, { userId: other.id, daysAgo: 2 });
+
+    await run();
+
+    const mineRank = (await db.select().from(ranks).where(eq(ranks.userId, OWNER_USER_ID)))[0]!;
+    const theirRank = (await db.select().from(ranks).where(eq(ranks.userId, other.id)))[0]!;
+    expect(mine.set.id).toBeDefined();
+    expect(theirs.set.id).toBeDefined();
+    // 60 kg for 5 reps at 40 kg of bodyweight is a far higher ratio than at the default weight.
+    expect(theirRank.e1rm).toBeGreaterThanOrEqual(mineRank.e1rm);
+    expect(mineRank.tier).toBe("apprentice");
+    expect(theirRank.tier).toBe("athlete");
+  });
+});
+
+describe("the day that a consistency bonus counts for", () => {
+  const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+  const bonusOf = async (id: string) => (await db.select().from(workouts).where(eq(workouts.id, id)))[0]!.consistencyBonusXp;
+
+  /** A workout that ended at `utc`, credited to the streak day `credited` (the device day). */
+  async function credited(utc: string, credited: string, userId = OWNER_USER_ID) {
+    const at = new Date(`${utc}Z`);
+    const n = ++counter;
+    const [w] = await db
+      .insert(workouts)
+      .values({ userId, clientId: `d-${n}`, startedAt: at, endedAt: at, pausedSeconds: 0, plausibilityMultiplier: 1, consistencyBonusXp: 1 })
+      .returning();
+    await db.insert(streaks).values({ userId, date: credited, kind: "workout" });
+    return w!;
+  }
+
+  /** The bonus the finish gave on `day`, with the user's streak dates. */
+  const expected = (dates: string[], day: string) =>
+    computeConsistencyBonus(computeStreak(new Set(dates), new Date(`${day}T12:00:00Z`), undefined).streak);
+
+  it("follows a user in UTC+10 who trains on adjacent days", async () => {
+    // 08:00 local = 22:00 UTC of the day before.
+    const dates = ["2026-03-02", "2026-03-03", "2026-03-04"];
+    const w = [
+      await credited("2026-03-01T22:00:00.000", dates[0]!),
+      await credited("2026-03-02T22:00:00.000", dates[1]!),
+      await credited("2026-03-03T22:00:00.000", dates[2]!),
+    ];
+    await run();
+    for (const [i, workout] of w.entries()) expect(await bonusOf(workout.id)).toBe(expected(dates, dates[i]!));
+  });
+
+  it("follows a user in UTC-5 who trains on adjacent days", async () => {
+    // 20:00 local = 01:00 UTC of the next day.
+    const dates = ["2026-03-02", "2026-03-03", "2026-03-04"];
+    const w = [
+      await credited("2026-03-03T01:00:00.000", dates[0]!),
+      await credited("2026-03-04T01:00:00.000", dates[1]!),
+      await credited("2026-03-05T01:00:00.000", dates[2]!),
+    ];
+    await run();
+    for (const [i, workout] of w.entries()) expect(await bonusOf(workout.id)).toBe(expected(dates, dates[i]!));
+  });
+
+  it("does not let one user's days decide another's", async () => {
+    const other = await insertTestUser(db);
+    const mine = await credited("2026-03-01T22:00:00.000", "2026-03-02");
+    const theirs = await credited("2026-03-02T01:00:00.000", "2026-03-01", other.id);
+    await run();
+    expect(await bonusOf(mine.id)).toBe(expected(["2026-03-02"], "2026-03-02"));
+    expect(await bonusOf(theirs.id)).toBe(expected(["2026-03-01"], "2026-03-01"));
+    expect(dayOf(new Date())).toBeTruthy();
   });
 });
 

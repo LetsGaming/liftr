@@ -11,7 +11,7 @@
  */
 import { db } from "./db.js";
 import { env } from "./env.js";
-import { rebuildAllHistory } from "./services/historyRebuildService.js";
+import { exitCodeFor, rebuildAllHistory } from "./services/historyRebuildService.js";
 
 const log = {
   info: (details: object, message: string) => console.log(`recompute: ${message}`, details),
@@ -22,7 +22,7 @@ const log = {
 async function main() {
   const outcome = await rebuildAllHistory(db, { dbPath: env.dbPath, log, force: true });
   console.log("recompute:", outcome);
-  if (outcome.status !== "done") process.exitCode = 1;
+  process.exitCode = exitCodeFor(outcome);
 }
 
 main().catch((err) => {
