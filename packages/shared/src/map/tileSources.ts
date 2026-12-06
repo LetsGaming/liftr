@@ -25,7 +25,9 @@ export const NRW_BOXES: readonly GeoBox[] = [{ west: 5.86, south: 50.32, east: 9
 export const NRW_MIN_Z = 5;
 
 export const SATELLITE_CREDIT_NRW = "Geobasis NRW";
-export const SATELLITE_CREDIT_EOX = "EOxCloudless / Copernicus Sentinel data 2017";
+/** The wording EOX requires, with its link. Leaflet shows attribution as HTML. */
+export const SATELLITE_CREDIT_EOX =
+  '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless https://cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2017)';
 
 /** The WGS84 footprint of a Web Mercator tile. */
 export function tileBounds(z: number, x: number, y: number): GeoBox {

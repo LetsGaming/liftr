@@ -267,8 +267,17 @@ The reasons, the provider licences read on 2026-12-06 and what was rejected are 
   7 days, and is served stale when upstream fails. Only the tile a user asked for is fetched: the
   server never prefetches.
 - **Limits.** 600 tiles per minute per user (by the user in the token), 20 release requests and
-  120 token requests per minute per user, at most 6 upstream requests at once, one upstream request
-  per tile at a time.
+  120 token requests per minute per user. Tiles that are not in the cache cost an upstream fetch and
+  have their own budget: 120 per minute per user and 300 per minute for all users. When a budget is
+  spent, or a request waits more than 8 seconds for one of the 6 upstream slots, the server serves
+  the stale copy if it has one and otherwise answers 503 with `Retry-After`. The queue serves the
+  user who was served longest ago first. One upstream request per tile runs at a time.
+- **Logs.** The token in `?t=` is a credential for an hour, so no log line and no stored error carries
+  the raw tile url: the query is replaced by `t=redacted`.
+- **Satellite fallback.** Real Geobasis NRW tiles are JPEG. A PNG from the service means ground it does
+  not cover (whole or in part, transparent where it has no data), so the tile comes from EOX. A fault
+  of the NRW service (5xx, 429, timeout, other content) also falls back to EOX, but that tile is kept
+  for 10 minutes only and NRW is skipped for one minute, so a recovered service is used again.
 - **Service worker.** It stores no tiles. Old tile caches are deleted when the new service worker
   activates and when tiles are switched off.
 - **Release check.** `GET /api/app-release` returns the latest release of the project (tag,

@@ -34,6 +34,8 @@ function assertTileKey(provider: TileProvider, z: number, x: number, y: number):
   }
 }
 
+const STALE_PART_MS = 3600_000;
+
 /** A tile cache on disk. The path comes from the provider name and three validated integers
  *  only (`<provider>/<z>/<x>_<y>.tile`), so one provider's tile can never answer for another and
  *  no request text reaches the file system. Eviction removes the oldest files first once the total
@@ -64,6 +66,8 @@ export function createTileCache(opts: { dir: string; maxBytes: number; now: () =
         if (!info) continue;
         if (info.isDirectory()) await visit(full);
         else if (name.endsWith(".tile")) out.push({ file: full, size: info.size, mtime: info.mtimeMs });
+        // A write that died half way leaves a .part file. A young one may still be in progress.
+        else if (name.endsWith(".part") && opts.now() - info.mtimeMs > STALE_PART_MS) await unlink(full).catch(() => undefined);
       }
     }
     await visit(root);
@@ -109,13 +113,15 @@ export function createTileCache(opts: { dir: string; maxBytes: number; now: () =
       const header: Header = { ct: tile.contentType, etag: tile.etag, exp: tile.expiresAt };
       const data = Buffer.concat([Buffer.from(`${JSON.stringify(header)}\n`, "utf8"), tile.body]);
       await mkdir(path.dirname(file), { recursive: true });
+      const replaced = (await stat(file).catch(() => null))?.size ?? 0;
       const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
       await writeFile(tmp, data);
       await rename(tmp, file);
       const stamp = opts.now() / 1000;
       await utimes(file, stamp, stamp).catch(() => undefined);
       if (total === null) total = (await walk()).reduce((sum, f) => sum + f.size, 0);
-      else total += data.length;
+      else total += data.length - replaced;
+      // In the background: a request does not wait for the clean-up of the folder.
       if (total > opts.maxBytes && !evicting && opts.now() - lastEvict >= opts.evictIntervalMs) {
         lastEvict = opts.now();
         evicting = evict()
@@ -123,7 +129,6 @@ export function createTileCache(opts: { dir: string; maxBytes: number; now: () =
           .finally(() => {
             evicting = null;
           });
-        await evicting;
       }
     },
   };

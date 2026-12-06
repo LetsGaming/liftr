@@ -158,38 +158,47 @@ describe("LeafletMapBase", () => {
     vi.useRealTimers();
   });
 
-  it("gets a new token at once after a failed tile, at most every 30 seconds", async () => {
+  it("asks for a token after a failed tile without forcing one, and redraws only when it changed", async () => {
     const tiles = layer();
     tileLayerMock.mockImplementation(() => tiles);
     mount(LeafletMapBase);
     await settle();
     const onError = tiles.on.mock.calls.find((c) => c[0] === "tileerror")![1] as () => void;
+    getTokenMock.mockClear();
 
+    // the held token is still good: the same one comes back, so nothing is redrawn
+    getTokenMock.mockResolvedValue("tok");
+    onError();
+    await settle();
+    expect(getTokenMock).toHaveBeenCalledTimes(1);
+    expect(getTokenMock).not.toHaveBeenCalledWith(true);
+    expect(tiles.redraw).not.toHaveBeenCalled();
+
+    // the held token was too old: a new one comes back
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 31_000);
     getTokenMock.mockResolvedValue("tok-2");
     onError();
     onError();
-    await settle();
-
-    expect(getTokenMock).toHaveBeenLastCalledWith(true);
-    expect(getTokenMock.mock.calls.filter((c) => c[0] === true)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getTokenMock).toHaveBeenCalledTimes(2);
+    expect(getTokenMock).not.toHaveBeenCalledWith(true);
     expect(tiles.options.t).toBe("tok-2");
     expect(tiles.redraw).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it("credits Geobasis NRW inside North Rhine-Westphalia and EOX elsewhere on the satellite map", async () => {
+    const eox = "<a href=\"https://cloudless.eox.at\" target=\"_blank\" rel=\"noopener\">EOxCloudless https://cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2017)";
     mount(LeafletMapBase, { props: { basemap: "satellite" } });
     await settle();
-    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(
-      "EOxCloudless / Copernicus Sentinel data 2017",
-    );
+    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(eox);
 
     fakeMap.getCenter.mockReturnValue({ lat: 50.94, lng: 6.96 });
     const moveend = fakeMap.on.mock.calls.find((c) => c[0] === "moveend")![1] as () => void;
     moveend();
-    expect(fakeMap.attributionControl.removeAttribution).toHaveBeenCalledWith("EOxCloudless / Copernicus Sentinel data 2017");
-    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(
-      "Geobasis NRW, EOxCloudless / Copernicus Sentinel data 2017",
-    );
+    expect(fakeMap.attributionControl.removeAttribution).toHaveBeenCalledWith(eox);
+    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(`Geobasis NRW, ${eox}`);
   });
 
   it("adds and removes the tile layers at once when the switch changes", async () => {

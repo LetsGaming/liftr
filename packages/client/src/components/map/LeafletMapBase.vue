@@ -44,10 +44,10 @@ const emit = defineEmits<{ ready: [map: L.Map]; resize: [] }>();
 const { basemap: sharedBasemap } = useBasemap();
 const { mapTilesEnabled } = useThirdPartyRequests();
 
-/** The server's token lives an hour: the layer gets a fresh one well before that, and at once
- *  after a failed tile (an expired token looks like any other failed tile to the browser). */
+/** The server's token lives an hour: the layer gets a fresh one well before that. A failed tile also
+ *  checks the token's age, because an expired token looks like any other failed tile to the browser. */
 const TOKEN_CHECK_MS = 4 * 60_000;
-const FORCED_REFRESH_GAP_MS = 30_000;
+const TILE_ERROR_GAP_MS = 30_000;
 const RETRY_MS = [5_000, 15_000, 45_000];
 
 const container = ref<HTMLDivElement | null>(null);
@@ -59,7 +59,7 @@ let credit: string | null = null;
 let layerGeneration = 0;
 let tokenTimer: ReturnType<typeof setInterval> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
-let lastForcedRefresh = 0;
+let lastTileErrorCheck = 0;
 let intersectionObserver: IntersectionObserver | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf: number | null = null;
@@ -79,22 +79,23 @@ function dropCredit() {
   credit = null;
 }
 
-async function refreshTokenNow(force: boolean) {
+async function refreshTokenNow() {
   const layer = tileLayer;
   if (!layer) return;
-  const token = await getTileToken(force);
-  if (token && tileLayer === layer) {
-    const changed = layer.options.t !== token;
+  // getTileToken fetches only when the held token is older than 50 minutes (or belongs to another
+  // session), so a failed tile that has another cause sends no request.
+  const token = await getTileToken();
+  if (token && tileLayer === layer && layer.options.t !== token) {
     layer.options.t = token;
-    if (force && changed) layer.redraw();
+    layer.redraw();
   }
 }
 
 function onTileError() {
   const now = Date.now();
-  if (now - lastForcedRefresh < FORCED_REFRESH_GAP_MS) return;
-  lastForcedRefresh = now;
-  void refreshTokenNow(true);
+  if (now - lastTileErrorCheck < TILE_ERROR_GAP_MS) return;
+  lastTileErrorCheck = now;
+  void refreshTokenNow();
 }
 
 function stopTimers() {
@@ -137,7 +138,7 @@ async function applyBaseLayers(resolved: BasemapId, attempt = 0) {
   activeBasemap = resolved;
   syncCredit();
   if (tokenTimer) clearInterval(tokenTimer);
-  tokenTimer = setInterval(() => void refreshTokenNow(false), TOKEN_CHECK_MS);
+  tokenTimer = setInterval(() => void refreshTokenNow(), TOKEN_CHECK_MS);
 }
 
 function createMap(el: HTMLDivElement) {

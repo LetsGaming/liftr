@@ -8,6 +8,12 @@ import { OWNER_USER_ID, type LiftrDb } from "@liftr/db";
 import { configureApp } from "~server/app.js";
 import { registerExternalProxyRoutes, type ExternalProxyOptions } from "~server/routes/externalProxy.js";
 import { buildUserAgent } from "~server/lib/upstreamFetch.js";
+import { redactedUrl } from "~server/lib/upstreamFetch.js";
+async function until(check: () => boolean, ms = 4000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+}
+
 import { insertTestUser, createTestDb } from "../helpers/testDb.js";
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(2000, 1)]);
@@ -404,15 +410,20 @@ describe("GET /api/tiles/:provider/:z/:x/:y", () => {
       now += 1000;
       await app.inject({ method: "GET", url: `/api/tiles/osm/3/${x}/2?t=${t}` });
     }
-    let total = 0;
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const full = path.join(dir, name);
-        if (statSync(full).isDirectory()) walk(full);
-        else total += statSync(full).size;
-      }
+    const sizeNow = () => {
+      let sum = 0;
+      const walk = (dir: string) => {
+        for (const name of readdirSync(dir)) {
+          const full = path.join(dir, name);
+          if (statSync(full).isDirectory()) walk(full);
+          else sum += statSync(full).size;
+        }
+      };
+      walk(cacheDir);
+      return sum;
     };
-    walk(cacheDir);
+    await until(() => sizeNow() <= 5000);
+    const total = sizeNow();
     expect(total).toBeLessThanOrEqual(5000);
     expect(existsSync(path.join(cacheDir, "osm/3/5_2.tile"))).toBe(true);
   });
@@ -541,5 +552,222 @@ describe("buildUserAgent", () => {
     for (const bad of ["a@b.test\r\nX-Evil: 1", "ops\u0000@x", "é@x.test", "x".repeat(300)]) {
       expect(buildUserAgent("1.2.3", bad)).toContain("contact: https://github.com/LetsGaming/liftr)");
     }
+  });
+});
+
+const RGBA_PNG_BIG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(120 * 1024, 7),
+]);
+const SAT_NRW = "/api/tiles/satellite/15/17017/10978";
+const DAY = 24 * 3600_000;
+
+describe("satellite fallback to EOX", () => {
+  const nrwHost = (url: string | URL) => String(url).includes("wmts.nrw.de");
+
+  it("treats any PNG from NRW as outside its coverage, whatever its size", async () => {
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      nrwHost(url) ? imageResponse(RGBA_PNG_BIG) : imageResponse(JPEG, "image/jpeg"),
+    );
+    const t = await tokenFor();
+    const res = await app.inject({ method: "GET", url: `${SAT_NRW}?t=${t}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.equals(JPEG)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a coverage fallback for the long lifetime", async () => {
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      nrwHost(url) ? imageResponse(RGBA_PNG_BIG) : imageResponse(JPEG, "image/jpeg"),
+    );
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `${SAT_NRW}?t=${t}` });
+    now += 6 * DAY;
+    const t2 = await tokenFor();
+    await app.inject({ method: "GET", url: `${SAT_NRW}?t=${t2}` });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a 503", () => Promise.resolve(new Response("down", { status: 503 }))],
+    ["a 429", () => Promise.resolve(new Response("limit", { status: 429 }))],
+    ["a timeout", () => Promise.reject(new Error("timeout"))],
+    ["an XML error document", () => Promise.resolve(imageResponse(Buffer.from("<?xml version='1.0'?><ServiceException/>"), "text/xml"))],
+  ])("falls back to EOX when NRW answers with %s and tries NRW again after a few minutes", async (_label, failure) => {
+    let nrwCalls = 0;
+    fetchMock.mockImplementation(async (url: string | URL) => {
+      if (nrwHost(url)) {
+        nrwCalls++;
+        return nrwCalls === 1 ? failure() : imageResponse(JPEG, "image/jpeg");
+      }
+      return imageResponse(Buffer.concat([JPEG, Buffer.from([9])]), "image/jpeg");
+    });
+    const t = await tokenFor();
+    const first = await app.inject({ method: "GET", url: `${SAT_NRW}?t=${t}` });
+    expect(first.statusCode).toBe(200);
+    expect(first.rawPayload.length).toBe(JPEG.length + 1);
+
+    now += 11 * 60_000;
+    const t2 = await tokenFor();
+    const again = await app.inject({ method: "GET", url: `${SAT_NRW}?t=${t2}` });
+    expect(again.rawPayload.equals(JPEG)).toBe(true);
+    expect(nrwCalls).toBe(2);
+  });
+});
+
+describe("limits on uncached upstream fetches", () => {
+  it("caps cache-miss fetches per user, but still serves cached tiles", async () => {
+    await app.close();
+    app = await build({ fetchBudget: { perUser: 3, global: 100 } });
+    const a = await insertTestUser(db);
+    const b = await insertTestUser(db);
+    const ta = await tokenFor(a.id);
+    const tb = await tokenFor(b.id);
+    for (let x = 0; x < 3; x++) {
+      expect((await app.inject({ method: "GET", url: `/api/tiles/osm/4/${x}/1?t=${ta}` })).statusCode).toBe(200);
+    }
+    const over = await app.inject({ method: "GET", url: `/api/tiles/osm/4/3/1?t=${ta}` });
+    expect(over.statusCode).toBe(503);
+    expect(Number(over.headers["retry-after"])).toBeGreaterThan(0);
+    expect(over.headers["cache-control"]).toBe("no-store");
+
+    const cached = await app.inject({ method: "GET", url: `/api/tiles/osm/4/0/1?t=${ta}` });
+    expect(cached.statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: `/api/tiles/osm/4/3/1?t=${tb}` })).statusCode).toBe(200);
+
+    now += 61_000;
+    const t2 = await tokenFor(a.id);
+    expect((await app.inject({ method: "GET", url: `/api/tiles/osm/4/3/1?t=${t2}` })).statusCode).toBe(200);
+  });
+
+  it("caps all upstream fetches together", async () => {
+    await app.close();
+    app = await build({ fetchBudget: { perUser: 100, global: 2 } });
+    const a = await insertTestUser(db);
+    const b = await insertTestUser(db);
+    const ta = await tokenFor(a.id);
+    const tb = await tokenFor(b.id);
+    expect((await app.inject({ method: "GET", url: `/api/tiles/osm/4/0/1?t=${ta}` })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: `/api/tiles/osm/4/1/1?t=${tb}` })).statusCode).toBe(200);
+    const over = await app.inject({ method: "GET", url: `/api/tiles/osm/4/2/1?t=${ta}` });
+    expect(over.statusCode).toBe(503);
+  });
+
+  it("serves the stale tile instead of failing when the budget is spent", async () => {
+    await app.close();
+    app = await build({ fetchBudget: { perUser: 1, global: 100 } });
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `/api/tiles/osm/4/0/1?t=${t}` });
+    now += 8 * DAY;
+    const t2 = await tokenFor();
+    fetchMock.mockClear();
+    const res = await app.inject({ method: "GET", url: `/api/tiles/osm/4/0/1?t=${t2}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.equals(PNG)).toBe(true);
+    const other = await app.inject({ method: "GET", url: `/api/tiles/osm/4/5/1?t=${t2}` });
+    expect(other.statusCode).toBe(503);
+  });
+
+  it("stops waiting for the upstream queue after a limit and answers 503 with Retry-After", async () => {
+    await app.close();
+    app = await build({ maxUpstreamConcurrency: 1, queueWaitMs: 50 });
+    fetchMock.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+      return imageResponse(PNG);
+    });
+    const t = await tokenFor();
+    const [first, second] = await Promise.all([
+      app.inject({ method: "GET", url: `/api/tiles/osm/4/0/1?t=${t}` }),
+      app.inject({ method: "GET", url: `/api/tiles/osm/4/1/1?t=${t}` }),
+    ]);
+    const codes = [first.statusCode, second.statusCode].sort();
+    expect(codes).toEqual([200, 503]);
+    const refused = first.statusCode === 503 ? first : second;
+    expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
+  });
+});
+
+describe("tile replies that are not tiles", () => {
+  it("are never cached by the browser", async () => {
+    const t = await tokenFor();
+    fetchMock.mockResolvedValueOnce(new Response("nope", { status: 404 }));
+    const notFound = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    fetchMock.mockRejectedValueOnce(new Error("down"));
+    const bad = await app.inject({ method: "GET", url: `/api/tiles/osm/3/5/2?t=${t}` });
+    const invalid = await app.inject({ method: "GET", url: `/api/tiles/osm/3/9/2?t=${t}` });
+    const unauthorized = await app.inject({ method: "GET", url: "/api/tiles/osm/3/4/2" });
+    for (const res of [notFound, bad, invalid, unauthorized]) {
+      expect(res.headers["cache-control"]).toBe("no-store");
+    }
+    const ok = await app.inject({ method: "GET", url: `/api/tiles/osm/3/6/2?t=${t}` });
+    expect(ok.headers["cache-control"]).toMatch(/^private/);
+  });
+});
+
+describe("the token in logs", () => {
+  it("redacts the token from a url", () => {
+    expect(redactedUrl("/api/tiles/osm/1/0/0?t=abc.def.ghi")).toBe("/api/tiles/osm/1/0/0?t=redacted");
+    expect(redactedUrl("/api/tiles/osm/1/0/0?x=1&t=abc&y=2")).toBe("/api/tiles/osm/1/0/0?x=1&t=redacted&y=2");
+    expect(redactedUrl("/api/runs?t=keep")).toBe("/api/runs?t=keep");
+  });
+
+  it("never reaches the log when a tile request fails validation", async () => {
+    const lines: string[] = [];
+    const logged = configureApp(Fastify({ logger: { level: "warn", stream: { write: (l: string) => void lines.push(l) } } }));
+    await logged.register(rateLimit, { global: false });
+    logged.addHook("onRequest", async (request) => {
+      request.userId = OWNER_USER_ID;
+      request.role = "owner";
+    });
+    registerExternalProxyRoutes(logged, db, {
+      cacheDir,
+      userAgent: "Liftr/test",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      now: () => now,
+    });
+    await logged.ready();
+    const tok = (await logged.inject({ method: "GET", url: "/api/tiles/token" })).json<{ token: string }>().token;
+    const res = await logged.inject({ method: "GET", url: `/api/tiles/osm/x/0/0?t=${tok}` });
+    expect(res.statusCode).toBe(400);
+    expect(lines.join("")).toContain("request validation failed");
+    expect(lines.join("")).not.toContain(tok);
+    await logged.close();
+  });
+});
+
+describe("the tile cache folder", () => {
+  it("removes old partial files when it clears space", async () => {
+    await app.close();
+    app = await build({ cacheMaxBytes: 3000, evictIntervalMs: 0 });
+    const { mkdirSync, writeFileSync, utimesSync } = await import("node:fs");
+    mkdirSync(path.join(cacheDir, "osm/3"), { recursive: true });
+    const old = path.join(cacheDir, "osm/3/9_9.tile.123.abc.part");
+    const fresh = path.join(cacheDir, "osm/3/8_8.tile.123.def.part");
+    writeFileSync(old, "x");
+    writeFileSync(fresh, "x");
+    utimesSync(old, (now - 3 * 3600_000) / 1000, (now - 3 * 3600_000) / 1000);
+    utimesSync(fresh, now / 1000, now / 1000);
+    const t = await tokenFor();
+    for (let x = 0; x < 3; x++) {
+      now += 1000;
+      await app.inject({ method: "GET", url: `/api/tiles/osm/3/${x}/2?t=${t}` });
+    }
+    await until(() => !existsSync(old));
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+  });
+
+  it("counts a replaced tile once, so a refreshed tile does not trigger clean-up", async () => {
+    await app.close();
+    app = await build({ cacheMaxBytes: 2500, evictIntervalMs: 0 });
+    const t = await tokenFor();
+    for (let i = 0; i < 4; i++) {
+      now += 8 * DAY;
+      const tk = await tokenFor();
+      await app.inject({ method: "GET", url: `/api/tiles/osm/3/1/2?t=${tk}` });
+    }
+    await new Promise((r) => setTimeout(r, 100));
+    expect(existsSync(path.join(cacheDir, "osm/3/1_2.tile"))).toBe(true);
+    expect(t).toBeTruthy();
   });
 });

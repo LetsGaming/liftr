@@ -5,6 +5,7 @@ import { createTileCache, type CachedTile } from "../lib/tileCache.js";
 import { createTileTokens } from "../lib/tileToken.js";
 import {
   createCoalescer,
+  createFetchBudget,
   createLimiter,
   fetchUpstream,
   MAX_JSON_BYTES,
@@ -25,7 +26,11 @@ const DAY_MS = 24 * 3600_000;
 /** OSM asks for at least 7 days when a cache cannot read the headers; every provider gets it. */
 const MIN_TILE_TTL_MS = 7 * DAY_MS;
 const MAX_TILE_TTL_MS = 30 * DAY_MS;
-const EMPTY_TILE_BYTES = 1024;
+/** A fallback that follows an NRW failure is kept briefly, so a recovered NRW is used again. */
+const FALLBACK_TTL_MS = 10 * 60_000;
+/** After an NRW failure the server skips NRW for this long instead of waiting for it on every tile. */
+const NRW_SKIP_MS = 60_000;
+const RETRY_AFTER_S = 5;
 const DEFAULT_CACHE_BYTES = 500 * 1024 * 1024;
 
 export interface RateSetting {
@@ -42,6 +47,10 @@ export interface ExternalProxyOptions {
   tileRateLimit?: RateSetting;
   releaseRateLimit?: RateSetting;
   maxUpstreamConcurrency?: number;
+  /** Longest wait for a free upstream slot. */
+  queueWaitMs?: number;
+  /** Uncached upstream fetches per minute: for each user and for all users together. */
+  fetchBudget?: { perUser: number; global: number };
   evictIntervalMs?: number;
 }
 
@@ -110,6 +119,12 @@ function nrwUrl(z: number, x: number, y: number): string {
 
 class TileNotFound extends Error {}
 class TileUnavailable extends Error {}
+class TileBusy extends Error {}
+
+interface FetchedTile extends UpstreamBody {
+  /** Set for a stand-in that should not live long. */
+  short?: boolean;
+}
 
 export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb, opts: ExternalProxyOptions): void {
   const now = opts.now ?? Date.now;
@@ -121,7 +136,9 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
     now,
     evictIntervalMs: opts.evictIntervalMs ?? 60_000,
   });
-  const limit = createLimiter(opts.maxUpstreamConcurrency ?? 6);
+  const limit = createLimiter(opts.maxUpstreamConcurrency ?? 6, 200, opts.queueWaitMs);
+  const budget = createFetchBudget(opts.fetchBudget?.perUser ?? 120, opts.fetchBudget?.global ?? 300, now);
+  let nrwSkipUntil = 0;
   const coalesceTile = createCoalescer<{ tile: CachedTile; stale: boolean }>();
   const coalesceRelease = createCoalescer<void>();
 
@@ -131,7 +148,7 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
     rateLimit: { ...r, hook: "preHandler" as const, keyGenerator: (req: { userId: string }) => req.userId },
   });
 
-  async function getImage(url: string, etag?: string): Promise<UpstreamBody> {
+  async function getImage(url: string, user: string, etag?: string): Promise<UpstreamBody> {
     const got = await limit(() =>
       fetchUpstream(url, {
         fetchImpl,
@@ -140,33 +157,59 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
         etag,
         maxBytes: MAX_TILE_BYTES,
       }),
+      user,
     );
     const sniffed = sniffImage(got.body);
     if (!sniffed || sniffed !== got.contentType) throw new UpstreamError("rejected");
     return got;
   }
 
-  async function fetchTile(provider: TileProvider, z: number, x: number, y: number, etag: string | undefined) {
-    if (provider === "osm") return getImage(osmUrl(z, x, y), etag);
+  async function fetchTile(
+    provider: TileProvider,
+    z: number,
+    x: number,
+    y: number,
+    user: string,
+    etag: string | undefined,
+  ): Promise<FetchedTile> {
+    if (provider === "osm") return getImage(osmUrl(z, x, y), user, etag);
+    let short = false;
     if (tileInNrw(z, x, y)) {
-      try {
-        const nrw = await getImage(nrwUrl(z, x, y));
-        // Outside the state the service answers with a tiny transparent tile.
-        if (nrw.contentType !== "image/png" || nrw.body.length >= EMPTY_TILE_BYTES) return nrw;
-      } catch (err) {
-        if (!(err instanceof UpstreamError && err.kind === "not_found")) throw err;
+      if (now() < nrwSkipUntil) {
+        short = true;
+      } else {
+        try {
+          const nrw = await getImage(nrwUrl(z, x, y), user);
+          // Real NRW tiles are JPEG. A PNG is the service's transparent answer for ground it does not
+          // cover, whole or in part, so that tile comes from EOX.
+          if (nrw.contentType === "image/jpeg") return nrw;
+        } catch (err) {
+          // Not found means no coverage. Anything else is a fault of the service.
+          if (!(err instanceof UpstreamError && err.kind === "not_found")) {
+            short = true;
+            nrwSkipUntil = now() + NRW_SKIP_MS;
+          }
+        }
       }
     }
-    return getImage(eoxUrl(z, x, y));
+    const eox = await getImage(eoxUrl(z, x, y), user);
+    return short ? { ...eox, short } : eox;
   }
 
-  function resolveTile(provider: TileProvider, z: number, x: number, y: number) {
+  function resolveTile(provider: TileProvider, z: number, x: number, y: number, user: string) {
     return coalesceTile(`${provider}/${z}/${x}/${y}`, async () => {
       const cached = await cache.get(provider, z, x, y).catch(() => null);
       if (cached && cached.expiresAt > now()) return { tile: cached, stale: false };
+      // The budget is spent on the first of the requests that share a tile, by that request's user.
+      if (!budget.take(user)) {
+        if (cached) return { tile: cached, stale: true };
+        throw new TileBusy();
+      }
       try {
-        const got = await fetchTile(provider, z, x, y, provider === "osm" ? (cached?.etag ?? undefined) : undefined);
-        const ttl = Math.min(MAX_TILE_TTL_MS, Math.max(MIN_TILE_TTL_MS, (got.maxAgeSeconds ?? 0) * 1000));
+        const got = await fetchTile(provider, z, x, y, user, provider === "osm" ? (cached?.etag ?? undefined) : undefined);
+        const ttl = got.short
+          ? FALLBACK_TTL_MS
+          : Math.min(MAX_TILE_TTL_MS, Math.max(MIN_TILE_TTL_MS, (got.maxAgeSeconds ?? 0) * 1000));
         const tile: CachedTile = {
           body: got.body,
           contentType: got.contentType,
@@ -183,6 +226,7 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
         }
         if (err instanceof UpstreamError && err.kind === "not_found") throw new TileNotFound();
         if (cached) return { tile: cached, stale: true };
+        if (err instanceof UpstreamError && err.status === 503) throw new TileBusy();
         throw new TileUnavailable();
       }
     });
@@ -217,7 +261,7 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
         return reply.code(400).send({ error: "invalid_request" });
       }
       try {
-        const { tile, stale } = await resolveTile(provider, z0, x, y);
+        const { tile, stale } = await resolveTile(provider, z0, x, y, req.userId);
         const maxAge = stale ? 60 : Math.min(86_400, Math.max(0, Math.floor((tile.expiresAt - now()) / 1000)));
         return reply
           .header("Content-Type", tile.contentType)
@@ -226,6 +270,7 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
           .send(tile.body);
       } catch (err) {
         if (err instanceof TileNotFound) return reply.code(404).send({ error: "not_found" });
+        if (err instanceof TileBusy) return reply.code(503).header("Retry-After", String(RETRY_AFTER_S)).send({ error: "busy" });
         return reply.code(502).send({ error: "upstream_unavailable" });
       }
     },

@@ -25,7 +25,7 @@ import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDiagnosticsRoutes } from "./routes/diagnostics.js";
 import { registerBodyweightRoutes } from "./routes/bodyweight.js";
 import { registerExternalProxyRoutes, TILE_ROUTE_URL } from "./routes/externalProxy.js";
-import { buildUserAgent } from "./lib/upstreamFetch.js";
+import { buildUserAgent, redactedUrl } from "./lib/upstreamFetch.js";
 import { registerExerciseRoutes } from "./routes/exercises.js";
 import { registerExportRoutes } from "./routes/export.js";
 import { registerHistoryRoutes } from "./routes/history.js";
@@ -125,7 +125,9 @@ export function configureApp(
   // API answers hold private data, so no browser or proxy may store one. It decides on the matched
   // route, like the auth gate (auth.ts).
   typedApp.addHook("onSend", async (request, reply, payload) => {
-    if (request.routeOptions.url?.startsWith("/api/") && request.routeOptions.url !== TILE_ROUTE_URL) reply.header("Cache-Control", "no-store");
+    const route = request.routeOptions.url;
+    // A tile may be kept by the browser. Every other answer of the tile route may not.
+    if (route?.startsWith("/api/") && !(route === TILE_ROUTE_URL && reply.statusCode === 200)) reply.header("Cache-Control", "no-store");
     return payload;
   });
 
@@ -150,7 +152,7 @@ export function configureApp(
       // single bad field on every point of a long route would otherwise produce one issue per
       // point.
       const detail = summarizeValidationError(error);
-      request.log.warn({ method: request.method, url: request.url, detail }, "request validation failed");
+      request.log.warn({ method: request.method, url: redactedUrl(request.url), detail }, "request validation failed");
       return reply.code(400).send({ error: "invalid_request", detail });
     }
     if (error instanceof NotFoundError) {
@@ -200,7 +202,18 @@ export async function buildApp() {
   // real failure still shows up without the noise of every 200.
   const app = configureApp(
     Fastify({
-      logger: env.verboseLogging ? true : { level: "warn" },
+      // The tile token sits in the query of every tile url, so no log line may carry the raw url.
+      logger: {
+        level: env.verboseLogging ? "info" : "warn",
+        serializers: {
+          req: (req: { method?: string; url?: string; hostname?: string; remoteAddress?: string }) => ({
+            method: req.method,
+            url: redactedUrl(req.url ?? ""),
+            hostname: req.hostname,
+            remoteAddress: req.remoteAddress,
+          }),
+        },
+      },
       disableRequestLogging: !env.verboseLogging,
       // 1MB, Fastify's own default, made explicit rather than implicit so an oversized request
       // cleanly 413s instead of surfacing as a bare, unexplained 500.
@@ -212,7 +225,7 @@ export async function buildApp() {
         void reportError(
           errorReporters,
           error,
-          { method: request.method, url: request.url, statusCode: 500 },
+          { method: request.method, url: redactedUrl(request.url), statusCode: 500 },
           (err) => request.log.error({ err }, "error reporter failed"),
         );
       },
@@ -221,7 +234,7 @@ export async function buildApp() {
   if (!env.verboseLogging) {
     app.addHook("onResponse", async (request, reply) => {
       if (reply.statusCode >= 400) {
-        request.log.warn({ statusCode: reply.statusCode, method: request.method, url: request.url }, "request failed");
+        request.log.warn({ statusCode: reply.statusCode, method: request.method, url: redactedUrl(request.url) }, "request failed");
       }
     });
   }

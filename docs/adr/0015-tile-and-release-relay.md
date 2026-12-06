@@ -21,8 +21,12 @@ point to talk to third parties, with one cache and one identity.
   redirects to `release-assets.githubusercontent.com`.
 - **Providers.** `osm`: OpenStreetMap standard tiles. `satellite`: per tile, by position.
   Geobasis NRW orthophotos for tiles inside the box of North Rhine-Westphalia
-  (`NRW_BOXES` in `packages/shared/src/map/tileSources.ts`, with a fallback to EOX when the service
-  answers with its empty tile), otherwise EOX Sentinel-2 cloudless 2017 (`s2cloudless-2017_3857`).
+  (`NRW_BOXES` in `packages/shared/src/map/tileSources.ts`). Real NRW tiles are JPEG. A tile that
+  straddles the border comes back as an RGBA PNG, transparent outside the coverage (checked on
+  2026-12-06 at Kerkrade, zoom 15: 256x256, colour type 6, 124 KB; a tile fully outside is a 334
+  byte transparent PNG). The server treats any PNG as not covered and takes that tile from EOX. An
+  NRW fault falls back to EOX too, with a 10 minute lifetime. Everywhere else the source is EOX Sentinel-2 cloudless 2017
+  (`s2cloudless-2017_3857`).
   Outside NRW the satellite view is coarser than before (about 10 m per pixel, real detail to about
   zoom 14) and stops at zoom 18; Leaflet stretches it for zoom 19.
 - **Esri is dropped.** Esri's terms do not allow a server relay or cache, and the previous direct
@@ -39,7 +43,7 @@ point to talk to third parties, with one cache and one identity.
   from validated integers), capped at 500 MB (`LIFTR_TILE_CACHE_MB`) with oldest-first eviction.
   Freshness follows upstream `Cache-Control` with a minimum of 7 days. An expired tile is
   revalidated with its ETag (OSM) and served stale when upstream fails. Concurrent requests for one
-  tile share one upstream request. At most 6 upstream requests run at once. The release answer is
+  tile share one upstream request. At most 6 upstream requests run at once, with a fair queue that gives up after 8 seconds. Uncached fetches have their own budget (120 per minute per user, 300 in all) next to the 600 per minute for cached tiles. The release answer is
   cached in memory for 3 hours with ETag revalidation and served stale on any error, 403 or 429.
 - **Upstream rules.** Fixed hosts, https only, redirects refused, 5 s timeout, 200 KB cap (also when
   upstream hides the length), `image/png` or `image/jpeg` only and the first bytes must match,

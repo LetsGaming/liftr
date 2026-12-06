@@ -127,26 +127,69 @@ export function sniffImage(body: Buffer): "image/png" | "image/jpeg" | null {
   return null;
 }
 
-/** Counts running upstream requests and queues the rest. A full queue refuses, so a flood cannot
- *  grow memory. */
-export function createLimiter(max: number, maxQueue = 200) {
+/** Runs at most `max` upstream requests at once and queues the rest. The queue serves the user with
+ *  that was served longest ago first (ties: first come), so one user cannot fill it alone. A request
+ *  that waits longer than `waitMs`, or finds the queue full, is refused with a 503 so that nothing
+ *  waits without limit. */
+export function createLimiter(max: number, maxQueue = 200, waitMs = 8_000) {
   let active = 0;
-  const waiting: Array<() => void> = [];
-  return async function run<T>(task: () => Promise<T>): Promise<T> {
+  let turn = 0;
+  const lastServed = new Map<string, number>();
+  const waiting: Array<{ user: string; start: () => void }> = [];
+  return async function run<T>(task: () => Promise<T>, user = ""): Promise<T> {
     if (active >= max) {
       if (waiting.length >= maxQueue) throw new UpstreamError("unavailable", 503);
-      await new Promise<void>((resolve) => waiting.push(resolve));
+      await new Promise<void>((resolve, reject) => {
+        const entry = { user, start: () => (clearTimeout(timer), resolve()) };
+        const timer = setTimeout(() => {
+          const at = waiting.indexOf(entry);
+          if (at >= 0) waiting.splice(at, 1);
+          reject(new UpstreamError("unavailable", 503));
+        }, waitMs);
+        waiting.push(entry);
+      });
     } else {
       active++;
     }
+    lastServed.set(user, ++turn);
     try {
       return await task();
     } finally {
-      const next = waiting.shift();
-      if (next) next();
+      let next = -1;
+      for (let i = 0; i < waiting.length; i++) {
+        if (next < 0 || (lastServed.get(waiting[i]!.user) ?? 0) < (lastServed.get(waiting[next]!.user) ?? 0)) next = i;
+      }
+      if (next >= 0) waiting.splice(next, 1)[0]!.start();
       else active--;
     }
   };
+}
+
+/** Caps how many uncached upstream fetches start in a minute: one budget per user and one for all
+ *  users. A fixed one minute window is enough here. */
+export function createFetchBudget(perUser: number, global: number, now: () => number) {
+  let windowStart = now();
+  let total = 0;
+  const users = new Map<string, number>();
+  return {
+    take(user: string): boolean {
+      if (now() - windowStart >= 60_000) {
+        windowStart = now();
+        total = 0;
+        users.clear();
+      }
+      const mine = users.get(user) ?? 0;
+      if (total >= global || mine >= perUser) return false;
+      total++;
+      users.set(user, mine + 1);
+      return true;
+    },
+  };
+}
+
+/** A request url that is safe to log: the tile token in `?t=` is a credential for an hour. */
+export function redactedUrl(url: string): string {
+  return url.startsWith("/api/tiles/") ? url.replace(/([?&])t=[^&]*/, "$1t=redacted") : url;
 }
 
 /** Runs `task` once per key at a time: callers that arrive while it runs share its result. */

@@ -33,7 +33,7 @@ export const workbox = {
 } satisfies VitePWAOptions["workbox"];
 
 // Client shell (plan 1.2): Vue 3 PWA, offline-first (plan 1.3). The service worker precaches
-// the app shell and caches images and map tiles, never API answers.
+// the app shell and caches exercise images, never API answers or map tiles.
 export default defineConfig(({ command }) => ({
   resolve: command === "serve" ? { conditions: ["development"] } : undefined,
   // See src/vite-env.d.ts: useAppUpdate.ts reads this as the app version on platforms with no
