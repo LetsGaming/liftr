@@ -201,13 +201,15 @@ Every request that Liftr sends to a third party is in this table. The same table
 | --- | --- | --- | --- | --- | --- |
 | Browser or phone app | Your Liftr server | Map tiles, the release check, a short-lived tile token | Your IP address, which tiles you open (roughly where you look), that you check for updates | Whenever a map is on screen, and for the release check at app launch, when you open Profile and when you tap "Check for updates" | Profile, "Load map tiles" and "Check for app updates" (per device) |
 | Server | `tile.openstreetmap.org` (OpenStreetMap) | Standard map tiles, cached on the server for at least 7 days | The server's IP address, the server's User-Agent with the operator contact, tile numbers (zoom, x, y: roughly where someone looks). Not your device | Only for a tile a signed-in user asks for and the server does not have fresh | Profile, "Load map tiles" (per device: with tiles off the phone sends no tile request) |
-| Server | `tiles.maps.eox.at` (EOX) | Satellite tiles worldwide (Sentinel-2 cloudless 2017) | Same as above | Same, after someone picks the satellite view | Same |
-| Server | `www.wmts.nrw.de` (Geobasis NRW) | Satellite tiles inside North Rhine-Westphalia | Same as above | Same, for tiles inside that region | Same |
+| Server | `tiles.maps.eox.at` (EOX) | Satellite overview tiles worldwide, and wherever no state service answers (Sentinel-2 cloudless 2017, 10 m) | Same as above | Same, after someone picks the satellite view | Same |
+| Server | The official orthophoto services of the states: `www.wmts.nrw.de`, `wmtsod1.bayernwolke.de`, `www.gds-srv.hessen.de`, `geo4.service24.rlp.de`, `opendata.lgln.niedersachsen.de`, `geodienste.hamburg.de`, `dienste.gdi-sh.de`, `geodienste.bremen.de`, `gdi.berlin.de`, `isk.geobasis-bb.de`, `www.geodaten-mv.de`, `geodienste.sachsen.de`, `www.geoproxy.geoportal-th.de`, `geoportal.saarland.de` | Satellite tiles from zoom 15 inside Germany, one service per state (not Baden-Württemberg and Sachsen-Anhalt: their services were not usable on 2026-12-06) | Same as above | Same, for tiles inside that state. A tile near a state border can ask the neighbour state too | Same |
 | Server | `api.github.com` | Latest release, cached for 3 hours, so the app can offer an update | The server's IP address, the server's User-Agent. Not your device | At most about every 3 hours, when a signed-in device asks | Profile, "Check for app updates" (per device: with the check off the phone sends no request) |
 | Phone app (Android only) | `github.com`, then `release-assets.githubusercontent.com` | The update itself | IP address, user agent, the file you download | Only when you tap "Download" | Do not tap it |
 | Server | OpenRouteService (`LIFTR_ORS_BASE_URL`, default `api.openrouteservice.org`) | Road-snapped distance and elevation for planned routes | Every waypoint coordinate of the route, your API key, the server's IP address | When you create, update or preview a planned route, and only with `LIFTR_ORS_API_KEY` set | Leave the key unset, or self-host ORS |
 | Server (catalog bootstrap before the server starts) | `wger.de` | Equipment data, exercise photos | The server's IP address, the exercise IDs it asks for | First start, first start of a new catalog version, and while an earlier download is incomplete | None. No user data is sent |
 | Server (catalog bootstrap) | `raw.githubusercontent.com` | free-exercise-db exercise data and photos, wger muscle figures | The server's IP address | Same as above | None. No user data is sent |
+
+Border data: © GeoBasis-DE / BKG (2026), dl-de/by-2-0, vereinfacht (state borders that choose the satellite service for a tile).
 
 Everything else stays on your own server. These are the answers for the rest of the product,
 found by searching the client, server and ingest code, the Dockerfile and entrypoint, and the
@@ -255,7 +257,7 @@ The reasons, the provider licences read on 2026-12-06 and what was rejected are 
 - **No open relay.** The upstream URL is built from a fixed table of three tile hosts and
   `api.github.com`; nothing from the request goes into a host or a path except integers checked
   against the zoom (provider `osm` 0 to 19, `satellite` 0 to 18). https only, redirects refused,
-  5 second timeout, 200 KB cap that also holds when upstream hides the length, content type
+  5 second timeout, 200 KB cap (512 KB for a transparent PNG of a border tile) that also holds when upstream hides the length, content type
   `image/png` or `image/jpeg` and bytes that match it.
 - **Nothing of the user goes upstream.** No cookie, bearer token, client address or Referer. The
   User-Agent is `Liftr/<version> (+<project URL>; contact: <LIFTR_OPERATOR_CONTACT>)`. The contact
@@ -274,10 +276,16 @@ The reasons, the provider licences read on 2026-12-06 and what was rejected are 
   user who was served longest ago first. One upstream request per tile runs at a time.
 - **Logs.** The token in `?t=` is a credential for an hour, so no log line and no stored error carries
   the raw tile url: the query is replaced by `t=redacted`.
-- **Satellite fallback.** Real Geobasis NRW tiles are JPEG. A PNG from the service means ground it does
-  not cover (whole or in part, transparent where it has no data), so the tile comes from EOX. A fault
-  of the NRW service (5xx, 429, timeout, other content) also falls back to EOX, but that tile is kept
-  for 10 minutes only and NRW is skipped for one minute, so a recovered service is used again.
+- **Satellite source per tile.** From zoom 15 the server looks up the state of the tile centre in a
+  small committed table of simplified state borders (`packages/shared/src/map/germanyStates.json`,
+  built by `scripts/build-german-states.mjs` from BKG VG2500, never downloaded at runtime) and asks that
+  state's official orthophoto service. Below zoom 15, abroad and for a switched-off state, EOX answers. A
+  tile near a border is asked as a transparent PNG: an empty or partly empty answer is not a tile, the
+  neighbour state is asked (up to three services), then EOX. A WMS exception document, a non-image, a
+  tiny blank image and a transparent PNG are never stored as a tile. A service fault (5xx, 429, timeout,
+  exception) makes the EOX stand-in live for 10 minutes only, and that state is skipped for one minute. Each
+  state service has its own cap: 3 requests at once and 120 a minute, so one state cannot be hammered
+  (a WMS renders every tile at the state). NRW answers JPEG for covered ground and PNG for none.
 - **Service worker.** It stores no tiles. Old tile caches are deleted when the new service worker
   activates and when tiles are switched off.
 - **Release check.** `GET /api/app-release` returns the latest release of the project (tag,

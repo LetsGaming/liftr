@@ -34,3 +34,6 @@ export * from "./streak/streak.js";
 export * from "./sync/contract.js";
 export * from "./workout/setKind.js";
 export * from "./map/tileSources.js";
+export * from "./map/geo.js";
+export * from "./map/germanyStates.js";
+export * from "./map/stateImagery.js";

@@ -67,7 +67,7 @@ let resizeRaf: number | null = null;
 function syncCredit() {
   if (!map || !activeBasemap || activeBasemap !== "satellite") return;
   const center = map.getCenter();
-  const next = basemapCredit("satellite", center.lat, center.lng);
+  const next = basemapCredit("satellite", center.lat, center.lng, map.getZoom());
   if (next === credit) return;
   if (credit) map.attributionControl?.removeAttribution(credit);
   map.attributionControl?.addAttribution(next);

@@ -17,6 +17,7 @@ const fakeMap = {
   remove: vi.fn(),
   on: vi.fn(),
   getCenter: vi.fn(() => ({ lat: 52.5, lng: 13.4 })),
+  getZoom: vi.fn(() => 16),
   attributionControl: { addAttribution: vi.fn(), removeAttribution: vi.fn() },
 };
 
@@ -92,6 +93,7 @@ beforeEach(() => {
   fakeMap.attributionControl.addAttribution.mockClear();
   fakeMap.attributionControl.removeAttribution.mockClear();
   fakeMap.getCenter.mockReturnValue({ lat: 52.5, lng: 13.4 });
+  fakeMap.getZoom.mockReturnValue(16);
   fakeMap.setView.mockClear();
   fakeMap.invalidateSize.mockClear();
   fakeMap.remove.mockClear();
@@ -188,17 +190,26 @@ describe("LeafletMapBase", () => {
     vi.useRealTimers();
   });
 
-  it("credits Geobasis NRW inside North Rhine-Westphalia and EOX elsewhere on the satellite map", async () => {
+  it("credits the state service from zoom 15 inside Germany and EOX elsewhere or zoomed out", async () => {
     const eox = "<a href=\"https://cloudless.eox.at\" target=\"_blank\" rel=\"noopener\">EOxCloudless https://cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2017)";
     mount(LeafletMapBase, { props: { basemap: "satellite" } });
     await settle();
+    // Berlin at zoom 16 is covered by the Berlin service
+    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(`© Geoportal Berlin / True-DOP20 2023, ${eox}`);
+
+    const moveend = fakeMap.on.mock.calls.find((c) => c[0] === "moveend")![1] as () => void;
+    fakeMap.getCenter.mockReturnValue({ lat: 50.94, lng: 6.96 });
+    moveend();
+    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(`Geobasis NRW, ${eox}`);
+
+    fakeMap.getZoom.mockReturnValue(12);
+    moveend();
     expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(eox);
 
-    fakeMap.getCenter.mockReturnValue({ lat: 50.94, lng: 6.96 });
-    const moveend = fakeMap.on.mock.calls.find((c) => c[0] === "moveend")![1] as () => void;
+    fakeMap.getZoom.mockReturnValue(16);
+    fakeMap.getCenter.mockReturnValue({ lat: 48.8566, lng: 2.3522 });
     moveend();
-    expect(fakeMap.attributionControl.removeAttribution).toHaveBeenCalledWith(eox);
-    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(`Geobasis NRW, ${eox}`);
+    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(eox);
   });
 
   it("adds and removes the tile layers at once when the switch changes", async () => {

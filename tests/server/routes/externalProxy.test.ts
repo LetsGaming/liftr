@@ -16,6 +16,7 @@ async function until(check: () => boolean, ms = 4000): Promise<void> {
 }
 
 import { insertTestUser, createTestDb } from "../helpers/testDb.js";
+import { makePng } from "../helpers/png.js";
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(2000, 1)]);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2000, 3)]);
@@ -306,16 +307,16 @@ describe("GET /api/tiles/:provider/:z/:x/:y", () => {
   it("the satellite route uses NRW inside its box and EOX outside", async () => {
     fetchMock.mockImplementation(async () => imageResponse(JPEG, "image/jpeg"));
     const t = await tokenFor();
-    // Cologne at z15 is inside the box, Berlin is outside
+    // Cologne at z15 is in NRW, Paris is outside Germany
     const inside = await app.inject({ method: "GET", url: `/api/tiles/satellite/15/17017/10978?t=${t}` });
     expect(inside.statusCode).toBe(200);
     expect(String(fetchMock.mock.calls[0]![0])).toBe(
       "https://www.wmts.nrw.de/geobasis/wmts_nw_dop/tiles/nw_dop/EPSG_3857_16/10/17017/10978",
     );
-    const outside = await app.inject({ method: "GET", url: `/api/tiles/satellite/15/17617/10747?t=${t}` });
+    const outside = await app.inject({ method: "GET", url: `/api/tiles/satellite/15/16597/11270?t=${t}` });
     expect(outside.statusCode).toBe(200);
     expect(String(fetchMock.mock.calls[1]![0])).toBe(
-      "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2017_3857/default/GoogleMapsCompatible/15/10747/17617.jpg",
+      "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2017_3857/default/GoogleMapsCompatible/15/11270/16597.jpg",
     );
   });
 
@@ -856,5 +857,200 @@ describe("redaction by route and by pattern", () => {
     expect(lines.join("")).toContain("request validation failed");
     expect(lines.join("")).not.toContain(tok);
     await logged.close();
+  });
+});
+
+describe("satellite imagery of the German states", () => {
+  const tileOf = (lat: number, lng: number, z: number) => {
+    const n = 2 ** z;
+    const r = (lat * Math.PI) / 180;
+    return {
+      x: Math.floor(((lng + 180) / 360) * n),
+      y: Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n),
+    };
+  };
+  const satUrl = (lat: number, lng: number, z = 17) => {
+    const t = tileOf(lat, lng, z);
+    return `/api/tiles/satellite/${z}/${t.x}/${t.y}`;
+  };
+  const EOX_JPEG = Buffer.concat([JPEG, Buffer.from([9])]);
+  const STATE_JPEG = Buffer.concat([JPEG, Buffer.from([5])]);
+  const isEox = (url: string | URL) => String(url).includes("tiles.maps.eox.at");
+  const urls = () => fetchMock.mock.calls.map((c) => String(c[0]));
+  const tileFiles = () => {
+    const found: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else found.push(full);
+      }
+    };
+    if (existsSync(cacheDir)) walk(cacheDir);
+    return found.filter((f) => f.endsWith(".tile"));
+  };
+
+  it("asks the state of the tile and sends the state's own request", async () => {
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      isEox(url) ? imageResponse(EOX_JPEG, "image/jpeg") : imageResponse(STATE_JPEG, "image/jpeg"),
+    );
+    const t = await tokenFor();
+    const hamburg = await app.inject({ method: "GET", url: `${satUrl(53.5511, 9.9937)}?t=${t}` });
+    const mv = await app.inject({ method: "GET", url: `${satUrl(53.6355, 11.4012)}?t=${t}` });
+    const by = await app.inject({ method: "GET", url: `${satUrl(48.1374, 11.5755)}?t=${t}` });
+    for (const res of [hamburg, mv, by]) expect(res.rawPayload.equals(STATE_JPEG)).toBe(true);
+    const [hh, mvUrl, byUrl] = urls().map((u) => new URL(u));
+    expect(hh!.host).toBe("geodienste.hamburg.de");
+    expect(hh!.searchParams.get("TIME")).toBe("2026");
+    expect(hh!.searchParams.get("FORMAT")).toBe("image/jpeg");
+    expect(mvUrl!.pathname).toBe("/dienste/adv_dop");
+    expect(mvUrl!.searchParams.get("LAYERS")).toBe("mv_dop");
+    expect(byUrl!.host).toBe("wmtsod1.bayernwolke.de");
+    expect(urls().some(isEox)).toBe(false);
+  });
+
+  it("uses EOX below zoom 15 and abroad, and does not ask a switched-off state", async () => {
+    fetchMock.mockImplementation(async () => imageResponse(EOX_JPEG, "image/jpeg"));
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `${satUrl(53.5511, 9.9937, 14)}?t=${t}` });
+    await app.inject({ method: "GET", url: `${satUrl(48.8566, 2.3522)}?t=${t}` });
+    await app.inject({ method: "GET", url: `${satUrl(52.1205, 11.6276)}?t=${t}` });
+    expect(urls()).toHaveLength(3);
+    expect(urls().every(isEox)).toBe(true);
+  });
+
+  it("border tile falls back to the neighbour then to EOX", async () => {
+    const edge = satUrl(53.6805, 10.0);
+    const partial = makePng({ alpha: (x) => (x < 32 ? 0 : 255) });
+    const full = makePng();
+    const answer = (host: string, body: Buffer) => async (url: string | URL) =>
+      String(url).includes(host) ? imageResponse(body) : isEox(url) ? imageResponse(EOX_JPEG, "image/jpeg") : imageResponse(partial);
+
+    // the tile centre lies in Schleswig-Holstein: its answer is partly empty, Hamburg's is complete
+    fetchMock.mockImplementation(answer("geodienste.hamburg.de", full));
+    const t = await tokenFor();
+    const viaNeighbour = await app.inject({ method: "GET", url: `${edge}?t=${t}` });
+    expect(viaNeighbour.statusCode).toBe(200);
+    expect(viaNeighbour.rawPayload.equals(full)).toBe(true);
+    expect(urls().map((u) => new URL(u).host)).toEqual(["dienste.gdi-sh.de", "geodienste.hamburg.de"]);
+    expect(new URL(urls()[0]!).searchParams.get("FORMAT")).toBe("image/png");
+    expect(new URL(urls()[0]!).searchParams.get("TRANSPARENT")).toBe("TRUE");
+
+    // both are incomplete: EOX answers
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(answer("nowhere.test", partial));
+    const t2 = await tokenFor();
+    const other = satUrl(53.6805, 10.0, 16);
+    const viaEox = await app.inject({ method: "GET", url: `${other}?t=${t2}` });
+    expect(viaEox.statusCode).toBe(200);
+    expect(viaEox.rawPayload.equals(EOX_JPEG)).toBe(true);
+    expect(urls().map((u) => new URL(u).host)).toEqual(["dienste.gdi-sh.de", "geodienste.hamburg.de", "tiles.maps.eox.at"]);
+  });
+
+  it("a border tile that is settled is not asked again for days", async () => {
+    const partial = makePng({ alpha: (x) => (x < 32 ? 0 : 255) });
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      isEox(url) ? imageResponse(EOX_JPEG, "image/jpeg") : imageResponse(partial),
+    );
+    const edge = satUrl(53.6805, 10.0);
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `${edge}?t=${t}` });
+    const calls = fetchMock.mock.calls.length;
+    now += 6 * DAY;
+    const t2 = await tokenFor();
+    const again = await app.inject({ method: "GET", url: `${edge}?t=${t2}` });
+    expect(again.rawPayload.equals(EOX_JPEG)).toBe(true);
+    expect(fetchMock.mock.calls.length).toBe(calls);
+  });
+
+  it.each([
+    ["a WMS exception document", () => imageResponse(Buffer.from("<?xml version='1.0'?><ServiceExceptionReport/>"), "application/vnd.ogc.se_xml")],
+    ["an HTML error page labelled as an image", () => imageResponse(Buffer.from("<html>error</html>"), "image/jpeg")],
+    ["a tiny blank JPEG", () => imageResponse(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(600, 1)]), "image/jpeg")],
+    ["a fully transparent PNG", () => imageResponse(makePng({ alpha: () => 0 }))],
+    ["a tiny transparent PNG", () => imageResponse(EMPTY_PNG)],
+  ])("an exception page or blank image is never cached as a tile (%s)", async (_label, bad) => {
+    fetchMock.mockImplementation(async (url: string | URL) => (isEox(url) ? new Response("down", { status: 503 }) : bad()));
+    const t = await tokenFor();
+    const res = await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.732)}?t=${t}` });
+    expect(res.statusCode).toBe(502);
+    expect(tileFiles()).toEqual([]);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("a blank answer from the state is replaced by EOX, and the EOX tile is what gets cached", async () => {
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      isEox(url) ? imageResponse(EOX_JPEG, "image/jpeg") : imageResponse(Buffer.from("<ServiceException/>"), "text/xml"),
+    );
+    const t = await tokenFor();
+    const res = await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.732)}?t=${t}` });
+    expect(res.rawPayload.equals(EOX_JPEG)).toBe(true);
+    expect(tileFiles()).toHaveLength(1);
+  });
+
+  it("a failing state is skipped for a minute and asked again after the stand-in expires", async () => {
+    let stateCalls = 0;
+    fetchMock.mockImplementation(async (url: string | URL) => {
+      if (isEox(url)) return imageResponse(EOX_JPEG, "image/jpeg");
+      stateCalls++;
+      return stateCalls === 1 ? new Response("down", { status: 503 }) : imageResponse(STATE_JPEG, "image/jpeg");
+    });
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.732)}?t=${t}` });
+    const second = await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.7345)}?t=${t}` });
+    expect(second.rawPayload.equals(EOX_JPEG)).toBe(true);
+    expect(stateCalls).toBe(1);
+    now += 11 * 60_000;
+    const t2 = await tokenFor();
+    const later = await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.732)}?t=${t2}` });
+    expect(later.rawPayload.equals(STATE_JPEG)).toBe(true);
+  });
+
+  it("per-provider cap: one state is asked a few times a minute, then EOX answers", async () => {
+    await app.close();
+    app = await build({ stateLimits: { concurrency: 3, perMinute: 2 } });
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      isEox(url) ? imageResponse(EOX_JPEG, "image/jpeg") : imageResponse(STATE_JPEG, "image/jpeg"),
+    );
+    const t = await tokenFor();
+    const results = [];
+    for (const lng of [9.72, 9.73, 9.74]) {
+      results.push(await app.inject({ method: "GET", url: `${satUrl(52.3759, lng)}?t=${t}` }));
+    }
+    expect(results.map((r) => r.rawPayload.equals(STATE_JPEG))).toEqual([true, true, false]);
+    expect(urls().filter((u) => u.includes("lgln.niedersachsen.de"))).toHaveLength(2);
+    // another state has its own cap
+    const other = await app.inject({ method: "GET", url: `${satUrl(48.1374, 11.5755)}?t=${t}` });
+    expect(other.rawPayload.equals(STATE_JPEG)).toBe(true);
+  });
+
+  it("per-provider cap: one state gets only a few requests at once", async () => {
+    await app.close();
+    app = await build({ stateLimits: { concurrency: 1, perMinute: 100 }, queueWaitMs: 100 });
+    let active = 0;
+    let peak = 0;
+    fetchMock.mockImplementation(async (url: string | URL) => {
+      if (isEox(url)) return imageResponse(EOX_JPEG, "image/jpeg");
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 40));
+      active--;
+      return imageResponse(STATE_JPEG, "image/jpeg");
+    });
+    const t = await tokenFor();
+    await Promise.all([9.72, 9.73, 9.74].map((lng) => app.inject({ method: "GET", url: `${satUrl(52.3759, lng)}?t=${t}` })));
+    expect(peak).toBe(1);
+  });
+
+  it("every enabled state service is on the host allow-list, and no switched-off one is asked", async () => {
+    const { ALLOWED_UPSTREAM_HOSTS } = await import("~server/lib/upstreamFetch.js");
+    const { STATE_IMAGERY, STATE_IDS } = await import("@liftr/shared");
+    for (const id of STATE_IDS) {
+      const e = STATE_IMAGERY[id];
+      const url = e.kind === "wms" ? e.url : e.template;
+      expect(url.startsWith("https://"), id).toBe(true);
+      if (e.enabled) expect(ALLOWED_UPSTREAM_HOSTS.has(new URL(url).hostname), id).toBe(true);
+    }
+    expect(STATE_IDS.filter((id) => !STATE_IMAGERY[id].enabled).sort()).toEqual(["BW", "ST"]);
   });
 });

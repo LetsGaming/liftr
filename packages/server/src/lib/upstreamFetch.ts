@@ -4,13 +4,29 @@ export const PROJECT_URL = "https://github.com/LetsGaming/liftr";
  *  checked again here, so a bug in a table can never reach another host. */
 export const ALLOWED_UPSTREAM_HOSTS: ReadonlySet<string> = new Set([
   "tile.openstreetmap.org",
-  "www.wmts.nrw.de",
   "tiles.maps.eox.at",
   "api.github.com",
+  // Official orthophoto services of the states (packages/shared/src/map/stateImagery.ts).
+  "www.wmts.nrw.de",
+  "wmtsod1.bayernwolke.de",
+  "www.gds-srv.hessen.de",
+  "geo4.service24.rlp.de",
+  "opendata.lgln.niedersachsen.de",
+  "geodienste.hamburg.de",
+  "dienste.gdi-sh.de",
+  "geodienste.bremen.de",
+  "gdi.berlin.de",
+  "isk.geobasis-bb.de",
+  "www.geodaten-mv.de",
+  "geodienste.sachsen.de",
+  "www.geoproxy.geoportal-th.de",
+  "geoportal.saarland.de",
 ]);
 
 export const UPSTREAM_TIMEOUT_MS = 5_000;
 export const MAX_TILE_BYTES = 200 * 1024;
+/** A PNG border tile is larger than the JPEG of the same view (measured 120 to 150 KB). */
+export const MAX_PNG_TILE_BYTES = 512 * 1024;
 export const MAX_JSON_BYTES = 512 * 1024;
 
 const CONTACT = /^[!-~]([ -~]{0,198}[!-~])?$/;

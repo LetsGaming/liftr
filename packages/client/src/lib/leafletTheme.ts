@@ -24,10 +24,10 @@ export type TokenTileLayer = L.TileLayer & { options: L.TileLayerOptions & { t: 
 
 const PROVIDER_OF: Record<BasemapId, TileProvider> = { standard: "osm", satellite: "satellite" };
 
-/** The credit for a basemap around a point. The satellite credit depends on the place: Geobasis
- *  NRW photos cover North Rhine-Westphalia, EOX Sentinel-2 imagery covers the rest. */
-export function basemapCredit(basemap: BasemapId, lat: number, lng: number): string {
-  return basemap === "satellite" ? satelliteCreditAt(lat, lng) : OSM_CREDIT;
+/** The credit for a basemap around a point. The satellite credit depends on the place and the zoom:
+ *  the official state orthophotos from zoom 15 inside Germany, EOX Sentinel-2 imagery elsewhere. */
+export function basemapCredit(basemap: BasemapId, lat: number, lng: number, zoom?: number): string {
+  return basemap === "satellite" ? satelliteCreditAt(lat, lng, zoom) : OSM_CREDIT;
 }
 
 /**

@@ -19,16 +19,29 @@ point to talk to third parties, with one cache and one identity.
   its Liftr server. The providers see the server's IP address and the tile numbers, not the device.
   The APK download itself stays a direct link: the phone fetches it from `github.com`, which
   redirects to `release-assets.githubusercontent.com`.
-- **Providers.** `osm`: OpenStreetMap standard tiles. `satellite`: per tile, by position.
-  Geobasis NRW orthophotos for tiles inside the box of North Rhine-Westphalia
-  (`NRW_BOXES` in `packages/shared/src/map/tileSources.ts`). Real NRW tiles are JPEG. A tile that
-  straddles the border comes back as an RGBA PNG, transparent outside the coverage (checked on
-  2026-12-06 at Kerkrade, zoom 15: 256x256, colour type 6, 124 KB; a tile fully outside is a 334
-  byte transparent PNG). The server treats any PNG as not covered and takes that tile from EOX. An
-  NRW fault falls back to EOX too, with a 10 minute lifetime. Everywhere else the source is EOX Sentinel-2 cloudless 2017
-  (`s2cloudless-2017_3857`).
-  Outside NRW the satellite view is coarser than before (about 10 m per pixel, real detail to about
-  zoom 14) and stops at zoom 18; Leaflet stretches it for zoom 19.
+- **Providers.** `osm`: OpenStreetMap standard tiles. `satellite`: per tile, by position. From zoom 15
+  the official open orthophoto service of the state the tile centre lies in (table below), asked as a
+  WMS GetMap in EPSG:3857 with the tile's own extent (Bayern and NRW as plain XYZ). Elsewhere, below
+  zoom 15, and where a state service is switched off, EOX Sentinel-2 cloudless 2017
+  (`s2cloudless-2017_3857`, about 10 m per pixel, stops at zoom 18; Leaflet stretches it for zoom 19).
+  The state comes from `packages/shared/src/map/germanyStates.json`: simplified state borders (about
+  150 m) built by `scripts/build-german-states.mjs` from BKG VG2500 and checked in; the script is run
+  by a maintainer, the download never happens at runtime. The lookup is a bounding box test and an
+  even-odd point-in-polygon test, without a dependency.
+- **Fallback chain.** A tile is a border tile when its centre, corners or points 1 km around the
+  centre lie in another state or outside Germany. A border tile is asked as a transparent PNG; an
+  interior tile as JPEG. The answer is blank when it is not an image (a WMS ServiceException), is
+  smaller than 1800 bytes, is a PNG without a single opaque pixel (decoded with a small parser in
+  `packages/server/src/lib/tileImage.ts`) or is a 404. A PNG with some transparent pixels is also not
+  used: the neighbour is asked next. The order is the state of the centre, the other states near the
+  tile (three services at most), then EOX. Only a complete tile is stored from a state. A blank answer
+  is stable (coverage does not change), so the EOX tile that replaces it is kept for the normal
+  lifetime and a border tile costs one extra request, not one per view. A fault (5xx, 429, timeout,
+  exception document) keeps the stand-in for 10 minutes and skips that state for one minute. NRW keeps
+  its own rule: JPEG is real, any PNG means no coverage. Each state service has a cap of 3 requests at
+  once and 120 a minute (`stateLimits`); beyond it EOX answers briefly, so one state cannot be hammered.
+  A WMS renders every tile at the state, so state tiles are kept at least 7 days like all others.
+  State tiles are not revalidated; only the OSM tile uses its ETag.
 - **Esri is dropped.** Esri's terms do not allow a server relay or cache, and the previous direct
   use was outside its written terms. The Esri place-name overlay is gone too.
 - **Token.** `GET /api/tiles/token` (normal bearer auth) returns `<expiry ms>.<user id>.<signature>`,
@@ -45,7 +58,7 @@ point to talk to third parties, with one cache and one identity.
   revalidated with its ETag (OSM) and served stale when upstream fails. Concurrent requests for one
   tile share one upstream request. At most 6 upstream requests run at once, with a fair queue that gives up after 8 seconds. Uncached fetches have their own budget (120 per minute per user, 300 in all) next to the 600 per minute for cached tiles. The release answer is
   cached in memory for 3 hours with ETag revalidation and served stale on any error, 403 or 429.
-- **Upstream rules.** Fixed hosts, https only, redirects refused, 5 s timeout, 200 KB cap (also when
+- **Upstream rules.** Fixed hosts, https only, redirects refused, 5 s timeout, 200 KB cap (512 KB for the transparent PNG of a border tile; also when
   upstream hides the length), `image/png` or `image/jpeg` only and the first bytes must match,
   `User-Agent: Liftr/<version> (+https://github.com/LetsGaming/liftr; contact: <contact>)` with the
   contact from `LIFTR_OPERATOR_CONTACT` (default: the project URL; control characters and
@@ -89,6 +102,37 @@ point to talk to third parties, with one cache and one identity.
   Bedingungen zulässig", licence "Datenlizenz Deutschland – Zero"
   (https://www.govdata.de/dl-de/zero-2-0). Tile matrix `EPSG_3857_16`, matrix `00` equals XYZ zoom 5,
   path order `{col}/{row}`.
+- State orthophotos, read on 2026-12-06 from each service's capabilities document (Fees and
+  AccessConstraints), plus one tile fetched per state with the Liftr User-Agent. dl-de/by-2-0
+  (https://www.govdata.de/dl-de/by-2-0) allows copying, printing, presenting, changing and passing on,
+  including inside products and applications, on condition of the source note and a note when
+  data was changed. CC BY 4.0 allows copying and passing on with credit. Neither text names a tile
+  relay or cache. This is inferred from the right to copy and pass on, and from the fact that the
+  services are published as open data without a key or a stated limit. Written confirmation was
+  not asked for anywhere: the contact column says whom to ask. Credits are shown on the map as
+  each provider words them (`attribution` in `packages/shared/src/map/stateImagery.ts`).
+
+| State | Licence | What the service says (capabilities, 2026-12-06) | Inferred | Ask |
+| --- | --- | --- | --- | --- |
+| Baden-Württemberg | dl-de/by-2-0 | "Es gelten die Lizenzbedingungen Datenlizenz Deutschland - Namensnennung - Version 2.0 ... Beispiel für Quellenvermerk: LGL-BW (2024) ..." | Relay and cache. **Off:** WMS GetMap fails (dataset "IMAGES_DOP_20_RGB not found in the datastore"), WMTS GetTile answers HTTP 400 | geodaten@lgl.bwl.de |
+| Bayern | CC BY 4.0 | WMTS_Nutzungshinweise.pdf (27.10.2023): "darf für die kommerzielle und nicht kommerzielle Nutzung verwendet werden. Er kann z. B. in Apps und Internetanwendungen eingebunden werden"; capabilities: "Bei der externen Nutzung des Dienstes ist ein Quellenvermerk anzugeben" | Relay and cache; no availability guarantee | service@geodaten.bayern.de |
+| Berlin | dl-de/zero-2.0 | "Für die Nutzung der Daten ist die Datenlizenz Deutschland - Zero - Version 2.0 anzuwenden"; "Es gelten keine Zugriffsbeschränkungen." | Nothing needed | none |
+| Brandenburg | dl-de/by-2-0 | "Namensnennung: GeoBasis-DE/LGB, Beispiel: © GeoBasis-DE/LGB, dl-de/by-2-0, (Daten geändert) (Klammer = optional)"; add "© Geoportal Berlin" if Berlin data shows | Relay and cache | kundenservice@geobasis-bb.de |
+| Bremen | CC BY | Fees: "Creative Commons Namensnennung (CC-BY), Quellenvermerk: Landesamt GeoInformation Bremen"; "Es gelten keine Zugriffsbeschränkungen" | Version of CC BY (4.0 per the state's terms of 2024-06-09, not in the service); relay and cache. The service has a Bremerhaven layer, which the first research missed | geodatenservice@geo.bremen.de |
+| Hamburg | dl-de/by-2-0 | Fees: "Datenlizenz Deutschland Namensnennung 2.0, Quellenvermerk: Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV)" and, for other vintages, "Andere geschlossene Lizenz ... Maxar". Only TIME=2026 is requested | Relay and cache | Fernerkundung@gv.hamburg.de, info@gv.hamburg.de |
+| Hessen | § 18 HVGG | "Jede Nutzung der Geobasisdaten und zugehörigen Metadaten ist ohne Einschränkung oder Bedingung erlaubt"; "Der automatisierte Abruf ... ist kostenfrei (§ 24 HVGG)" | Nothing needed | none |
+| Mecklenburg-Vorpommern | CC BY 4.0 | adv_dop: "deutlich sichtbaren Quellenvermerk ... © GeoBasis-DE/M-V <Jahr der letzten Datenlieferung>". The dop_wmts service says "copyright" and is not used | Year in the credit is 2026, the year read; relay and cache | geodatenservice@laiv-mv.de |
+| Niedersachsen | CC BY 4.0 | "Es gelten die Lizenzbedingungen Creative Commons Namensnennung - 4.0 International (CC BY 4.0) ... Rechteinhaber und Bereitsteller ist LGLN, sowie das Jahr des Datenbezugs" | Relay and cache | geodatendienste@lgln.niedersachsen.de |
+| Nordrhein-Westfalen | dl-de/zero-2.0 | "Jede Nutzung ist ohne Einschränkungen oder Bedingungen zulässig" | Nothing needed | none |
+| Rheinland-Pfalz | dl-de/by-2-0 | Fees: "geldleistungsfrei, Datenlizenz Deutschland - Namensnennung - Version 2.0 ... ©GeoBasis-DE / LVermGeoRP (Jahr des Datenbezugs), dl-de/by-2-0, http://www.lvermgeo.rlp.de [Daten bearbeitet]" | Relay and cache; the "[Daten bearbeitet]" part is left out because tiles are not edited | https://lvermgeo.rlp.de/geodaten-geoshop/open-data |
+| Saarland | dl-de/by-2-0 | Capabilities: Fees "None", AccessConstraints "noLimitations"; the open-data page of the LVGL lists the DOP as open, dl-de/by-2.0 | Medium confidence: the licence is from the shop page, not the service | vertrieb@lvgl.saarland.de |
+| Sachsen | GeoSN terms (equal to dl-de/by-2-0) | Terms page: "eine Erlaubnis zur Nutzung, die eine uneingeschränkte Weiterverwendung der Informationen durch jedermann ermöglicht"; capabilities: Fees "kostenfrei" | Equal to dl-de/by-2-0; relay and cache | servicedesk@geosn.sachsen.de |
+| Sachsen-Anhalt | dl-de/by-2-0 | Licence from the LVermGeo open-data page (archived copy). **Off:** GetCapabilities and every GetMap answer a ServiceException "Could not process client request" | Everything: the service could not be read | service@lvermgeo.sachsen-anhalt.de |
+| Schleswig-Holstein | CC BY 4.0 | Fees: "Für die Nutzung der Daten ist die Creative Commons (CC BY 4.0) - Namensnennung 4.0 International anzuwenden ... Der Quellenvermerk lautet \"© GeoBasis-DE/LVermGeo SH/CC BY 4.0\"" | Relay and cache; one GDI-DE record says CC BY-SA (conflict, reported by research) | Geoserver@LVermGeo.landsh.de |
+| Thüringen | CC BY 4.0 | Fees: "Lizenz: Creative Commons BY 4.0 ... Namensnennung: \"© GDI-Th\""; AccessConstraints "NONE. Es gelten keine Beschränkungen." | Relay and cache | Kompetenzzentrum.GDI-Th@tlbg.thueringen.de |
+
+- BKG, state borders: VG2500 (https://gdz.bkg.bund.de), dl-de/by-2-0, credit
+  "© GeoBasis-DE / BKG (2026), dl-de/by-2-0, vereinfacht" (README, SECURITY.md and here).
 - GitHub, https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api :
   "All API requests must include a valid `User-Agent` header." Unauthenticated requests carry a
   limit of 60 an hour per IP address (header `X-RateLimit-Limit` on 2026-12-06). One shared server
@@ -99,8 +143,8 @@ point to talk to third parties, with one cache and one identity.
 - Bring-your-own key (MapTiler, Stadia, Mapbox): a key in the client bundle is readable by anyone,
   and a key on the server brings a signup for every operator. Not needed now. Can be added later as
   one more server-side provider.
-- Bayern orthophotos: caching is not mentioned in their terms. Left out until the operator of the
-  service confirms by mail (service@geodaten.bayern.de).
+- A single service for all of Germany (BKG's paid or restricted layers): the states publish better open imagery.
+- Compositing a border tile from two states: a partly empty tile is dropped and the neighbour or EOX answers instead.
 - A labels overlay: the Esri reference layer is gone and EOX's overlay licence is unclear.
 - Mapbox, Google, Bing, MapTiler, Stadia, BKG paid layers: their terms forbid a relay or a cache.
 - Keeping direct tile requests behind the switch: does not remove the IP address from third
@@ -110,5 +154,5 @@ point to talk to third parties, with one cache and one identity.
 ## Consequences
 
 The server needs outbound https and about 500 MB of disk for the cache by default. A server without
-internet shows plain maps. The satellite view changes provider and is coarser outside NRW. The
+internet shows plain maps. The satellite view changes provider: sharp state imagery from zoom 15 in 14 states, the 10 m overview elsewhere (Baden-Württemberg and Sachsen-Anhalt until their services work). The
 operator should set `LIFTR_OPERATOR_CONTACT`.

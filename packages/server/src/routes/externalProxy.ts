@@ -1,6 +1,16 @@
 import { z } from "zod";
 import type { LiftrDb } from "@liftr/db";
-import { tileInNrw, TILE_MAX_Z, TILE_PROVIDERS, NRW_MIN_Z, type TileProvider } from "@liftr/shared";
+import {
+  STATE_IMAGERY,
+  stateTileRequest,
+  tileCenter,
+  tileStatePlan,
+  TILE_MAX_Z,
+  TILE_PROVIDERS,
+  type StateId,
+  type TileProvider,
+} from "@liftr/shared";
+import { judgeStateTile } from "../lib/tileImage.js";
 import { createTileCache, type CachedTile } from "../lib/tileCache.js";
 import { createTileTokens } from "../lib/tileToken.js";
 import {
@@ -9,6 +19,7 @@ import {
   createLimiter,
   fetchUpstream,
   MAX_JSON_BYTES,
+  MAX_PNG_TILE_BYTES,
   MAX_TILE_BYTES,
   sniffImage,
   redactedUrl,
@@ -33,10 +44,12 @@ const DAY_MS = 24 * 3600_000;
 /** OSM asks for at least 7 days when a cache cannot read the headers; every provider gets it. */
 const MIN_TILE_TTL_MS = 7 * DAY_MS;
 const MAX_TILE_TTL_MS = 30 * DAY_MS;
-/** A fallback that follows an NRW failure is kept briefly, so a recovered NRW is used again. */
+/** A fallback that follows a failure of a state service is kept briefly, so a recovered service is used again. */
 const FALLBACK_TTL_MS = 10 * 60_000;
-/** After an NRW failure the server skips NRW for this long instead of waiting for it on every tile. */
-const NRW_SKIP_MS = 60_000;
+/** After a failure the server skips that state for this long instead of waiting for it on every tile. */
+const STATE_SKIP_MS = 60_000;
+/** A tile asks at most this many state services (its own, then neighbours) before EOX answers. */
+const MAX_STATE_ATTEMPTS = 3;
 const RETRY_AFTER_S = 5;
 const DEFAULT_CACHE_BYTES = 500 * 1024 * 1024;
 
@@ -54,6 +67,8 @@ export interface ExternalProxyOptions {
   tileRateLimit?: RateSetting;
   releaseRateLimit?: RateSetting;
   maxUpstreamConcurrency?: number;
+  /** Requests to one state service at once, and per minute (a WMS renders every tile at the state). */
+  stateLimits?: { concurrency: number; perMinute: number };
   /** Longest wait for a free upstream slot. */
   queueWaitMs?: number;
   /** Uncached upstream fetches per minute: for each user and for all users together. */
@@ -111,17 +126,13 @@ function parseRelease(raw: unknown): Release | null {
   };
 }
 
-/** Upstream URL of one tile. EOX serves `{z}/{row}/{col}` (y before x). The NRW service names
- *  its matrices from zero at XYZ zoom 5 and orders `{col}/{row}` (x before y). */
+/** Upstream URL of one tile. EOX serves `{z}/{row}/{col}` (y before x). The state services are
+ *  built by packages/shared/src/map/stateImagery.ts. */
 function osmUrl(z: number, x: number, y: number): string {
   return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 }
 function eoxUrl(z: number, x: number, y: number): string {
   return `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2017_3857/default/GoogleMapsCompatible/${z}/${y}/${x}.jpg`;
-}
-function nrwUrl(z: number, x: number, y: number): string {
-  const matrix = String(z - NRW_MIN_Z).padStart(2, "0");
-  return `https://www.wmts.nrw.de/geobasis/wmts_nw_dop/tiles/nw_dop/EPSG_3857_16/${matrix}/${x}/${y}`;
 }
 
 class TileNotFound extends Error {}
@@ -145,7 +156,15 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
   });
   const limit = createLimiter(opts.maxUpstreamConcurrency ?? 6, 200, opts.queueWaitMs);
   const budget = createFetchBudget(opts.fetchBudget?.perUser ?? 120, opts.fetchBudget?.global ?? 300, opts.fetchBudget?.floor ?? 30, now);
-  let nrwSkipUntil = 0;
+  const skipUntil = new Map<StateId, number>();
+  const stateLimits = opts.stateLimits ?? { concurrency: 3, perMinute: 120 };
+  const stateRate = createFetchBudget(stateLimits.perMinute, Number.MAX_SAFE_INTEGER, 0, now);
+  const stateSlots = new Map<StateId, ReturnType<typeof createLimiter>>();
+  const slotsOf = (id: StateId) => {
+    let l = stateSlots.get(id);
+    if (!l) stateSlots.set(id, (l = createLimiter(stateLimits.concurrency, 50, opts.queueWaitMs)));
+    return l;
+  };
   const coalesceTile = createCoalescer<{ tile: CachedTile; stale: boolean }>();
   const coalesceRelease = createCoalescer<void>();
 
@@ -155,20 +174,58 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
     rateLimit: { ...r, hook: "preHandler" as const, keyGenerator: (req: { userId: string }) => req.userId },
   });
 
-  async function getImage(url: string, user: string, etag?: string): Promise<UpstreamBody> {
+  async function getImage(url: string, user: string, etag?: string, maxBytes = MAX_TILE_BYTES): Promise<UpstreamBody> {
     const got = await limit(() =>
       fetchUpstream(url, {
         fetchImpl,
         userAgent: opts.userAgent,
         accept: "image/png,image/jpeg",
         etag,
-        maxBytes: MAX_TILE_BYTES,
+        maxBytes,
       }),
       user,
     );
     const sniffed = sniffImage(got.body);
     if (!sniffed || sniffed !== got.contentType) throw new UpstreamError("rejected");
     return got;
+  }
+
+  type StateAnswer =
+    | { tile: UpstreamBody }
+    // The service has no usable imagery here: the next candidate or EOX is asked.
+    | { miss: "none" }
+    // The service failed or is over its own cap: the stand-in is kept only briefly.
+    | { miss: "fault" };
+
+  async function askState(
+    id: StateId,
+    z: number,
+    x: number,
+    y: number,
+    border: boolean,
+    user: string,
+  ): Promise<StateAnswer> {
+    const entry = STATE_IMAGERY[id];
+    if (!entry.enabled) return { miss: "none" };
+    if (now() < (skipUntil.get(id) ?? 0)) return { miss: "fault" };
+    const c = tileCenter(z, x, y);
+    // Only a WMS can be asked for a transparent PNG; the XYZ services send JPEG or an empty answer.
+    const transparent = border && entry.kind === "wms";
+    const url = stateTileRequest(entry, z, x, y, c.lat, c.lng, transparent);
+    if (!url) return { miss: "none" };
+    if (!stateRate.take(id)) return { miss: "fault" };
+    try {
+      const got = await slotsOf(id)(() => getImage(url, user, undefined, transparent ? MAX_PNG_TILE_BYTES : MAX_TILE_BYTES), user);
+      if (entry.kind === "xyz" && entry.pngMeansEmpty && got.contentType === "image/png") return { miss: "none" };
+      return judgeStateTile(got.body, got.contentType as "image/png" | "image/jpeg") === "good" ? { tile: got } : { miss: "none" };
+    } catch (err) {
+      // Not found means no coverage. Our own queues refusing a request say nothing about the
+      // service. Anything else is a fault of the service.
+      if (err instanceof UpstreamError && err.kind === "busy") throw err;
+      if (err instanceof UpstreamError && err.kind === "not_found") return { miss: "none" };
+      skipUntil.set(id, now() + STATE_SKIP_MS);
+      return { miss: "fault" };
+    }
   }
 
   async function fetchTile(
@@ -181,25 +238,11 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
   ): Promise<FetchedTile> {
     if (provider === "osm") return getImage(osmUrl(z, x, y), user, etag);
     let short = false;
-    if (tileInNrw(z, x, y)) {
-      if (now() < nrwSkipUntil) {
-        short = true;
-      } else {
-        try {
-          const nrw = await getImage(nrwUrl(z, x, y), user);
-          // Real NRW tiles are JPEG. A PNG is the service's transparent answer for ground it does not
-          // cover, whole or in part, so that tile comes from EOX.
-          if (nrw.contentType === "image/jpeg") return nrw;
-        } catch (err) {
-          // Not found means no coverage. Our own queue refusing a request says nothing about the
-          // service. Anything else is a fault of the service.
-          if (err instanceof UpstreamError && err.kind === "busy") throw err;
-          if (!(err instanceof UpstreamError && err.kind === "not_found")) {
-            short = true;
-            nrwSkipUntil = now() + NRW_SKIP_MS;
-          }
-        }
-      }
+    const plan = tileStatePlan(z, x, y);
+    for (const id of plan.states.slice(0, MAX_STATE_ATTEMPTS)) {
+      const answer = await askState(id, z, x, y, plan.border, user);
+      if ("tile" in answer) return answer.tile;
+      if (answer.miss === "fault") short = true;
     }
     const eox = await getImage(eoxUrl(z, x, y), user);
     return short ? { ...eox, short } : eox;

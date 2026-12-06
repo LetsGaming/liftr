@@ -225,7 +225,7 @@ Bearer auth. A signed token for the tile route, valid for one hour, for the sign
 Response `200`: `{ token: string; expiresAt: number }` (`expiresAt` in ms since epoch).
 
 ### `GET /api/tiles/:provider/:z/:x/:y?t=<token>`
-The only `/api/` route without a bearer header: an image tag cannot send one, so the token from `/api/tiles/token` goes in `t`. `provider` is `osm` (zoom 0 to 19) or `satellite` (zoom 0 to 18); `z`, `x`, `y` are plain integers with `x, y < 2^z`. Rate limit 600 per minute per user in the token.
+The only `/api/` route without a bearer header: an image tag cannot send one, so the token from `/api/tiles/token` goes in `t`. `provider` is `osm` (zoom 0 to 19) or `satellite` (zoom 0 to 18; from zoom 15 the official orthophoto service of the state of the tile, otherwise EOX Sentinel-2); `z`, `x`, `y` are plain integers with `x, y < 2^z`. Rate limit 600 per minute per user in the token.
 
 Response `200`: the tile (`image/png` or `image/jpeg`, `Cache-Control: private, max-age=<seconds up to one day>`). `400` for an unknown provider or a number out of range, `401` for a missing, malformed, expired or tampered token, `404` when the provider has no such tile, `429` over the limit, `503` with `Retry-After` when the budget for uncached fetches is spent or the upstream queue is too long and no copy is stored, `502` when the provider fails and no copy is stored. Every answer except `200` carries `Cache-Control: no-store`. A stored copy is served when the provider fails.
 
