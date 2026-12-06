@@ -57,6 +57,13 @@
       "when": 1796577482682,
       "tag": "0007_loving_hydra",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796578786259,
+      "tag": "0008_clumsy_wasp",
+      "breakpoints": true
     }
   ]
 }

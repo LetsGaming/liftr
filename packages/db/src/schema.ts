@@ -328,7 +328,7 @@ export const workoutExercises = sqliteTable(
       .references(() => exercises.id, { onDelete: "restrict" }),
     orderIndex: integer("order_index").notNull().default(0),
   },
-  (t) => [index("workout_exercises_workout_idx").on(t.workoutId)],
+  (t) => [index("workout_exercises_workout_idx").on(t.workoutId), index("workout_exercises_exercise_idx").on(t.exerciseId)],
 );
 
 export const sets = sqliteTable(
@@ -396,12 +396,18 @@ export const deletedSets = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.setClientId] })],
 );
 
-export const bodyweightLogs = sqliteTable("bodyweight_logs", {
-  id: id(),
-  userId: userId(),
-  date: text("date").notNull(), // YYYY-MM-DD
-  weightKg: real("weight_kg").notNull(),
-});
+export const bodyweightLogs = sqliteTable(
+  "bodyweight_logs",
+  {
+    id: id(),
+    userId: userId(),
+    date: text("date").notNull(), // YYYY-MM-DD
+    weightKg: real("weight_kg").notNull(),
+  },
+  // Not unique: the upsert is select-then-write without a transaction, so existing databases can
+  // hold several rows for one day. A unique index would fail the migration on those.
+  (t) => [index("bodyweight_logs_user_date_idx").on(t.userId, t.date)],
+);
 
 // ---------------------------------------------------------------------------
 // Rank engine
@@ -472,7 +478,7 @@ export const prs = sqliteTable(
     setId: text("set_id").references(() => sets.id, { onDelete: "set null" }),
     achievedAt: integer("achieved_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("prs_exercise_idx").on(t.exerciseId)],
+  (t) => [index("prs_exercise_idx").on(t.exerciseId), index("prs_set_idx").on(t.setId)],
 );
 
 /** Append-only history of every rank-up: a read-only log of an event
@@ -708,7 +714,7 @@ export const runPrs = sqliteTable(
       .references(() => runs.id, { onDelete: "cascade" }),
     achievedAt: integer("achieved_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("run_prs_activity_category_idx").on(t.activityType, t.category)],
+  (t) => [index("run_prs_activity_category_idx").on(t.activityType, t.category), index("run_prs_run_idx").on(t.runId)],
 );
 
 // ---------------------------------------------------------------------------

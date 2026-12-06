@@ -20,6 +20,7 @@ cut.
 
 ### Changed
 
+- Deleting a set, a run or a custom exercise is now faster on a large history, and looking up your bodyweight for a day is quicker. The database gets four new indexes on the next start, and a backup is saved first.
 - A custom exercise now has limits: a name of at most 80 characters, at most 30 muscle tags, and 200 custom exercises for each person. A muscle tag that does not exist is refused. Custom exercises are shared with everyone on your server, so keep private data out of their names. The route suggestions also refuse more than 30 muscle names.
 - A weight that you type is now kept as you typed it and no longer jumps to the next plate step, so 82.5 stays 82.5 and 12 stays 12. The plus and minus buttons still step by 1.25 kg. A decimal comma and a decimal point both work, in every language.
 - A workout now starts at once, also on a slow or broken connection, and fills in the weights from your last session when they arrive. The app also loads less code at start.
