@@ -30,6 +30,10 @@ vi.mock("capacitor-health", () => ({
   Health: { isHealthAvailable: vi.fn().mockResolvedValue({ available: false }), requestHealthPermissions: vi.fn(), queryWorkouts: vi.fn() },
 }));
 
+import type { useBodyweightStore } from "~client/stores/bodyweightStore";
+import type { useThemeStore } from "~client/stores/themeStore";
+import type { useXpStore } from "~client/stores/xpStore";
+import type { useSettingsStore } from "~client/stores/settingsStore";
 import ProfilePage from "~client/pages/ProfilePage.vue";
 import { useSyncStore } from "~client/stores/syncStore";
 import { useAppUpdate } from "~client/composables/useAppUpdate";
@@ -40,25 +44,25 @@ import { ApiError } from "~client/lib/api";
 // RunsPage.test.ts's comment) referenced only inside uninvoked closures below, so vi.mock's own
 // hoisting above these declarations never dereferences them before they exist.
 const bodyweightState = reactive({
-  entries: [] as { weightKg: number; date: string }[],
-  loaded: false,
+  entries: [] as ReturnType<typeof useBodyweightStore>["entries"],
+  loaded: false as boolean,
   error: false,
-  latest: null as { weightKg: number; date: string } | null,
+  latest: null as ReturnType<typeof useBodyweightStore>["latest"],
   load: vi.fn(),
   log: vi.fn(),
-});
-const themeState = reactive({ theme: "dark" as "dark" | "light", toggle: vi.fn() });
-const xpState = reactive({ level: 3, totalXp: 450, showXp: true, loaded: false, toggleShowXp: vi.fn() });
+} satisfies Partial<ReturnType<typeof useBodyweightStore>>);
+const themeState = reactive({ theme: "dark" as "dark" | "light", toggle: vi.fn() } satisfies Partial<ReturnType<typeof useThemeStore>>);
+const xpState = reactive({ level: 3, totalXp: 450, showXp: true, loaded: false as boolean, toggleShowXp: vi.fn() } satisfies Partial<ReturnType<typeof useXpStore>>);
 const settingsState = reactive({
-  profile: null as unknown,
-  profileLoaded: false,
+  profile: null as ReturnType<typeof useSettingsStore>["profile"],
+  profileLoaded: false as boolean,
   ownedEquipment: null as string[] | null,
-  gymSetup: null as unknown,
+  gymSetup: null as ReturnType<typeof useSettingsStore>["gymSetup"],
   load: vi.fn(),
   saveProfile: vi.fn(),
   saveEquipment: vi.fn(),
   saveGymSetup: vi.fn(),
-});
+} satisfies Partial<ReturnType<typeof useSettingsStore>>);
 
 vi.mock("~client/stores/bodyweightStore", () => ({ useBodyweightStore: () => bodyweightState }));
 vi.mock("~client/stores/themeStore", () => ({ useThemeStore: () => themeState }));
@@ -112,7 +116,7 @@ beforeEach(async () => {
   Object.assign(bodyweightState, { entries: [], loaded: false, error: false, latest: null });
   Object.assign(themeState, { theme: "dark" });
   Object.assign(xpState, { level: 3, totalXp: 450, showXp: true, loaded: false });
-  Object.assign(settingsState, { profile: null, profileLoaded: false, ownedEquipment: null, gymSetup: null });
+  Object.assign(settingsState, { profile: null, profileLoaded: false as boolean, ownedEquipment: null, gymSetup: null });
   // Object.assign onto the real URL constructor (not a `{ ...URL }` spread into a plain object,
   // which drops constructibility and broke `new URL(...)` for anything else in this file that
   // needs it, e.g. useServerConnection's normalizeServerUrl).
@@ -139,7 +143,7 @@ describe("ProfilePage", () => {
     const wrapper = mountWithProviders(ProfilePage);
     expect(wrapper.text()).toContain("nutzt die Rang-Berechnung vorläufig 75 kg");
 
-    bodyweightState.latest = { weightKg: 82.4, date: "2026-09-01" };
+    bodyweightState.latest = { id: "bw1", weightKg: 82.4, date: "2026-09-01" };
     await wrapper.vm.$nextTick();
     expect(wrapper.text()).toContain("82,4 kg");
     expect(wrapper.text()).toContain("2026-09-01");

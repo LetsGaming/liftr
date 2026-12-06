@@ -13,6 +13,14 @@ import SheetModal from "~client/components/patterns/SheetModal.vue";
 import RankProgress from "~client/components/rank/RankProgress.vue";
 import RoutineList from "~client/components/routine/RoutineList.vue";
 import { i18n } from "~client/i18n";
+import type { useCatalogStore } from "~client/stores/catalogStore";
+import type { useRoutineStore } from "~client/stores/routineStore";
+import type { useStreakStore } from "~client/stores/streakStore";
+import type { useRanksStore } from "~client/stores/ranksStore";
+import type { useXpStore } from "~client/stores/xpStore";
+import type { useOverallRankStore } from "~client/stores/overallRankStore";
+import type { useHistoryStore } from "~client/stores/historyStore";
+import type { ActiveExercise, ActiveSet, useActiveWorkoutStore } from "~client/stores/activeWorkoutStore";
 import { refusedStartWorkoutId } from "~client/composables/useWorkoutChrome";
 import WorkoutPage from "~client/pages/WorkoutPage.vue";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
@@ -20,43 +28,29 @@ import { mountWithProviders } from "../../helpers/mountWithProviders";
 // Plain top-of-file consts (not vi.hoisted: `reactive`/`ref` aren't available inside that
 // factory, see RunsPage.test.ts's comment) referenced only inside uninvoked closures below, so
 // vi.mock's own hoisting above these declarations never dereferences them before they exist.
-interface ActiveSet {
-  index: number;
-  logged: boolean;
-  isWarmup: boolean;
-  kind: "normal" | "warmup" | "dropset" | "failure";
-  weightKg: number | null;
-  reps: number;
-}
-interface ActiveExercise {
-  workoutExerciseId: string;
-  exerciseId: string;
-  name: string;
-  supersetGroup: number | null;
-  sets: ActiveSet[];
-}
+type RealStore = ReturnType<typeof useActiveWorkoutStore>;
 
 const store = reactive({
-  isActive: false,
+  isActive: false as boolean,
   workoutId: null as string | null,
   routineName: "",
   currentExercise: null as ActiveExercise | null,
   currentExerciseIndex: 0,
   exercises: [] as ActiveExercise[],
-  currentSet: null as { weightKg: number | null; reps: number; prevWeightKg: number | null; prevReps: number | null; rpe: number | null; notes: string | null } | null,
-  allSetsLogged: false,
+  currentSet: null as ActiveSet | null,
+  allSetsLogged: false as boolean,
   progressLabel: "0/0 Sätze",
-  isStale: false,
-  finishing: false,
+  isStale: false as boolean,
+  finishing: false as boolean,
   isExpired: vi.fn(() => false),
   isHeldElsewhere: vi.fn(() => false),
   elapsedSeconds: 0,
   startedAt: null as number | null,
   pausedAt: null as number | null,
   totalPausedMs: 0,
-  isPaused: false,
+  isPaused: false as boolean,
   workoutNotes: null as string | null,
-  canInsertWarmup: false,
+  canInsertWarmup: false as boolean,
   restore: vi.fn(),
   togglePause: vi.fn(),
   logCurrentSet: vi.fn(),
@@ -68,20 +62,20 @@ const store = reactive({
   setCurrentSetRpe: vi.fn(),
   setWorkoutNotes: vi.fn(),
   setCurrentSetNotes: vi.fn(),
-});
+} satisfies Partial<RealStore>);
 const catalogState = reactive({
-  exercises: [] as unknown[],
+  exercises: [] as ReturnType<typeof useCatalogStore>["exercises"],
   loaded: false,
   load: vi.fn(),
   byId: () => undefined,
   bySlug: () => undefined,
-});
-const routineState = reactive({ routines: [] as unknown[], loaded: false, error: false, load: vi.fn() });
-const streakState = reactive({ streak: 0, tokensRemaining: 2, loaded: false, error: false, load: vi.fn() });
-const ranksState = reactive({ ranks: [] as { exerciseId: string; tier: string; division: number; lp: number; nextTargetWeightKg: number | null; nextTargetReps: number | null; trust: string }[], loaded: false, error: false, load: vi.fn() });
-const xpState = reactive({ level: 4, progressPercent: 30, loaded: false, error: false, showXp: true, load: vi.fn() });
-const overallRankState = reactive({ current: null as { tier: string; division: number } | null, loaded: false, error: false, load: vi.fn() });
-const historyState = reactive({ items: [] as unknown[], loaded: false, error: false, load: vi.fn() });
+} satisfies Partial<ReturnType<typeof useCatalogStore>>);
+const routineState = reactive({ routines: [] as ReturnType<typeof useRoutineStore>["routines"], loaded: false, error: false, load: vi.fn() } satisfies Partial<ReturnType<typeof useRoutineStore>>);
+const streakState = reactive({ streak: 0, tokensRemaining: 2, loaded: false, error: false, load: vi.fn() } satisfies Partial<ReturnType<typeof useStreakStore>>);
+const ranksState = reactive({ ranks: [] as ReturnType<typeof useRanksStore>["ranks"], loaded: false, error: false, load: vi.fn() } satisfies Partial<ReturnType<typeof useRanksStore>>);
+const xpState = reactive({ level: 4, progressPercent: 30, loaded: false, error: false, showXp: true, load: vi.fn() } satisfies Partial<ReturnType<typeof useXpStore>>);
+const overallRankState = reactive({ current: null as ReturnType<typeof useOverallRankStore>["current"], loaded: false, error: false, load: vi.fn() } satisfies Partial<ReturnType<typeof useOverallRankStore>>);
+const historyState = reactive({ items: [] as ReturnType<typeof useHistoryStore>["items"], loaded: false, error: false, load: vi.fn() } satisfies Partial<ReturnType<typeof useHistoryStore>>);
 
 const finish = {
   finishedSummary: ref<null | {
@@ -166,13 +160,34 @@ const IonModalStub = defineComponent({
   template: `<div class="ion-modal-stub"><slot name="header" /><slot /></div>`,
 });
 
+function makeSet(overrides: Partial<ActiveSet> = {}): ActiveSet {
+  return {
+    index: 0,
+    logged: false,
+    loggedAt: null,
+    clientId: null,
+    isWarmup: false,
+    kind: "normal",
+    weightKg: 80,
+    reps: 0,
+    prevWeightKg: null,
+    prevReps: null,
+    rpe: null,
+    notes: null,
+    ...overrides,
+  };
+}
+
 function makeExercise(overrides: Partial<ActiveExercise> = {}): ActiveExercise {
   return {
     workoutExerciseId: "we1",
     exerciseId: "ex1",
     name: "Bankdrücken",
     supersetGroup: null,
-    sets: [{ index: 0, logged: false, isWarmup: false, kind: "normal", weightKg: 80, reps: 0 }],
+    isBodyweight: false,
+    restBetweenSetsSeconds: 90,
+    restAfterExerciseSeconds: 120,
+    sets: [makeSet({ weightKg: 80, reps: 0 })],
     ...overrides,
   };
 }
@@ -275,7 +290,7 @@ describe("WorkoutPage", () => {
     store.isActive = true;
     store.currentExercise = makeExercise();
     store.exercises = [store.currentExercise];
-    store.currentSet = { weightKg: 80, reps: 0, prevWeightKg: 77.5, prevReps: 8, rpe: null, notes: null };
+    store.currentSet = makeSet({ weightKg: 80, reps: 0, prevWeightKg: 77.5, prevReps: 8, rpe: null, notes: null });
     const wrapper = mountWithProviders(WorkoutPage, { global: { stubs: STUBS } });
 
     expect(wrapper.find(".active-workout").exists()).toBe(true);
@@ -343,7 +358,7 @@ describe("WorkoutPage", () => {
   it("accepts no set when the workout expires while the page is open", async () => {
     store.isActive = true;
     store.currentExercise = makeExercise();
-    store.currentSet = { weightKg: 80, reps: 5, prevWeightKg: null, prevReps: null, rpe: null, notes: null };
+    store.currentSet = makeSet({ weightKg: 80, reps: 5, prevWeightKg: null, prevReps: null, rpe: null, notes: null });
     const wrapper = mountWithProviders(WorkoutPage, { global: { stubs: STUBS } });
     await flushAsync();
     expect(wrapper.find(".stale-banner").exists()).toBe(false);
@@ -404,7 +419,9 @@ describe("WorkoutPage", () => {
     // Real tier id (@liftr/shared's TIERS), not the pre-migration "gold": TierBadge's emblem
     // geometry indexes TIER_PALETTE by this string and throws on an unknown key, where the old
     // CSS-only badge silently no-op'd on a class like `t-gold` that matched nothing.
-    ranksState.ranks = [{ exerciseId: "ex1", tier: "advanced", division: 1, lp: 55, nextTargetWeightKg: 90, nextTargetReps: 8, trust: "real" }];
+    ranksState.ranks = [
+      { exerciseId: "ex1", slug: "bench-press", name: "Bankdrücken", isBodyweight: false, tier: "advanced", division: 1, lp: 55, e1rm: 100, nextTargetWeightKg: 90, nextTargetReps: 8, trust: "real", peakTier: null, peakDivision: null },
+    ];
     const wrapper = mountWithProviders(WorkoutPage, { global: { stubs: STUBS } });
 
     expect(wrapper.findComponent(RankProgress).exists()).toBe(false);
@@ -464,9 +481,9 @@ describe("WorkoutPage", () => {
 
   it("logging a set accumulates session XP and triggers the rest timer with the store's rest duration", async () => {
     store.isActive = true;
-    store.currentExercise = makeExercise({ sets: [{ index: 0, logged: false, isWarmup: false, kind: "normal", weightKg: 80, reps: 8 }] });
+    store.currentExercise = makeExercise({ sets: [makeSet({ weightKg: 80, reps: 8 })] });
     store.exercises = [store.currentExercise];
-    store.currentSet = { weightKg: 80, reps: 8, prevWeightKg: null, prevReps: null, rpe: null, notes: null };
+    store.currentSet = makeSet({ weightKg: 80, reps: 8, prevWeightKg: null, prevReps: null, rpe: null, notes: null });
     store.logCurrentSet.mockResolvedValue(120);
     const wrapper = mountWithProviders(WorkoutPage, { global: { stubs: STUBS } });
 

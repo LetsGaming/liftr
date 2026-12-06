@@ -118,6 +118,7 @@ export default defineConfig({
     // without any test being slow by itself. 15 s covers that. A test that really hangs still fails.
     testTimeout: 15_000,
     globalSetup: ["tests/globalSetup.ts"],
+    setupFiles: ["tests/setupTestDatabaseGuard.ts"],
     include: ["tests/**/*.{test,spec}.ts"],
     environment: "node",
     // Node 25 and later enable Web Storage by default. Its globals stop jsdom's localStorage from
