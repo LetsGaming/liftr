@@ -17,6 +17,7 @@ import type { LiftrDb } from "@liftr/db";
 import { computeOverallPeak, computeOverallRank, rankedCardioActivities } from "@liftr/shared";
 import { findAllRunRanks } from "../repositories/runRankRepository.js";
 import type { OverallRankResult } from "./overallRankService.js";
+import { bandOn } from "./rankAlgorithm.js";
 
 export async function getOverallRunnerRank(db: LiftrDb, userId: string): Promise<OverallRankResult> {
   const countedActivities = rankedCardioActivities().filter((a) => a.countsTowardOverallRunnerRank);
@@ -27,9 +28,8 @@ export async function getOverallRunnerRank(db: LiftrDb, userId: string): Promise
   // crashing or being coerced to a fake trust tier, same "exclude, don't zero/fake" philosophy as
   // the peak-row filtering below.
   const currentRows = rows.filter((r) => r.trust != null);
-  const current = computeOverallRank(
-    currentRows.map((r) => ({ tier: r.tier, division: r.division, lp: r.lp, trust: r.trust! })),
-  );
+  const now = new Date();
+  const current = computeOverallRank(currentRows.map((r) => ({ ...bandOn(r, now), trust: r.trust! })));
 
   // Peak aggregate only includes rows that actually have a peak snapshot (a row recomputed since
   // peak tracking was added always does; excludes nothing else): same convention as

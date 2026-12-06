@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { exercises, prs, rankEvents, ranks, sets, standards, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import type { DbClient } from "./dbClient.js";
 
@@ -68,6 +68,7 @@ export interface RankUpsert {
   peakLp: number | null;
   peakE1rm: number | null;
   peakAchievedAt: Date | null;
+  lastTrainedAt: Date | null;
 }
 
 export function upsertRank(db: DbClient, userId: string, values: RankUpsert) {
@@ -76,6 +77,21 @@ export function upsertRank(db: DbClient, userId: string, values: RankUpsert) {
     .insert(ranks)
     .values(row)
     .onConflictDoUpdate({ target: [ranks.userId, ranks.exerciseId], set: row });
+}
+
+/** Rows from before `lastTrainedAt` was stored, of every user: for the start-up dating. */
+export function findRankRowsWithoutTrainingDate(db: DbClient) {
+  return db.query.ranks.findMany({ where: isNull(ranks.lastTrainedAt) });
+}
+
+/** Dates a row without touching `computedAt`: nothing is recomputed. */
+export function setRankTraining(
+  db: DbClient,
+  userId: string,
+  exerciseId: string,
+  values: Pick<RankUpsert, "tier" | "division" | "lp" | "nextTargetWeightKg" | "nextTargetReps" | "lastTrainedAt">,
+) {
+  return db.update(ranks).set(values).where(and(eq(ranks.userId, userId), eq(ranks.exerciseId, exerciseId)));
 }
 
 export function findBestPrByKind(db: DbClient, userId: string, exerciseId: string, kind: (typeof prs.$inferInsert)["kind"]) {

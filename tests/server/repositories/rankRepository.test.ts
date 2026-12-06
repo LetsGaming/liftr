@@ -37,6 +37,7 @@ function baseRankUpsert(exerciseId: string, overrides: Partial<RankUpsert> = {})
     peakLp: null,
     peakE1rm: null,
     peakAchievedAt: null,
+    lastTrainedAt: null,
     ...overrides,
   };
 }

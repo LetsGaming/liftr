@@ -182,9 +182,14 @@ export function nextLoadTarget(
   for (const reps of repCandidates) {
     // invert rankSkillScore: score = w * rankRepMultiplier(reps) => w = score / rankRepMultiplier(reps)
     const weightKg = targetScore / rankRepMultiplier(reps);
-    if (!best || weightKg < best.weightKg) best = { weightKg: roundToStep(weightKg, 1.25), reps };
+    if (!best || weightKg < best.weightKg) best = { weightKg: loadForReps(nextThresholdRatio, bodyweightKg, reps), reps };
   }
   return best ?? { weightKg: roundToStep(targetScore, 1.25), reps: preferredReps };
+}
+
+/** The weight that crosses a skill-score ratio threshold at a given rep count. */
+export function loadForReps(thresholdRatio: number, bodyweightKg: number, reps: number): number {
+  return roundToStep((thresholdRatio * bodyweightKg) / rankRepMultiplier(reps), 1.25);
 }
 
 function roundToStep(value: number, step: number): number {

@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import type { AppDb } from "../db.js";
-import { findAllRunRanks } from "../repositories/runRankRepository.js";
+import { getCurrentRunRanks } from "../services/currentRankService.js";
 import { rankBucketSchema, rankedActivityTypeSchema, tierSchema, trustSchema } from "../schemas.js";
 import type { ZodFastifyInstance } from "../types.js";
 
@@ -33,7 +33,7 @@ export function registerRunRankRoutes(app: ZodFastifyInstance, db: AppDb) {
     "/api/runs/ranks",
     { schema: { querystring: runRanksQuery, response: { 200: z.array(runRankResponse) } } },
     async (request) => {
-      const rows = await findAllRunRanks(db, request.userId, request.query.activityType);
+      const rows = await getCurrentRunRanks(db, request.userId, request.query.activityType);
       return rows
         .map((r) => ({
           activityType: r.activityType,

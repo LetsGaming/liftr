@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AppDb } from "../db.js";
-import { findAllRanksWithExercise } from "../repositories/rankRepository.js";
+import { getCurrentRanks } from "../services/currentRankService.js";
 import { tierSchema, trustSchema } from "../schemas.js";
 import type { ZodFastifyInstance } from "../types.js";
 
@@ -28,7 +28,7 @@ const rankResponse = z.object({
 /** GET /api/ranks: every exercise with a computed rank. */
 export function registerRankRoutes(app: ZodFastifyInstance, db: AppDb) {
   app.get("/api/ranks", { schema: { response: { 200: z.array(rankResponse) } } }, async (request) => {
-    const rows = await findAllRanksWithExercise(db, request.userId);
+    const rows = await getCurrentRanks(db, request.userId);
     return rows
       .map((r) => ({
         exerciseId: r.exerciseId,

@@ -437,7 +437,8 @@ describe("upgrading an install", () => {
       expect(exercise(db, "back-squat")).toBeDefined();
       expect(thresholds(db, "lunge").map((r) => r.threshold)).not.toContain(0.2);
       expect(new Set(thresholds(db, "lunge").map((r) => r.sex))).toEqual(new Set(["male", "female"]));
-      expect(userData(db)).toEqual(before);
+      // A later migration can add a column. No stored value changes.
+      expect(userData(db)).toMatchObject(before);
       expect(db.$client.pragma("foreign_key_check")).toEqual([]);
       expect(version(db)).toMatch(/^[0-9a-f]{64}$/);
     } finally {

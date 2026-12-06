@@ -31,6 +31,8 @@ it's safe to call on every qualifying session without separate progress tracking
 
 - Ranks now need two stored values per exercise instead of one, plus a "days since last trained"
   computation to drive decay.
+- Decay is derived on read from the band and date of the last training, and is never stored. A
+  stored decayed value goes stale without a write, and a second pass over it can decay it twice.
 - A bodyweight fluctuation or a miscalibrated standard being corrected later can't take back a
   peak that was legitimately earned; only current, decay-softened rank moves.
 - V1's instant-snap recovery gave "no re-climbing, no second grind" too cheaply, which is why it's

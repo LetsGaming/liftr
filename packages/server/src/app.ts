@@ -18,6 +18,7 @@ import { reportError, type ErrorReporter } from "./lib/errorReporting.js";
 import { COMMON_PASSWORD_MESSAGE } from "./lib/commonPasswords.js";
 import { ConflictError, NotFoundError, ServerBusyError } from "./lib/errors.js";
 import { recomputeAllCardioRanks } from "./services/runRankService.js";
+import { backfillRankTrainingDates } from "./services/rankTrainingDates.js";
 import { repairStoredRuns } from "./services/startupRepair.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDiagnosticsRoutes } from "./routes/diagnostics.js";
@@ -270,6 +271,13 @@ export async function buildApp() {
     repairStoredRuns(db, env.dbPath, app.log);
   } catch (err) {
     app.log.error({ err }, "startup repair of runs failed");
+  }
+
+  // Before anything recomputes a rank: a row without a training date shows no decay.
+  try {
+    backfillRankTrainingDates(db);
+  } catch (err) {
+    app.log.error({ err }, "dating stored ranks failed");
   }
 
   // Self-heals `run_standards`: an install that predates walk/hike becoming rankable activities

@@ -18,8 +18,11 @@ import {
   type PlausibilityReason,
 } from "@liftr/shared";
 import {
+  bandOn,
   computeRankCore,
   diffRows,
+  latestOf,
+  previousState,
   PEAK_ELIGIBILITY_FLOOR,
   PR_ELIGIBILITY_FLOOR,
   keepClimbBack,
@@ -156,11 +159,6 @@ function scoreSet(set: LoggedSet, { exercise, metric }: RankedExercise, bodyweig
   return { ...scored, value: rankSkillScore(load, set.reps) / bodyweightKg, metric: estimateE1rm(load, set.reps).e1rm };
 }
 
-function daysSince(entries: ScoredEntry[]): number {
-  const latestMs = entries.reduce((max, e) => Math.max(max, e.at.getTime()), 0);
-  return Math.floor((Date.now() - latestMs) / (24 * 60 * 60 * 1000));
-}
-
 /** Next-target predictions follow the current band, not the freshly resolved naive value: a
  *  softened display would otherwise show a next target the lifter has already cleared. */
 function nextTargets(
@@ -240,16 +238,13 @@ export function recomputeRankInTransaction(
         }
       : null;
 
-  const previousCurrentBand = previousRank
-    ? { tier: previousRank.tier, division: previousRank.division, lp: previousRank.lp }
-    : null;
+  const { lastTrainedAt, newTraining, previousCurrentBand } = previousState(previousRank, entries);
 
   // `rankedUp` is a *peak* advancing, not the displayed current band changing.
   //
-  // Current-rank recovery (decay/recovery-gain) is throttled by `plausibilityMultiplier` only when
-  // there was a decay backlog going into this recompute AND the exercise was trained today: a
-  // lifter fully caught up who hits a genuine new PR must see it immediately. See
-  // rankAlgorithm.ts's `computeRankCore` for the shared mechanics.
+  // The recovery gain applies only when the current band was below the peak before a new training,
+  // and only that gain is throttled by `plausibilityMultiplier`: a lifter fully caught up who hits a
+  // genuine new PR must see it immediately.
   const { rank, peak, rankedUp, currentBand } = computeRankCore({
     thresholds: ranked.thresholds,
     dailyBest,
@@ -261,7 +256,7 @@ export function recomputeRankInTransaction(
     previousCurrentBand,
     peakEligible,
     plausibilityMultiplier,
-    daysSinceLastTrained: daysSince(entries),
+    newTraining,
   });
 
   // Read-only history of this rank-up. Fires exactly once per genuine peak tier/division change,
@@ -283,6 +278,7 @@ export function recomputeRankInTransaction(
     trust: rank.trust,
     ...nextTargets(ranked, currentBand, bodyweightKg, best.reps),
     ...peakColumns(peak),
+    lastTrainedAt,
   }).run();
 
   // PR detection: a new best e1RM (or rep count), taken only from sets that clear
@@ -301,14 +297,8 @@ export function recomputeRankInTransaction(
     newPr = { kind: prKind, value: recordBest.metric };
   }
 
-  return {
-    rankedUp,
-    newPr,
-    tier: currentBand.tier,
-    division: currentBand.division,
-    lp: currentBand.lp,
-    prevLp: previousRank?.lp ?? 0,
-  };
+  const shown = bandOn(findRankByExerciseId(tx, userId, exerciseId).sync()!, new Date());
+  return { rankedUp, newPr, ...shown, prevLp: previousCurrentBand?.lp ?? 0 };
 }
 
 /**
@@ -340,7 +330,7 @@ function sessionsInOrder(loggedSets: LoggedSet[]) {
  * Derives one user's rank, peak, rank events and PRs for one exercise from the history that exists,
  * for use after history was removed or judged implausible. Unlike a recompute it takes no peak, event
  * or PR on trust from the stored rows, so it can lower them. On the same history it gives the same
- * peak, events and PRs again. Only the current band can move later, with decay.
+ * rows again. It stores no decay.
  */
 export async function rebuildExercise(db: LiftrDb, userId: string, exerciseId: string): Promise<void> {
   db.transaction((tx) => rebuildExerciseInTransaction(tx, userId, exerciseId), { behavior: "immediate" });
@@ -422,7 +412,7 @@ export function rebuildExerciseInTransaction(tx: DbClient, userId: string, exerc
     // The replay already settled the peak. This call only places the current band.
     peakEligible: false,
     plausibilityMultiplier: 1,
-    daysSinceLastTrained: daysSince(entries),
+    newTraining: false,
   });
   const band = keepClimbBack(currentBand, storedRank);
   const row = {
@@ -432,6 +422,7 @@ export function rebuildExerciseInTransaction(tx: DbClient, userId: string, exerc
     trust: rank.trust,
     ...nextTargets(ranked, band, bodyweightKg, best.reps),
     ...peakColumns(replay.peak),
+    lastTrainedAt: latestOf(entries.map((e) => e.at)),
   };
   if (!storedRank || !isDeepStrictEqual({ ...storedRank, ...row }, storedRank)) upsertRank(tx, userId, row).run();
 }

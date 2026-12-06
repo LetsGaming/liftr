@@ -409,6 +409,10 @@ export const ranks = sqliteTable(
     nextTargetWeightKg: real("next_target_weight_kg"),
     nextTargetReps: integer("next_target_reps"),
     computedAt: integer("computed_at", { mode: "timestamp_ms" }).notNull(),
+    /** The last training that the row accounts for. `tier`/`division`/`lp` are the band at that
+     *  moment: decay since then is applied when the row is read, never stored. Null only on a row
+     *  from before this column, until the server dates it at start. */
+    lastTrainedAt: integer("last_trained_at", { mode: "timestamp_ms" }),
     /** Ratchet-only "best ever" snapshot, locked in the moment it's
      *  achieved and never recomputed retroactively (e.g. against today's bodyweight). Nullable:
      *  existing rows are backfilled to `peak* = current *` on their first post-migration
@@ -616,6 +620,8 @@ export const runRanks = sqliteTable(
     trust: text("trust", { enum: ["real", "derived", "synthetic"] }),
     nextTargetSpeedMps: real("next_target_speed_mps"),
     computedAt: integer("computed_at", { mode: "timestamp_ms" }).notNull(),
+    /** Same meaning as `ranks.lastTrainedAt`. */
+    lastTrainedAt: integer("last_trained_at", { mode: "timestamp_ms" }),
     /** Ratchet-only "best ever" snapshot, same semantics as ranks.peak* above: locked in the
      *  moment it's achieved and never recomputed retroactively. */
     peakTier: text("peak_tier", { enum: ["initiate", "apprentice", "trainee", "athlete", "lifter", "advanced", "elite", "expert", "apex"] }),

@@ -47,6 +47,32 @@ export function computeCurrentBand(peak: RankBand, daysSinceLastTrained: number)
   return positionToBand(peakPos + (floorPos - peakPos) * t);
 }
 
+/** The whole days that decay counts between two moments. */
+export function idleDays(since: Date, until: Date): number {
+  return Math.floor((until.getTime() - since.getTime()) / 86_400_000);
+}
+
+/**
+ * The band to show `days` after the last training, from the band stored at that training. A band at
+ * or below the decay curve of the peak stays, so a climb-back is never raised, and a stored band that
+ * already holds decay does not decay twice. Without a peak the band decays from itself. The tier never
+ * changes, so a reader that needs only the tier can use the stored row.
+ */
+export function decayedBand(stored: RankBand, peak: RankBand | null, days: number): RankBand {
+  if (!peak) return computeCurrentBand(stored, days);
+  const curve = computeCurrentBand(peak, days);
+  return bandPosition(curve) < bandPosition(stored) ? curve : stored;
+}
+
+/** The inverse of `computeCurrentBand`: the band that had decayed to `decayed` after `days`. A fully
+ *  decayed band keeps no trace of its origin and stays as it is. */
+export function undecayBand(decayed: RankBand, days: number): RankBand {
+  const t = (days - RANK_DECAY_GRACE_DAYS) / RANK_DECAY_WINDOW_DAYS;
+  if (t <= 0 || t >= 1) return decayed;
+  const floorPos = bandPosition({ tier: decayed.tier, division: TIER_DIVISION_COUNT[decayed.tier], lp: 0 });
+  return positionToBand(floorPos + (bandPosition(decayed) - floorPos) / (1 - t));
+}
+
 /**
  * Buffed multi-session climb-back, replacing the old instant snap-to-peak. Called once per
  * finished workout session that touches this exercise, when the previously-stored

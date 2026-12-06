@@ -8,6 +8,7 @@
 import type { LiftrDb } from "@liftr/db";
 import { computeOverallPeak, computeOverallRank, type OverallRank } from "@liftr/shared";
 import { findAllRanks } from "../repositories/rankRepository.js";
+import { bandOn } from "./rankAlgorithm.js";
 
 export interface OverallRankResult {
   current: OverallRank | null;
@@ -16,8 +17,9 @@ export interface OverallRankResult {
 
 export async function getOverallRank(db: LiftrDb, userId: string): Promise<OverallRankResult> {
   const rows = await findAllRanks(db, userId);
+  const now = new Date();
 
-  const current = computeOverallRank(rows.map((r) => ({ tier: r.tier, division: r.division, lp: r.lp, trust: r.trust })));
+  const current = computeOverallRank(rows.map((r) => ({ ...bandOn(r, now), trust: r.trust })));
 
   // Peak aggregate only includes rows that actually have a peak snapshot (a row recomputed since
   // peak tracking was added always does; excludes nothing else: same "exclude, don't zero"

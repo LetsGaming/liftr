@@ -117,7 +117,7 @@ take anything back, so two cases rebuild instead:
 work on one user and one exercise or run bucket, in one transaction. They replay the history that
 exists, oldest session first, and derive peak, rank events and PRs from it alone, so they can lower
 them. No history means no rank, event or PR. Running a rebuild again on the same history gives the
-same peak, events and PRs. Only the current rank can move on a later day, with decay.
+same rows.
 
 Only finished workouts are sessions. Sets of a workout that is still open or was cancelled count from
 the next finished workout of that exercise on, as in a normal finish. Sets with no finished workout
@@ -240,10 +240,26 @@ demotion system, same spirit as the recovery-heuristic module. `computeCurrentBa
 - No decay for `RANK_DECAY_GRACE_DAYS` days since the exercise was last trained.
 - Past that, linear decay over `RANK_DECAY_WINDOW_DAYS` more days toward a floor.
 - The floor is hard-capped at the **bottom division of the peak's own tier, 0 LP**: decay can
-  never erase a peak entirely, only soften the display.
+  never erase a peak entirely, only soften the display. The peak itself never decays, and the tier
+  of the current rank never changes through decay.
+- A rank without a peak (not yet corroborated) decays from its own band, to the floor of its tier.
+
+**Decay is applied when a rank is read, never stored.** A `ranks` or `run_ranks` row holds the
+current band at the last training that it accounts for, and that moment in `lastTrainedAt`. Every
+reader of a band derives the shown one from these (`bandOn` in
+`packages/server/src/services/rankAlgorithm.ts`): the rank lists with their next targets, both
+overall ranks and the finish verdict. Readers that need only the tier, such as XP, use the stored
+row. A copy that the client keeps for offline use shows the values of the day it was loaded.
+
+A row from before `lastTrainedAt` holds the decay of the day it was computed. The server dates such
+rows when it starts (`services/rankTrainingDates.ts`), and decay on read does not apply that part a
+second time.
 
 Returning from a decayed state is a **buffed multi-session climb**, not an instant snap back to
-peak (that was the previous behavior, superseded here). `applySessionRecoveryGain` grants a base
+peak (that was the previous behavior, superseded here). The climb starts from the band as it
+had decayed on the day of the new training (`previousState`). Only a recompute that sees a training
+newer than the stored one adds a gain, so a recompute without one changes nothing.
+`applySessionRecoveryGain` grants a base
 fraction of the tier's own span per session (`RECOVERY_BASE_FRACTION_PER_SESSION`), multiplied by
 a buff that's largest (`RECOVERY_MAX_BUFF`, 2.5×) right after being maximally decayed and tapers
 to 1× (no buff) as current position nears peak. The buff is derived purely from *how far below

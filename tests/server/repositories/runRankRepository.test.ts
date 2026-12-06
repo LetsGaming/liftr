@@ -48,6 +48,7 @@ function baseRunRankUpsert(overrides: Partial<RunRankUpsert> = {}): RunRankUpser
     peakLp: null,
     peakSpeedMps: null,
     peakAchievedAt: null,
+    lastTrainedAt: null,
     ...overrides,
   };
 }

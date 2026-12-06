@@ -32,8 +32,11 @@ import {
 } from "@liftr/shared";
 import { NotFoundError } from "../lib/errors.js";
 import {
+  bandOn,
   computeRankCore,
   diffRows,
+  latestOf,
+  previousState,
   keepClimbBack,
   replacedEvent,
   PEAK_ELIGIBILITY_FLOOR,
@@ -93,7 +96,7 @@ type LoggedRun = ReturnType<typeof findLoggedRunsForBucket>[number];
 type ScoredRun = LoggedRun & ScoredEntry;
 
 /** The bucket's thresholds and this user's rank-eligible runs in it, scored by speed. */
-function loadBucket(db: DbClient, userId: string, bucket: RankBucket, activityType: RankedActivityType) {
+export function loadBucket(db: DbClient, userId: string, bucket: RankBucket, activityType: RankedActivityType) {
   const sex = getUserSex(db, userId);
   const thresholds: StandardThreshold[] = findRunStandardsForBucket(db, bucket, activityType)
     .sync()
@@ -113,11 +116,6 @@ function loadBucket(db: DbClient, userId: string, bucket: RankBucket, activityTy
     .filter((r) => Number.isFinite(r.value));
 
   return { thresholds, runs };
-}
-
-function daysSince(runs: ScoredRun[]): number {
-  const latestMs = runs.reduce((max, r) => Math.max(max, r.at.getTime()), 0);
-  return Math.floor((Date.now() - latestMs) / (24 * 60 * 60 * 1000));
 }
 
 function peakColumns(peak: PeakSnapshot | null) {
@@ -184,9 +182,7 @@ export function recomputeRunRankInTransaction(
         }
       : null;
 
-  const previousCurrentBand = previousRank
-    ? { tier: previousRank.tier, division: previousRank.division, lp: previousRank.lp }
-    : null;
+  const { lastTrainedAt, newTraining, previousCurrentBand } = previousState(previousRank, runs);
 
   // Same mechanics as strength. Running has a single metric (speed), so `bestValue` and
   // `peakMetricValue` are the same number.
@@ -201,7 +197,7 @@ export function recomputeRunRankInTransaction(
     previousCurrentBand,
     peakEligible,
     plausibilityMultiplier,
-    daysSinceLastTrained: daysSince(runs),
+    newTraining,
   });
 
   const nextTarget = nextTargetAtOrdinal(thresholds, ordinal(currentBand.tier, currentBand.division));
@@ -223,6 +219,7 @@ export function recomputeRunRankInTransaction(
     trust: rank.trust,
     nextTargetSpeedMps: nextTarget?.threshold ?? null,
     ...peakColumns(peak),
+    lastTrainedAt,
   }).run();
 
   // PR detection, only from runs that clear PR_ELIGIBILITY_FLOOR.
@@ -235,19 +232,13 @@ export function recomputeRunRankInTransaction(
     newPr ??= { kind: record.kind, value: record.value };
   }
 
-  return {
-    rankedUp,
-    newPr,
-    tier: currentBand.tier,
-    division: currentBand.division,
-    lp: currentBand.lp,
-    prevLp: previousRank?.lp ?? 0,
-  };
+  const shown = bandOn(findRunRankByBucket(tx, userId, bucket, activityType).sync()!, new Date());
+  return { rankedUp, newPr, ...shown, prevLp: previousCurrentBand?.lp ?? 0 };
 }
 
 /** The run analog of rankService.ts's `rebuildExercise`: one user's rank, peak, rank events and PRs
- *  for one bucket, derived from the runs that exist. On the same runs it gives the same peak, events
- *  and PRs again. Only the current band can move later, with decay. */
+ *  for one bucket, derived from the runs that exist. On the same runs it gives the same rows again.
+ *  It stores no decay. */
 export async function rebuildRunBucket(
   db: LiftrDb,
   userId: string,
@@ -329,7 +320,7 @@ export function rebuildRunBucketInTransaction(
     // The replay already settled the peak. This call only places the current band.
     peakEligible: false,
     plausibilityMultiplier: 1,
-    daysSinceLastTrained: daysSince(runs),
+    newTraining: false,
   });
   const band = keepClimbBack(currentBand, storedRank);
   const row = {
@@ -338,6 +329,7 @@ export function rebuildRunBucketInTransaction(
     trust: rank.trust,
     nextTargetSpeedMps: nextTargetAtOrdinal(thresholds, ordinal(band.tier, band.division))?.threshold ?? null,
     ...peakColumns(replay.peak),
+    lastTrainedAt: latestOf(runs.map((r) => r.at)),
   };
   if (!storedRank || !isDeepStrictEqual({ ...storedRank, ...row }, storedRank)) {
     upsertRunRank(tx, userId, bucket, activityType, row).run();

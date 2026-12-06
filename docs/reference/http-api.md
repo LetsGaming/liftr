@@ -421,7 +421,7 @@ Tests: [`tests/server/routes/overallRank.test.ts`](../../tests/server/routes/ove
 
 ### `GET /api/overall-rank`
 Account-level "how good a lifter am I overall" aggregate. Thin schema wrapper: aggregation
-logic lives in `services/overallRankService.ts`.
+logic lives in `services/overallRankService.ts`. `current` averages the decayed current ranks.
 
 Response `200`:
 ```ts
@@ -586,7 +586,9 @@ Source: [`packages/server/src/routes/ranks.ts`](../../packages/server/src/routes
 Tests: [`tests/server/routes/ranks.test.ts`](../../tests/server/routes/ranks.test.ts)
 
 ### `GET /api/ranks`
-Every exercise with a computed rank, sorted by `lp` descending.
+Every exercise with a computed rank, sorted by `lp` descending. `tier`, `division`, `lp` and the
+next target are the current rank on the day of the request, with
+[decay](../concepts/rank-engine.md#decay-and-the-buffed-climb-back) applied. The peak never decays.
 
 Response `200`:
 ```ts
@@ -791,7 +793,8 @@ shapes (running's five categories vs. walking/hiking's single bucket), the Riege
 and why manual runs never appear here (rank recompute only ever runs for GPS-tracked activities).
 
 ### `GET /api/runs/ranks`
-Every rank bucket with a computed rank for one activity type, sorted by `lp` descending.
+Every rank bucket with a computed rank for one activity type, sorted by `lp` descending. As in
+`GET /api/ranks`, the current rank and next target have decay applied.
 
 Query: `{ activityType?: "run" | "walk" | "hike" }`, defaults to `"run"`. Every rank bucket in
 the response belongs to this one activity type; fetch each activity type separately (the client's

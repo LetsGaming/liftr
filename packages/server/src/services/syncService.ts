@@ -37,7 +37,7 @@ import {
   findWorkoutExerciseById,
   patchWorkout,
 } from "../repositories/workoutRepository.js";
-import { PR_ELIGIBILITY_FLOOR } from "./rankAlgorithm.js";
+import { bandOn, PR_ELIGIBILITY_FLOOR } from "./rankAlgorithm.js";
 import {
   getCurrentBodyweightKg,
   getUserSex,
@@ -399,7 +399,7 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
       const added = [...eventIds(exerciseId)].filter((id) => !eventsBefore.has(id));
       rebuildExerciseInTransaction(tx, userId, exerciseId);
       const kept = eventIds(exerciseId);
-      const { tier, division, lp } = findRankByExerciseId(tx, userId, exerciseId).sync()!;
+      const { tier, division, lp } = bandOn(findRankByExerciseId(tx, userId, exerciseId).sync()!, new Date());
       Object.assign(result, { tier, division, lp, rankedUp: result.rankedUp && added.some((id) => kept.has(id)) });
     }
     ranks.push({ exerciseId, ...result, plausibilityReason: plausibility.reason });

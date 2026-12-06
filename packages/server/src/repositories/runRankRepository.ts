@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNull, ne } from "drizzle-orm";
 import { runPoints, runPrs, runRankEvents, runRanks, runs, runStandards, type LiftrDb } from "@liftr/db";
 import { nearestRunCategory, type RankBucket, type RankedActivityType } from "@liftr/shared";
 import type { DbClient } from "./dbClient.js";
@@ -74,6 +74,7 @@ export interface RunRankUpsert {
   peakLp: number | null;
   peakSpeedMps: number | null;
   peakAchievedAt: Date | null;
+  lastTrainedAt: Date | null;
 }
 
 export function upsertRunRank(
@@ -88,6 +89,25 @@ export function upsertRunRank(
     .insert(runRanks)
     .values(row)
     .onConflictDoUpdate({ target: [runRanks.userId, runRanks.activityType, runRanks.category], set: row });
+}
+
+/** Rows from before `lastTrainedAt` was stored, of every user: for the start-up dating. */
+export function findRunRankRowsWithoutTrainingDate(db: DbClient) {
+  return db.query.runRanks.findMany({ where: isNull(runRanks.lastTrainedAt) });
+}
+
+/** Dates a row without touching `computedAt`: nothing is recomputed. */
+export function setRunRankTraining(
+  db: DbClient,
+  userId: string,
+  bucket: RankBucket,
+  activityType: RankedActivityType,
+  values: Pick<RunRankUpsert, "tier" | "division" | "lp" | "nextTargetSpeedMps" | "lastTrainedAt">,
+) {
+  return db
+    .update(runRanks)
+    .set(values)
+    .where(and(eq(runRanks.userId, userId), eq(runRanks.activityType, activityType), eq(runRanks.category, bucket)));
 }
 
 /** "Best" is kind-direction-aware: for `kind: "speed"` (m/s) higher is better, but for

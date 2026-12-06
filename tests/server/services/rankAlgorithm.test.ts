@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeRankCore } from "~server/services/rankAlgorithm.js";
+import { bandOn, computeRankCore } from "~server/services/rankAlgorithm.js";
 import { ordinal, type StandardThreshold } from "@liftr/shared";
 
 /** A flat, evenly-spaced threshold ladder simple enough to reason about by hand: one division per
@@ -29,38 +29,36 @@ function baseParams(overrides: Partial<Parameters<typeof computeRankCore>[0]> = 
     previousCurrentBand: null,
     peakEligible: true,
     plausibilityMultiplier: 1,
-    daysSinceLastTrained: 0,
+    newTraining: false,
     ...overrides,
   };
 }
 
 describe("computeRankCore: uncorroborated bands", () => {
-  it("with no corroborating day and no decay backlog, shows the plain resolved band", () => {
-    const result = computeRankCore(baseParams({ daysSinceLastTrained: 0 }));
+  it("with no corroborating day, stores the plain resolved band", () => {
+    const result = computeRankCore(baseParams());
     expect(result.peak).toBeNull();
     expect(result.currentBand).toEqual({ tier: "expert", division: 1, lp: 0 });
   });
 
+  const row = {
+    ...computeRankCore(baseParams()).currentBand,
+    peakTier: null,
+    peakDivision: null,
+    peakLp: null,
+    lastTrainedAt: new Date("2024-01-01"),
+  };
+  const positionOf = (b: { tier: import("@liftr/shared").Tier; division: number; lp: number }) =>
+    ordinal(b.tier, b.division) * 100 + b.lp;
+  const daysLater = (days: number) => new Date(row.lastTrainedAt.getTime() + days * 86_400_000);
+
   it("an uncorroborated band still ages once past the decay grace period", () => {
-    // Regression guard: previously, `peak == null` returned the resolved band verbatim forever,
-    // since decay ran only off a stored peak: corroboration refusing to create a peak meant a
-    // one-off outlier could never decay. Past RANK_DECAY_GRACE_DAYS (21) it must start moving
-    // toward the floor even with no peak established.
-    const fresh = computeRankCore(baseParams({ daysSinceLastTrained: 0 }));
-    const decayed = computeRankCore(baseParams({ daysSinceLastTrained: 40 }));
-
-    expect(fresh.peak).toBeNull();
-    expect(decayed.peak).toBeNull();
-
-    const positionOf = (b: { tier: import("@liftr/shared").Tier; division: number; lp: number }) =>
-      ordinal(b.tier, b.division) * 100 + b.lp;
-    expect(positionOf(decayed.currentBand)).toBeLessThan(positionOf(fresh.currentBand));
+    // Without this, one outlier that never becomes a peak would show forever.
+    expect(positionOf(bandOn(row, daysLater(40)))).toBeLessThan(positionOf(row));
   });
 
   it("within the grace period, an uncorroborated band does not move at all", () => {
-    const day0 = computeRankCore(baseParams({ daysSinceLastTrained: 0 }));
-    const day21 = computeRankCore(baseParams({ daysSinceLastTrained: 21 }));
-    expect(day21.currentBand).toEqual(day0.currentBand);
+    expect(bandOn(row, daysLater(21))).toEqual(bandOn(row, daysLater(0)));
   });
 
   it("corroborating on a second day still establishes a real peak and stops the free-floating decay", () => {

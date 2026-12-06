@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { bodyweightLogs, OWNER_USER_ID, prs, ranks, rankEvents, sets, standards, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import { ordinal, type Tier } from "@liftr/shared";
 import { writeJsonSetting } from "~server/repositories/settingsRepository.js";
+import { bandOn } from "~server/services/rankAlgorithm.js";
 import { computeRankEventsByWeekday, getCurrentBodyweightKg, getUserSex, recomputeRankForExercise } from "~server/services/rankService.js";
 import { createTestDb, insertTestExercise } from "../helpers/testDb.js";
 
@@ -271,13 +272,12 @@ describe("recomputeRankForExercise", () => {
     // Displayed current is floored at division III (athlete's actual weakest division per
     // TIER_DIVISION_COUNT, not the 3-division fixture below: they happen to coincide since
     // athlete also has 3 divisions under the current count) / 0 LP of the peak's own tier:
-    // softened, but never a lower tier than peak.
+    // softened, but never a lower tier than peak. The row itself stores no decay.
     expect(result!.tier).toBe("athlete");
     expect(result!.division).toBe(3);
     expect(result!.lp).toBe(0);
-    expect(row!.tier).toBe("athlete");
-    expect(row!.division).toBe(3);
-    expect(row!.lp).toBe(0);
+    expect(bandOn(row!, new Date())).toEqual({ tier: "athlete", division: 3, lp: 0 });
+    expect(row!.division).toBe(row!.peakDivision);
   });
 
   it("current rank (R2/v2) moves toward peak, faster than normal, not instantly, once a new set is logged", async () => {
@@ -287,8 +287,9 @@ describe("recomputeRankForExercise", () => {
     const longAgo = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000);
     await establishCorroboratedPeak(ex.id, 90, 8, longAgo);
     await recomputeRankForExercise(db, OWNER_USER_ID, ex.id);
-    const decayed = await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, ex.id) });
-    expect(decayed!.division).not.toBe(decayed!.peakDivision);
+    const stored = (await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, ex.id) }))!;
+    const decayed = bandOn(stored, new Date());
+    expect(decayed.division).not.toBe(stored.peakDivision);
 
     // A fresh set today (even a weak one) resets daysSinceLastTrained to 0 -> a buffed
     // recovery-gain climb (rank engine v2), not the old instant full snap-back to peak.
@@ -297,7 +298,7 @@ describe("recomputeRankForExercise", () => {
     const afterReturn = await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, ex.id) });
     expect(afterReturn!.tier).toBe("athlete");
 
-    const decayedPos = ordinal(decayed!.tier, decayed!.division) * 100 + decayed!.lp;
+    const decayedPos = ordinal(decayed.tier, decayed.division) * 100 + decayed.lp;
     const returnedPos = ordinal(afterReturn!.tier, afterReturn!.division) * 100 + afterReturn!.lp;
     const peakPos = ordinal(afterReturn!.peakTier!, afterReturn!.peakDivision!) * 100 + afterReturn!.peakLp!;
     expect(returnedPos).toBeGreaterThan(decayedPos); // climbed toward peak
@@ -326,16 +327,15 @@ describe("recomputeRankForExercise", () => {
     const ex = await insertTestExercise(db);
     await seedMultiDivisionStandards(ex.id);
 
-    // Two corroborating sets, both 200+ days ago: establishes the peak and (since passive decay
-    // runs unconditionally, even once a peak is freshly confirmed) immediately decays the current
-    // band down to the floor: `daysSinceLastTrained` is derived from the *max* of every logged
-    // set's timestamp, so both corroborating sets need to predate "today" by the same wide margin,
-    // or a more-recent one would mask the decay entirely.
+    // Two corroborating sets, both 200+ days ago: the peak is established and reads as fully
+    // decayed today. Decay counts from the latest logged set, so both sets need to predate "today"
+    // by the same wide margin.
     const longAgo = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000);
     await establishCorroboratedPeak(ex.id, 90, 8, longAgo); // 90kg x 8 at 75kg fallback -> ratio ~1.52 -> athlete/I
     const decayed = await recomputeRankForExercise(db, OWNER_USER_ID, ex.id);
     expect(decayed).not.toBeNull();
-    const decayedRow = await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, ex.id) });
+    const storedRow = (await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, ex.id) }))!;
+    const decayedRow = { ...storedRow, ...bandOn(storedRow, new Date()) };
     expect(decayedRow!.peakTier).toBe("athlete");
     expect(decayedRow!.peakDivision).toBe(1); // peak untouched by decay
     expect(decayedRow!.tier).toBe("athlete");

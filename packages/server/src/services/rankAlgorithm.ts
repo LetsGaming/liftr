@@ -11,8 +11,9 @@ import {
   ordinal,
   positionToBand,
   ratchetPeak,
-  computeCurrentBand,
   applySessionRecoveryGain,
+  decayedBand,
+  idleDays,
   type StandardThreshold,
   type PeakSnapshot,
   type RankResult,
@@ -147,7 +148,7 @@ export function replayHistory<R, T extends ScoredEntry>(
         previousCurrentBand: null,
         peakEligible: true,
         plausibilityMultiplier: 1,
-        daysSinceLastTrained: 0,
+        newTraining: false,
       });
       if (result.rankedUp && result.peak) {
         rankUps.push({ entry: best, tier: result.peak.tier, division: result.peak.division });
@@ -206,23 +207,71 @@ function position(band: { tier: Tier; division: number; lp: number }): number {
   return ordinal(band.tier, band.division) * 100 + band.lp;
 }
 
+/** The peak of a stored rank row, or null while nothing corroborated one. */
+export function storedPeakBand(row: {
+  peakTier: Tier | null;
+  peakDivision: number | null;
+  peakLp: number | null;
+}): RankBandPosition | null {
+  if (row.peakTier == null || row.peakDivision == null || row.peakLp == null) return null;
+  return { tier: row.peakTier, division: row.peakDivision, lp: row.peakLp };
+}
+
+type StoredRankRow = RankBandPosition & Parameters<typeof storedPeakBand>[0] & { lastTrainedAt: Date | null };
+
+/** The one way to read a stored rank: its current band on `at`. A row without a training date is
+ *  shown as stored. */
+export function bandOn(row: StoredRankRow, at: Date): RankBandPosition {
+  const stored = { tier: row.tier, division: row.division, lp: row.lp };
+  if (!row.lastTrainedAt) return stored;
+  const { tier, division, lp } = decayedBand(stored, storedPeakBand(row), idleDays(row.lastTrainedAt, at));
+  return { tier, division, lp };
+}
+
+export function latestOf(dates: Date[]): Date | null {
+  return dates.reduce<Date | null>((latest, date) => (!latest || date > latest ? date : latest), null);
+}
+
+/** The training date of a row from before it was stored: the last training that its computation saw.
+ *  A device clock that runs ahead can put every entry after it. */
+export function trainingDateOf(row: { computedAt: Date }, entries: { at: Date }[]): Date | null {
+  const dates = entries.map((e) => e.at);
+  return latestOf(dates.filter((date) => date <= row.computedAt)) ?? latestOf(dates);
+}
+
+/**
+ * What a recompute starts from. `newTraining` is true when the history holds a training after the one
+ * the stored row accounts for. `previousCurrentBand` is the stored band as of that new training, so
+ * that decay comes before any recovery gain.
+ */
+export function previousState(stored: (StoredRankRow & { computedAt: Date }) | undefined, entries: { at: Date }[]) {
+  const lastTrainedAt = latestOf(entries.map((e) => e.at))!;
+  if (!stored) return { lastTrainedAt, newTraining: false, previousCurrentBand: null };
+  const since = stored.lastTrainedAt ?? trainingDateOf(stored, entries)!;
+  return {
+    lastTrainedAt,
+    newTraining: lastTrainedAt > since,
+    previousCurrentBand: bandOn({ ...stored, lastTrainedAt: since }, lastTrainedAt),
+  };
+}
+
 /** `rebuilt`, unless the stored row is still below its own peak (a climb back from decay) and below
  *  `rebuilt`: history cannot tell how far that climb got, so the stored band stays. */
 export function keepClimbBack(
   rebuilt: RankBandPosition,
-  stored: (RankBandPosition & { peakTier: Tier | null; peakDivision: number | null; peakLp: number | null }) | undefined,
+  stored: (RankBandPosition & Parameters<typeof storedPeakBand>[0]) | undefined,
 ): RankBandPosition {
-  if (stored?.peakTier == null || stored.peakDivision == null || stored.peakLp == null) return rebuilt;
-  const storedPeak = { tier: stored.peakTier, division: stored.peakDivision, lp: stored.peakLp };
+  const storedPeak = stored ? storedPeakBand(stored) : null;
+  if (!stored || !storedPeak) return rebuilt;
   const climbing = position(stored) < position(storedPeak) && position(stored) < position(rebuilt);
   return climbing ? { tier: stored.tier, division: stored.division, lp: stored.lp } : rebuilt;
 }
 
 /**
- * Resolve + corroborate + ratchet + decay/recover one metric's full history into this recompute's
- * rank result. See rankService.ts's `recomputeRankForExercise` for the full rationale behind each
- * step (corroboration, peak-eligibility floor, decay-backlog-gated recovery gain): this function
- * only contains the mechanics, not the "why", to avoid duplicating that documentation.
+ * Resolve + corroborate + ratchet + recover one metric's full history into this recompute's rank
+ * result. The current band it returns holds no decay: it is the band at the last training, and
+ * `bandOn` applies decay when it is read. See rankService.ts's `recomputeRankForExercise` for the
+ * rationale behind each step.
  */
 export function computeRankCore(params: {
   thresholds: StandardThreshold[];
@@ -240,7 +289,8 @@ export function computeRankCore(params: {
   previousCurrentBand: RankBandPosition | null;
   peakEligible: boolean;
   plausibilityMultiplier: number;
-  daysSinceLastTrained: number;
+  /** See `previousState`. */
+  newTraining: boolean;
 }): RankCoreResult {
   const {
     thresholds,
@@ -253,7 +303,7 @@ export function computeRankCore(params: {
     previousCurrentBand,
     peakEligible,
     plausibilityMultiplier,
-    daysSinceLastTrained,
+    newTraining,
   } = params;
 
   const rank = resolveRank(bestValue, thresholds);
@@ -289,31 +339,20 @@ export function computeRankCore(params: {
   // A genuine rank-up is the *peak* advancing, not the displayed current band changing.
   const rankedUp = peak != null && (!storedPeak || storedPeak.tier !== peak.tier || storedPeak.division !== peak.division);
 
-  let currentBand: RankBandPosition;
-  if (peak == null) {
-    // No corroborated peak: the freshly-resolved band is all we have, but it must still age:
-    // otherwise a single uncorroborated outlier would display forever, since decay elsewhere
-    // in this function runs off `peak`. Treat the resolved band as its own decay origin.
-    currentBand = computeCurrentBand({ tier: rank.tier, division: rank.division, lp: rank.lp }, daysSinceLastTrained);
-  } else {
-    const passivelyDecayedBand = computeCurrentBand(peak, daysSinceLastTrained);
-
-    const storedPeakPos = storedPeak ? position(storedPeak) : null;
-    const hadDecayBacklog =
-      previousCurrentBand != null && storedPeakPos != null && position(previousCurrentBand) < storedPeakPos;
-
-    if (hadDecayBacklog && previousCurrentBand && daysSinceLastTrained === 0) {
-      const rawGainBand = applySessionRecoveryGain(peak, previousCurrentBand);
+  // Without a peak, the freshly resolved band is all there is.
+  let currentBand: RankBandPosition = peak ?? { tier: rank.tier, division: rank.division, lp: rank.lp };
+  const climbing = previousCurrentBand != null && storedPeak != null && position(previousCurrentBand) < position(storedPeak);
+  if (peak && climbing) {
+    if (newTraining) {
       const prevPos = position(previousCurrentBand);
-      const rawGainPos = position(rawGainBand);
-      const scaledPos = prevPos + (rawGainPos - prevPos) * plausibilityMultiplier;
-      currentBand = positionToBand(scaledPos);
+      const rawGainPos = position(applySessionRecoveryGain(peak, previousCurrentBand));
+      currentBand = positionToBand(prevPos + (rawGainPos - prevPos) * plausibilityMultiplier);
     } else {
-      currentBand = passivelyDecayedBand;
+      currentBand = previousCurrentBand;
     }
   }
 
-  // The decay helpers can return the peak snapshot itself: keep only the band, which callers spread
+  // The band can be the peak snapshot itself: keep only the band, which callers spread
   // into a row.
   const { tier, division, lp } = currentBand;
   return { rank, isPeakCorroborated, peak, rankedUp, currentBand: { tier, division, lp } };

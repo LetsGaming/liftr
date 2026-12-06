@@ -36,6 +36,7 @@ cut.
 
 ### Fixed
 
+- A current rank now really goes down when you have not trained that exercise or run distance for more than three weeks, and the next sessions climb back to your peak step by step. This applies as soon as you update, so ranks that you left alone for a while can show lower than before. It never goes below the bottom of your peak's tier, so your XP does not change through it, and your peak stays. The overall ranks use the lowered values. Offline, you see the ranks as of the last time they were loaded.
 - Deleting a workout or a GPS run now also removes the records, rank-ups and ranks that only it supported, so a wrong entry can be undone. The rank is then worked out again from what is left, which can lower it, and an exercise without any history loses its rank. The XP and bonuses of the deleted workout go with it, and the bonuses of your other workouts stay. Records that are already wrong are only corrected for an exercise or run distance when you delete something in it.
 - A set or run that was judged implausible no longer becomes a record or lifts your peak rank after a later normal session.
 - Glute bridges and inverted rows are now ranked by repetitions, so a normal set no longer gives the top rank or cuts the XP of the whole workout. An existing server gets the new thresholds at the first start after the update, but the update does not recalculate ranks that are already stored.

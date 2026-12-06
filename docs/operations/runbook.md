@@ -67,8 +67,8 @@ It prints how many strength and cardio ranks it updated and skipped. It covers e
 
 Know these effects before you run it:
 
-- The current rank of an exercise or activity that was not trained for a long time can drop (rank
-  decay). XP and level follow the current ranks, so they can change too. A peak rank does not drop.
+- Current ranks can change, and XP and level follow the tier of the current ranks, so they can
+  change too. A peak rank does not drop. Rank decay does not depend on a recompute.
 - It does not apply the plausibility check. A set or run that the app held back as implausible can
   become a rank or a record.
 - It adds records, but removes none.

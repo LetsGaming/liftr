@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   applySessionRecoveryGain,
   computeCurrentBand,
+  decayedBand,
+  undecayBand,
   RANK_DECAY_GRACE_DAYS,
   RANK_DECAY_WINDOW_DAYS,
   type RankBand,
@@ -123,5 +125,40 @@ describe("applySessionRecoveryGain", () => {
       (ordinal(farAway.tier, farAway.division) * 100 + farAway.lp) -
       (ordinal("advanced", 3) * 100 + 0);
     expect(farGain).toBeGreaterThan(nearGain);
+  });
+});
+
+describe("decayedBand", () => {
+  const climbing = { tier: "advanced" as const, division: 3, lp: 30 };
+
+  it("keeps a climb-back that is below the decay curve, and never raises it", () => {
+    expect(decayedBand(climbing, peak, 25)).toEqual(climbing);
+    expect(decayedBand(climbing, peak, 200)).toEqual(computeCurrentBand(peak, 200));
+  });
+
+  it("gives the same result for a band that already holds decay", () => {
+    expect(decayedBand(computeCurrentBand(peak, 40), peak, 56)).toEqual(computeCurrentBand(peak, 56));
+  });
+
+  it("never changes the tier", () => {
+    for (const days of [0, 30, 56, 81, 400]) {
+      expect(decayedBand(peak, peak, days).tier).toBe(peak.tier);
+      expect(decayedBand(climbing, peak, days).tier).toBe(climbing.tier);
+      expect(decayedBand(climbing, null, days).tier).toBe(climbing.tier);
+    }
+  });
+});
+
+describe("undecayBand", () => {
+  it("gives back the band that had decayed", () => {
+    const restored = undecayBand(computeCurrentBand(peak, 50), 50);
+    expect(restored).toMatchObject({ tier: peak.tier, division: peak.division });
+    expect(restored.lp).toBeCloseTo(peak.lp, 6);
+  });
+
+  it("leaves a band without decay, and a fully decayed one, as it is", () => {
+    expect(undecayBand(peak, RANK_DECAY_GRACE_DAYS)).toEqual(peak);
+    const floored = computeCurrentBand(peak, 400);
+    expect(undecayBand(floored, 400)).toEqual(floored);
   });
 });

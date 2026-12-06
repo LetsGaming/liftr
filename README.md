@@ -75,8 +75,8 @@ did I lift last week." Log it in one or two taps.
 Every lift has a rank, based on real strength standards where they exist and honest estimates
 where they don't (marked with a small `≈`, no pretending). Hit a rank once and it's locked in as
 your peak for good, even if your bodyweight shifts. Your current rank can soften if you stop
-training a lift for a while, then snaps right back the moment you log one real set again. No
-re-climbing, just a reason to come back.
+training a lift for more than three weeks, never below the bottom of your peak's tier. Once you
+train it again, it climbs back over the next sessions, faster than the first time.
 
 The Recovery Zone reads your recent training load and tells you plainly if today's a green light
 or a rest day. Streaks allow the rest days of your own weekly plan, because the point is
