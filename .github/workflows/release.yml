@@ -73,6 +73,8 @@ jobs:
     needs: check-ci
     if: needs.check-ci.outputs.already-passed != 'true'
     uses: ./.github/workflows/ci.yml
+    with:
+      skip-android: true
 
   docker-build:
     needs: [check-ci, test]

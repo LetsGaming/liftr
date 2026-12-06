@@ -1,0 +1,22 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": false,
+    "baseUrl": "..",
+    "paths": {
+      "@liftr/shared": ["packages/shared/src/index.ts"],
+      "@liftr/shared/*": ["packages/shared/src/*"],
+      "@liftr/db": ["packages/db/src/index.ts"],
+      "@liftr/db/*": ["packages/db/src/*"]
+    }
+  },
+  "include": ["*.ts", "lib/*.ts", "../packages/server/src/types/*.d.ts"]
+}

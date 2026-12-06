@@ -74,6 +74,7 @@ const repoRoot = path.resolve(__dirname, "..");
 
 const CATALOG_PATH = path.join(repoRoot, "tools/catalog/curated.yaml");
 const DB_PATH = process.env.LIFTR_DB_PATH;
+const OFFLINE = process.env.LIFTR_SEED_OFFLINE === "1";
 const IMAGES_DIR = process.env.LIFTR_IMAGES_DIR ?? path.join(repoRoot, "data/images");
 
 if (!DB_PATH) throw new Error("LIFTR_DB_PATH must be set: run this via scripts/dev-up.mjs, not directly.");
@@ -95,14 +96,15 @@ function round25(kg: number): number {
 async function ensureCatalog(db: LiftrDb) {
   console.log("  loading tools/catalog/curated.yaml...");
   const entries = await loadCatalog(CATALOG_PATH);
-  updateCatalog(db, entries, await resolveCatalog(entries));
+  // LIFTR_SEED_OFFLINE=1 (CI) skips every third-party fetch: equipment sources fall back to the catalog's own rules and no images are downloaded.
+  updateCatalog(db, entries, OFFLINE ? { equipmentBySlug: new Map(), wgerIndex: null } : await resolveCatalog(entries));
   // Must run before any run is seeded below: recomputeRunRank returns null for every category
   // until run_standards has rows (see runRankService.ts's own guard), which would otherwise leave
   // the seeded run history with zero rank/PR content.
   await ingestRunStandards(db);
   console.log(`  catalog + standards + run standards ingested (${entries.length} exercises).`);
 
-  await ensureCatalogImages(CATALOG_PATH, IMAGES_DIR);
+  if (!OFFLINE) await ensureCatalogImages(CATALOG_PATH, IMAGES_DIR);
 }
 
 async function seedProfile(db: LiftrDb) {

@@ -295,3 +295,18 @@ part of `pnpm test`. Run `npx cap sync android` in `packages/client` first, then
 
 `dev-up.mjs` also prints a URL with `?devLiveRun=1`, which stores a live run that was never
 uploaded, to see the prompt that offers to save it.
+
+### What CI runs
+
+`.github/workflows/ci.yml` runs on every push to main or master and on every pull request. The
+`check` job runs, in order: `pnpm typecheck` (all packages, the tests and `scripts/`, through
+`scripts/tsconfig.json`), `pnpm lint`, `pnpm i18n:check`, `pnpm test`, the build of every package,
+a seed of a temporary database and a boot of the compiled server. The seed runs
+`scripts/seed-mock-data.ts` with `LIFTR_SEED_OFFLINE=1`, so it needs no network. The
+`android-debug` job syncs the web assets, runs `./gradlew assembleDebug testDebugUnitTest` and so
+compiles the debug app and runs the JVM tests. The release workflow reuses the `check` job and
+builds the release APK itself, so it skips `android-debug`.
+
+Not in CI on pull requests: the Docker compose rehearsal (the release workflow runs it, and
+`docker.yml` builds the image for pushes that touch the image files), emulator tests, and the
+`.mjs` files in `scripts/` (their types are inferred, not checked).

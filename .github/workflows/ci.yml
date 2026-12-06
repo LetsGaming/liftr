@@ -5,6 +5,11 @@ on:
     branches: [main, master]
   pull_request:
   workflow_call: # lets release.yml reuse this as its test gate before building the APK
+    inputs:
+      skip-android:
+        description: The release workflow builds the APK itself, so it skips the debug build here.
+        type: boolean
+        default: false
 
 jobs:
   check:
@@ -23,8 +28,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Also typechecks scripts/ (pnpm typecheck:scripts, part of pnpm typecheck).
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Check translations
+        run: pnpm i18n:check
 
       - name: Lint
         run: pnpm lint
@@ -34,6 +43,14 @@ jobs:
 
       - name: Build
         run: pnpm -r --filter=./packages/* build
+
+      # No network: LIFTR_SEED_OFFLINE skips the equipment sources and the catalog images.
+      - name: Seed a temporary database
+        env:
+          LIFTR_DB_PATH: ${{ runner.temp }}/ci-seed.db
+          LIFTR_IMAGES_DIR: ${{ runner.temp }}/ci-seed-images
+          LIFTR_SEED_OFFLINE: "1"
+        run: packages/server/node_modules/.bin/tsx --conditions=development scripts/seed-mock-data.ts
 
       - name: Smoke-test the compiled server actually boots
         env:
@@ -53,3 +70,49 @@ jobs:
           echo "::error::compiled server did not become healthy within 10s"
           kill $SERVER_PID 2>/dev/null || true
           exit 1
+
+  android-debug:
+    if: ${{ !inputs.skip-android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21" # same as release.yml (AGP 8.13 / compileSdk 36)
+          cache: gradle
+          cache-dependency-path: |
+            packages/client/android/**/*.gradle*
+            packages/client/android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Ensure required Android SDK platform/build-tools are installed
+        run: yes | "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+
+      - name: Build shared package (client build needs its dist)
+        run: pnpm --filter @liftr/shared build
+
+      - name: Build client web assets
+        run: pnpm --filter @liftr/client build
+
+      - name: Sync web assets into the Android project
+        working-directory: packages/client
+        run: npx cap sync android
+
+      - name: Compile the debug app and run the JVM unit tests
+        working-directory: packages/client/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug testDebugUnitTest
+
