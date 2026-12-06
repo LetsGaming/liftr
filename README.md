@@ -39,8 +39,12 @@ docker compose up --build -d
 
 Open `http://localhost:3001/`: first visit prompts the owner to set a password and asks for the
 setup code, which `docker compose logs liftr` shows. The owner's username is `owner`. No token or extra config is needed. The port
-is open only on the machine that runs Docker; to connect from a phone or another computer, use a
-reverse proxy or set `LIFTR_HOST_BIND=0.0.0.0` in `.env`. From there, invite anyone else in your household via a time-limited code
+is open only on the machine that runs Docker.
+
+**To use Liftr from a phone or another computer you need HTTPS**: put a reverse proxy with a
+certificate from a public authority in front of it
+([example](docs/operations/docker-deployment.md#behind-a-reverse-proxy)). The Android app does not
+connect to an `http://` address, and the web app warns on one and cannot work offline there. From there, invite anyone else in your household via a time-limited code
 from the members screen; everyone gets their own login.
 
 <details>

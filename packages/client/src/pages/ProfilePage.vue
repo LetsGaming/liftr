@@ -28,6 +28,7 @@ import { useToast } from "../composables/useToast";
 import { equipmentLabel, EQUIPMENT_SLUGS, supportEquipmentLabel } from "../lib/equipmentIcons";
 import { ApiError } from "../lib/api";
 import { isAndroid, isNative } from "../lib/platform";
+import { isInsecurePage } from "../lib/serverSecurity";
 import { countNeedingAttention } from "../lib/syncQueue";
 import { hasUnsavedRun } from "../lib/liveRunLifecycle";
 import { useSyncStore } from "../stores/syncStore";
@@ -95,6 +96,7 @@ const { exporting, exportError, exportData } = useDataExport();
 // Native-only: the web build always talks to whatever origin it's served from, no server
 // concept to show/change here. See ServerGate.vue for the first-launch counterpart of this flow.
 const isNativePlatform = isNative();
+const insecurePage = isInsecurePage();
 const { serverUrl, checking: serverChecking, error: serverError, verifyAndSave: verifyAndSaveServer } = useServerConnection();
 const { serverVersion, versionMismatch } = useServerVersionInfo();
 const editingServer = ref(false);
@@ -670,6 +672,7 @@ async function saveWeight() {
 
     <section id="account-app-card" class="card card--quiet surface-hybrid">
       <CollapsibleCard v-model:open="accountAppCardOpen" :title="t('profile.accountApp.title')">
+        <p v-if="insecurePage" class="error" role="alert" data-insecure>{{ t("shell.insecureConnection") }}</p>
         <template v-if="isNativePlatform">
           <h3 class="eyebrow sub-eyebrow">{{ t("profile.accountApp.server.title") }}</h3>
           <template v-if="!editingServer">

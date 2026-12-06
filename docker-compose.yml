@@ -19,7 +19,7 @@ services:
       # the only thing a custom host port should ever change.
       PORT: "3001"
     ports:
-      # Only this machine can connect by default. Set LIFTR_HOST_BIND=0.0.0.0 in .env for LAN access.
+      # Only this machine can connect by default. Set LIFTR_HOST_BIND=0.0.0.0 in .env for a proxy on another machine.
       - "${LIFTR_HOST_BIND:-127.0.0.1}:${LIFTR_HOST_PORT:-3001}:3001"
     volumes:
       - liftr-data:/data

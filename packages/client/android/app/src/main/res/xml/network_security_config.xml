@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Allows plain http:// to any host — the app connects to a server URL the user enters at
-  runtime (see ServerGate.vue), which is very often a self-hosted instance on a LAN with no
-  reverse-proxy/TLS in front yet (see docs/operations/docker-deployment.md). Without this,
-  Android 9+ blocks cleartext traffic by default and every http:// server URL would silently
-  fail to connect. Same model as Home Assistant's companion app: you're pointing this at a
-  server you trust, not browsing the open web.
+  Plain http only on the device itself (adb reverse in dev sessions). The server address that the
+  user enters must be https: lib/serverSecurity.ts holds the same hosts. Certificates are checked
+  against the system CA store only, which is the Android default.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
 </network-security-config>

@@ -103,6 +103,23 @@ was built on).
   `DELETE /api/members/:id`): this is unchanged by the CLI, which only ever resets a password,
   never deletes an account.
 
+## Transport and stored data
+
+HTTPS is required. The server itself speaks plain HTTP, so a reverse proxy ends TLS
+([example](operations/docker-deployment.md#behind-a-reverse-proxy)); passwords and session tokens
+cross the network unencrypted without it.
+
+- **Android app**: the
+  [network security config](../packages/client/android/app/src/main/res/xml/network_security_config.xml)
+  allows cleartext only to `localhost` and `127.0.0.1`, and the app refuses another `http://` server
+  address. Certificates are checked against Android's system authorities only, so self-signed and
+  user-added authorities do not work.
+- **Web app**: it warns on an `http://` page, on the login screens and in the profile. It does not
+  block: the server cannot know whether a proxy in front of it ends TLS.
+- **Backups**: the app sets `android:allowBackup="false"`, so its data (session token, unsent
+  entries) is not in cloud backups. Android's documentation says that on devices from some
+  manufacturers this does not stop a direct device-to-device transfer.
+
 ## CORS
 
 `packages/server/src/app.ts` registers `@fastify/cors` with `origin: corsOrigin(env.allowedOrigins)`.

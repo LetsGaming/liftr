@@ -9,6 +9,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ApiError, api, getToken, onSessionExpired } from "../../lib/api";
 import { currentScope, refreshOwner, startSession } from "../../lib/ownerScope";
+import { isInsecurePage } from "../../lib/serverSecurity";
 import { useActiveWorkoutStore } from "../../stores/activeWorkoutStore";
 import { useSyncStore } from "../../stores/syncStore";
 import AppIcon from "../base/AppIcon.vue";
@@ -18,6 +19,7 @@ type Status = "checking" | "ok" | "setup" | "join" | "login" | "offline";
 
 const emit = defineEmits<{ authenticated: [] }>();
 const { t } = useI18n();
+const insecurePage = isInsecurePage();
 
 const status = ref<Status>("checking");
 const username = ref("");
@@ -189,6 +191,7 @@ function submit() {
       <p v-if="status === 'setup'">{{ t("shell.authGate.setupIntro") }}</p>
       <p v-else-if="status === 'join'">{{ t("shell.authGate.joinIntro") }}</p>
       <p v-else>{{ t("shell.authGate.loginIntro") }}</p>
+      <p v-if="insecurePage" class="insecure" role="alert" data-insecure>{{ t("shell.insecureConnection") }}</p>
 
       <template v-if="status === 'setup'">
         <input
@@ -267,10 +270,15 @@ function submit() {
    sweep, which paints behind body's children and gets hidden by any opaque child on top of it:
    this is the first screen a locked-down server shows, so it needs to let the sweep show through
    like every other screen. */
+/* body does not scroll (Ionic's structure.css), so the gate does. The auto margins of .card centre
+   it, and a card taller than the screen still starts at the top. */
 .gate {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: var(--sp4) 0;
 }
 /* .surface-hybrid (tokens.css) instead of a flat --surface-2 fill + --line border, so this card
    reads as a translucent object floating over the sweep instead of an opaque box painted over it. */
@@ -278,6 +286,8 @@ function submit() {
   border-radius: var(--r-xl);
   padding: var(--sp8);
   width: min(320px, 100% - 2 * var(--sp4));
+  margin: auto;
+  flex-shrink: 0;
   text-align: center;
 }
 .card h1 {
@@ -325,6 +335,10 @@ function submit() {
 }
 .error {
   color: var(--danger);
+}
+.card .insecure {
+  color: var(--danger);
+  text-align: left;
 }
 .hint {
   margin: var(--sp3) 0 0;

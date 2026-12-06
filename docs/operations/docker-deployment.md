@@ -10,6 +10,10 @@ container itself only publishes plain HTTP, and by default only on `127.0.0.1`.
 For password reset, recompute, re-ingest, upgrade and rollback, see the
 [operator runbook](runbook.md).
 
+**HTTPS is required** for every device other than the server itself. The Android app connects only
+to an `https://` address. The web app warns on an `http://` address, and there the browser also
+switches off installation and offline use. See [behind a reverse proxy](#behind-a-reverse-proxy).
+
 ## 1. Configure `.env`
 
 ```bash
@@ -23,17 +27,59 @@ app; there's no `LIFTR_TOKEN` or other secret to configure beforehand.
 ### Who can connect
 
 Compose publishes the port on `127.0.0.1`, so only programs on the host can connect. A reverse
-proxy on the host needs nothing else. To let phones and other computers connect to the port
-directly, put this in `.env` and run `docker compose up -d`:
+proxy on the host needs nothing else, and phones and other computers connect through it. A proxy on
+another machine needs the port: put this in `.env` and run `docker compose up -d`:
 
 ```
 LIFTR_HOST_BIND=0.0.0.0
 ```
 
+The port itself speaks plain HTTP, so do not give its address to phones or browsers.
+
 Older versions published on all interfaces. If you relied on that (LAN access without a proxy, or a
 proxy on another machine), set this when you update.
 
 ### Behind a reverse proxy
+
+The proxy ends HTTPS and forwards to the port. An nginx example for a proxy on the server machine,
+with your own name and certificate paths:
+
+```nginx
+server {
+    listen 80;
+    server_name liftr.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name liftr.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/liftr.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/liftr.example.com/privkey.pem;
+
+    # Run imports and long GPS routes. The nginx default of 1m is too small.
+    client_max_body_size 11m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Another proxy needs the same things: HTTPS, a request body limit of at least 11 MiB and the
+`X-Forwarded-For` header.
+
+The certificate must come from a public certificate authority, such as Let's Encrypt. The Android app
+trusts only the certificate authorities that Android ships with: it rejects a self-signed certificate
+and one from your own authority, also when you added that authority to the phone. A server that only
+your home network can reach still needs a domain name, with a certificate that your proxy or ACME
+client gets through the DNS challenge.
+
+#### Name the proxy
 
 The server limits login tries by client address and username, and allows one client address 60
 tries in 15 minutes. Behind a proxy, every request seems to come from the proxy until you name it.
@@ -53,9 +99,6 @@ The server believes that header from every address you list. Set it only if clie
 Liftr through the proxy alone, not with `LIFTR_HOST_BIND=0.0.0.0`. Otherwise a client can claim any
 address and avoid the per-address limit.
 
-A proxy can have its own body limit (nginx: 1 MB by default). Allow at least 11 MiB, or the proxy
-rejects long GPS activities.
-
 ## 2. Start it
 
 ```bash
@@ -67,8 +110,8 @@ exercise catalog, the standards and the images into the persistent volume. A lat
 nothing missing logs `bootstrap: nothing to seed, skipping.` and does not use the network.
 
 Once it is up, `curl http://localhost:3001/api/health` returns a JSON object with `ok`, `service`
-and `version` (this endpoint is public, no token needed). The web UI is at `http://localhost:3001/`
-(or through your reverse proxy, wherever you pointed it). The first visit prompts the owner to set
+and `version` (this endpoint is public, no token needed). On the server machine the web UI is at
+`http://localhost:3001/`. Everywhere else it is the `https://` address of your reverse proxy. The first visit prompts the owner to set
 a password and asks for the setup code. While no owner password exists, the server writes the code
 to its log at each start:
 

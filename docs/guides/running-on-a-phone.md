@@ -3,6 +3,12 @@
 There are two ways to get Liftr onto a phone: install it as a PWA straight from the browser (no
 build step, works today), or install a native APK built by CI from a tagged release.
 
+## First: HTTPS
+
+Both ways need your server behind HTTPS, with a certificate from a public certificate authority. See
+the [reverse proxy example](../operations/docker-deployment.md#behind-a-reverse-proxy). A browser
+installs the app and works offline only over HTTPS. The Android app connects only over HTTPS.
+
 ## Option 1: Install as a PWA (recommended for most people)
 
 Liftr is an installable, offline-first Progressive Web App (see the root
@@ -36,13 +42,26 @@ To install it:
 3. Open the downloaded APK and install it.
 4. On first launch, enter your self-hosted server's address on the one-time server-URL screen
    (`ServerGate`) before you can log in: unlike the PWA, a native build has no server address
-   baked in at build time, so it has to be told where to find your instance.
-   A Docker install accepts connections from the server machine only by default: see
-   [who can connect](../operations/docker-deployment.md#who-can-connect).
+   baked in at build time, so it has to be told where to find your instance. Enter the `https://`
+   address of your reverse proxy. The app does not accept an `http://` address (except
+   `localhost` and `127.0.0.1`, which mean the phone itself).
 
 Because every release is signed with the same keystore, installing a newer release's APK later
 will upgrade in place rather than requiring an uninstall, as long as that keystore hasn't
 changed (see the signing guide below).
+
+### Moving from an `http://` address
+
+- **Android app**: after the update, an app with a saved `http://` address asks for the `https://`
+  address. Entries that were not sent stay on the phone. Log in, open **Unsent changes** in your
+  profile and send them to the new address. The next Health Connect check can import a watch workout
+  again that you deleted.
+- **Web app**: a browser keeps data separately for each address. Before you switch, open the old
+  `http://` address with a connection and send everything under **Unsent changes**. The `https://`
+  address cannot see it.
+
+The app's data is not part of Android cloud backups. On a new phone, log in again, and send unsent
+entries from the old one first.
 
 ### Live runs with the screen off
 

@@ -167,8 +167,8 @@ Hardware acceleration must work (`emulator -accel-check`). Android Studio is not
 
 The app reaches the host through `adb reverse`, so both servers are `http://localhost:<port>` on the
 device too. This keeps the WebView in a secure context, lets the bundled app's `https` page call the
-server, and needs no port open on your network. It also means that this setup cannot show how the app
-behaves with a plain `http` server on another machine.
+server, and needs no port open on your network. The app allows cleartext traffic to these two
+loopback names only, `localhost` and `127.0.0.1`, so `10.0.2.2` and other machines need `https`.
 
 The script prints the commands for back, lock, unlock, GPS and the WebView inspector
 (`chrome://inspect`). [`scripts/android-dev.mjs`](../../scripts/android-dev.mjs) covers the rest:

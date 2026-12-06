@@ -47,7 +47,7 @@ describe("normalizeServerUrl", () => {
     expect(normalizeServerUrl("liftr.example.com")).toBe("https://liftr.example.com");
   });
 
-  it("keeps an explicit http:// scheme (self-hosted, no TLS yet)", async () => {
+  it("keeps an explicit http:// scheme, so that the caller can refuse it", async () => {
     const { normalizeServerUrl } = await import("~client/composables/useServerConnection");
     expect(normalizeServerUrl("http://192.168.1.50:3001")).toBe("http://192.168.1.50:3001");
   });
@@ -105,6 +105,18 @@ describe("checkServerIdentity", () => {
 });
 
 describe("useServerConnection", () => {
+  it("verifyAndSave refuses an http address without asking the server", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { useServerConnection } = await import("~client/composables/useServerConnection");
+    const { error, verifyAndSave } = useServerConnection();
+
+    expect(await verifyAndSave("http://192.168.1.50:3001")).toBe(false);
+    expect(error.value).toContain("Liftr needs HTTPS");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(localStorage.getItem("liftr.serverUrl")).toBeNull();
+  });
+
   it("starts with whatever was already stored", async () => {
     localStorage.setItem("liftr.serverUrl", "https://existing.example.com");
     const { useServerConnection } = await import("~client/composables/useServerConnection");

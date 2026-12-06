@@ -2,6 +2,7 @@ import { ref } from "vue";
 import { getServerUrl, getServerVersion, setServerUrl, setServerVersion } from "../lib/api";
 import { clearSession } from "../lib/ownerScope";
 import { isNative } from "../lib/platform";
+import { isInsecureUrl } from "../lib/serverSecurity";
 import { t } from "../i18n";
 import { resolveCurrentVersion } from "./useAppUpdate";
 
@@ -112,6 +113,10 @@ export function useServerConnection() {
       const normalized = normalizeServerUrl(input);
       if (!normalized) {
         error.value = t("serverConnection.invalidAddress");
+        return false;
+      }
+      if (isInsecureUrl(normalized)) {
+        error.value = t("serverConnection.httpsRequired");
         return false;
       }
       const result = await checkServerIdentity(normalized);

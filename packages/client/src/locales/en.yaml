@@ -852,6 +852,8 @@ shell:
     placeholder: liftr.example.com
     connecting: "Connecting…"
     connect: Connect
+    savedHttp: "Liftr now needs HTTPS and no longer connects to your saved address {url}. Set up HTTPS for your server and enter the https:// address. Your unsent entries stay on this phone. After you log in, open \"Unsent changes\" in your profile and send them to the new address."
+  insecureConnection: "This connection is not encrypted (http). Others on the network can read your password and data, and offline use does not work. Set up HTTPS for your server. The https:// address cannot see data that this browser has not sent yet, so send it before you switch."
   syncIndicator:
     failedTitle: "Sync failed: {error}"
   onboardingGuide:
@@ -961,6 +963,7 @@ patterns:
   sheetModal:
     closeAriaLabel: Close
 serverConnection:
+  httpsRequired: "Liftr needs HTTPS. The app does not connect to an http:// address. Set up HTTPS for your server and enter its https:// address."
   invalidAddress: "Please enter a valid server address."
   identity:
     badResponse: "Server didn't respond as expected."
