@@ -27,11 +27,20 @@ pnpm typecheck
 pnpm lint
 pnpm test
 pnpm i18n:check
+pnpm docs:check
 pnpm -r --filter=./packages/* build
 ```
 
 [`ci.yml`](../../.github/workflows/ci.yml) runs the same checks, plus a smoke test of the compiled
 server and a debug Android build.
+
+`pnpm docs:check` ([`scripts/check-doc-links.mjs`](../../scripts/check-doc-links.mjs)) fails on a broken
+relative link, a heading anchor that does not exist, a backticked repo path (`packages/...`,
+`scripts/...`, `docs/...`, `tests/...`) that does not exist, a documented `/api/health` shape that
+differs from the route, and a route count in prose that differs from `router.ts`. A link into
+`docs/audits`, `docs/plans` or `.superpowers` also fails, because those folders are not tracked.
+It only warns about environment variable names that the docs and the sources do not agree on.
+Write a path with a placeholder such as `<name>` when it is only an example.
 
 ## 3. Push and wait for CI
 

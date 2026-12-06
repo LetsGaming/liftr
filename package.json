@@ -20,6 +20,7 @@
     "db:migrate": "pnpm --filter @liftr/db migrate",
     "icons:gen": "node scripts/gen-icons.mjs",
     "i18n:check": "node scripts/i18n-check.mjs",
+    "docs:check": "node scripts/check-doc-links.mjs",
     "ingest": "pnpm --filter @liftr/ingest start",
     "bootstrap": "pnpm --filter @liftr/ingest bootstrap",
     "recompute": "pnpm --filter @liftr/server recompute",

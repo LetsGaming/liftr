@@ -47,6 +47,9 @@ jobs:
       - name: Check translations
         run: pnpm i18n:check
 
+      - name: Check documentation links
+        run: pnpm docs:check
+
       - name: Lint
         run: pnpm lint
 
