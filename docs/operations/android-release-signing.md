@@ -1,8 +1,8 @@
 # Setting up Android release signing
 
 `release.yml` (triggered by pushing a `v1.2.3`-style tag) builds an installable APK and attaches
-it to a GitHub Release. Without a keystore configured, it still builds, just **unsigned**, which
-Android will refuse to install on most devices. This guide walks through generating a keystore
+it to a GitHub Release. Without the four signing secrets the workflow fails, because an **unsigned** APK
+would be refused by Android on most devices. This guide walks through generating a keystore
 once and teaching both your local machine and GitHub Actions about it. If you've never done this
 before: it's a one-time, ~10 minute setup, and every step below is copy-pasteable.
 
@@ -69,7 +69,7 @@ gh secret set ANDROID_KEY_PASSWORD --body "<your key password>"
 
 Once all four are set, push a tag (`git tag v0.1.0 && git push origin v0.1.0`) or run the
 **Release** workflow manually from the Actions tab (`workflow_dispatch`); the build log's
-"Decode release keystore" step will no longer print the unsigned-build warning, and the resulting
+"Require the signing secrets" step will pass, and the resulting
 APK will install as an update over any previously-signed install of the app.
 
 No backend URL to configure here: the app asks for its server's address on first launch and

@@ -57,8 +57,8 @@ workflow.
 In GitHub, open Actions, choose `Release` and use "Run workflow" on `main`. The run does
 everything except the GitHub Release: the CI gate, the Docker build with the backup and restore
 rehearsal (`scripts/ci-docker-rehearsal.sh`) and the Android release build. It uploads the APK as
-a workflow artifact named `liftr-0.0.0-dev.apk`. A step warns when the signing secrets are
-missing, and the APK is then unsigned. See
+a workflow artifact named `liftr-0.0.0-dev.apk`. A step fails the run when a signing secret is
+missing, so the rehearsal shows the problem before a tag does. See
 [android-release-signing.md](../operations/android-release-signing.md).
 
 ## 5. Look at what the script would write
@@ -122,7 +122,7 @@ The workflow does not publish a Docker image. Operators build from the tagged so
 - The `Release` run is green in all four jobs.
 - The release page for `v<version>` has the file `liftr-<version>.apk`, and the body is the
   changelog section. To compare, run `node scripts/changelog-section.mjs <version>`.
-- The run shows no warning about a missing keystore, unless you meant to publish an unsigned APK.
+- The "Require the signing secrets" step passed.
 - The release asset has a digest: `gh api repos/LetsGaming/liftr/releases/latest --jq '.assets[] | {name, size, digest}'`
   prints `sha256:<64 hex>` for `liftr-<version>.apk`. GitHub adds it to every release asset by
   itself. The in-app update refuses a release without it ("This release has no checksum"), because
