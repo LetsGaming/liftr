@@ -66,6 +66,8 @@ export async function getHistoryPage(db: LiftrDb, userId: string, cursor: string
           exerciseCount,
           volumeKg,
           xp: Math.round(xp),
+          // `at` is the start. A workout counts for the day it ended.
+          endedAt: w.endedAt?.toISOString() ?? null,
           durationS: w.endedAt ? (w.endedAt.getTime() - w.startedAt.getTime()) / 1000 - w.pausedSeconds : null,
         },
       };

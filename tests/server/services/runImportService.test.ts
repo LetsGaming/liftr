@@ -92,6 +92,52 @@ describe("importRunFile", () => {
   });
 });
 
+describe("the day a run counts for", () => {
+  const days = async () => (await db.select().from(streaks)).map((r) => r.date);
+  const gpx = (timeZone?: string) => importRunFile(db, OWNER_USER_ID, "run.gpx", Buffer.from(VALID_GPX, "utf-8"), { timeZone });
+  const watch = (localDate?: string) =>
+    importHealthConnectRun(db, OWNER_USER_ID, {
+      platformId: "hc-day",
+      name: null,
+      rawWorkoutType: "RUNNING",
+      startedAt: new Date("2026-09-02T02:00:00Z"),
+      distanceM: 5000,
+      durationS: 1500,
+      points: [],
+      localDate,
+    });
+  const manual = (localDate?: string) =>
+    logManualRun(db, OWNER_USER_ID, {
+      name: null,
+      startedAt: new Date("2026-09-02T02:00:00Z"),
+      distanceM: 5000,
+      durationS: 1500,
+      activityType: "run",
+      localDate,
+    });
+
+  it("is the day of a file's start time in the device's zone", async () => {
+    await gpx("Pacific/Kiritimati"); // UTC+14: the run starts on the next day there
+    expect(await days()).toEqual(["2026-09-02"]);
+  });
+
+  it("is the UTC day of a file without a usable zone", async () => {
+    await gpx("Nowhere/Town");
+    expect(await days()).toEqual(["2026-09-01"]);
+  });
+
+  it.each([
+    ["a watch workout", watch],
+    ["a manual run", manual],
+  ])("is the stated local day of %s, and the UTC day if that is far off", async (_name, add) => {
+    await add("2026-09-01");
+    expect(await days()).toEqual(["2026-09-01"]);
+    db = createTestDb();
+    await add("2026-08-01");
+    expect(await days()).toEqual(["2026-09-02"]);
+  });
+});
+
 describe("importHealthConnectRun", () => {
   const points: HealthConnectPoint[] = [
     { t: new Date("2026-09-02T08:00:00Z"), lat: 52.52, lon: 13.405, ele: 34, hr: 140 },

@@ -1,3 +1,4 @@
+import { localDateString } from "@liftr/shared";
 import { api, apiBase, getToken } from "../lib/api";
 import { assertSecureServer } from "../lib/serverSecurity";
 import { beginEdit } from "../lib/copyInvalidation";
@@ -60,6 +61,9 @@ export async function importRunFile(file: File, fields: Record<string, string> =
   const token = getToken();
   const form = new FormData();
   // The server reads only the fields that come before the file.
+  // With it, the server finds the local day of the start time that the file holds.
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  if (timeZone) form.append("timeZone", timeZone);
   for (const [name, value] of Object.entries(fields)) form.append(name, value);
   form.append("file", file);
   const edit = beginEdit("POST", "/api/runs/import");
@@ -114,7 +118,7 @@ export function logManualRun(input: {
   plannedRouteId?: string | null;
   elevationGainM?: number | null;
 }): Promise<RunSummary> {
-  return api.post("/api/runs", input);
+  return api.post("/api/runs", { ...input, localDate: localDateString(new Date(input.startedAt)) });
 }
 
 /** Runs *do* feed rank now (see server's `services/runRankService.ts`), but deleting one still

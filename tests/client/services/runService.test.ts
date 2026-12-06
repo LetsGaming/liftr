@@ -100,7 +100,7 @@ describe("logManualRun", () => {
     const result = await logManualRun(input);
 
     expect(mockPost).toHaveBeenCalledTimes(1);
-    expect(mockPost).toHaveBeenCalledWith("/api/runs", input);
+    expect(mockPost).toHaveBeenCalledWith("/api/runs", { ...input, localDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     expect(result).toBe(created);
   });
 });
@@ -194,6 +194,34 @@ describe("importRunFile", () => {
   });
 });
 
+describe("the local day of an upload", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("sends the device's time zone with a file, as a field before it", async () => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(201, {}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await importRunFile(new File(["x"], "run.gpx"));
+
+    const form = fetchMock.mock.calls[0]![1].body as FormData;
+    expect([...form.keys()]).toEqual(["timeZone", "file"]);
+    expect(form.get("timeZone")).toBe("Europe/Berlin");
+  });
+
+  it("sends the local day of a manual run", async () => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    mockPost.mockResolvedValue({});
+    const input = { name: null, startedAt: "2026-03-09T23:30:00.000Z", distanceM: 5000, durationS: 1500 };
+
+    await logManualRun(input);
+
+    expect(mockPost).toHaveBeenCalledWith("/api/runs", { ...input, localDate: "2026-03-10" });
+  });
+});
+
 describe("submitLiveRun", () => {
   async function upload(input: Partial<Parameters<typeof submitLiveRun>[0]>) {
     const fetchMock = vi.fn().mockResolvedValue(fakeResponse(201, {}));
@@ -206,7 +234,7 @@ describe("submitLiveRun", () => {
   it("sends the name, route and clientId as fields before the file", async () => {
     const form = await upload({});
 
-    expect([...form.keys()]).toEqual(["clientId", "name", "plannedRouteId", "file"]);
+    expect([...form.keys()]).toEqual(["timeZone", "clientId", "name", "plannedRouteId", "file"]);
     expect(form.get("clientId")).toBe("client-123");
     expect(form.get("name")).toBe("Loop");
     expect(form.get("plannedRouteId")).toBe("route-1");

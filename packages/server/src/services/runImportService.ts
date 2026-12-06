@@ -2,6 +2,8 @@ import {
   cardioActivity,
   classifyHealthConnectWorkoutType,
   computeRunPlausibility,
+  creditedDay,
+  dayInTimeZone,
   runRankValue,
   summarizeRun,
   type ActivityType,
@@ -40,7 +42,8 @@ import { recomputeRunRankInTransaction } from "./runRankService.js";
  * `null` on that row forever (never defaulted to 1, which would be a silent lie about a check that
  * never ran).
  */
-function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint & { idx: number })[]) {
+/** `localDate` is the device's day at the run's start, if the client stated one. */
+function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint & { idx: number })[], localDate?: string) {
   const rankMode = cardioActivity(run.activityType).rank.mode;
   let ranked: { activityType: RankedActivityType; bucket: RankBucket; plausibility: RunPlausibilityResult } | null = null;
   if (rankMode !== "none" && run.source !== "manual" && points.length > 0) {
@@ -73,7 +76,7 @@ function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint 
         elevationGainM: finiteOrNull(run.elevationGainM),
       });
       insertRunPoints(tx, inserted.id, points);
-      creditStreak(tx, userId, run.startedAt.toISOString().slice(0, 10), "run").run();
+      creditStreak(tx, userId, creditedDay(localDate, run.startedAt), "run").run();
 
       let rankResult: RecomputeResult | null = null;
       if (ranked) {
@@ -105,6 +108,8 @@ export interface RunImportDetails {
   /** "" stands for a run without a name. Absent, the file name is the name. */
   name?: string;
   plannedRouteId?: string;
+  /** The device's IANA time zone. The client does not read the file, so it cannot state the day. */
+  timeZone?: string;
 }
 
 const NAME_MAX_LENGTH = 200;
@@ -152,6 +157,7 @@ export async function importRunFile(
       elevationGainM: summary.elevationGainM,
     },
     points.map((p, idx) => ({ ...p, idx })),
+    dayInTimeZone(startedAt, details.timeZone),
   );
 }
 
@@ -179,6 +185,7 @@ export interface HealthConnectImportInput {
   distanceM: number | null;
   durationS: number | null;
   points: HealthConnectPoint[];
+  localDate?: string;
 }
 
 /** POST /api/runs/healthconnect: native in-app import via capacitor-health. */
@@ -216,6 +223,7 @@ export async function importHealthConnectRun(db: LiftrDb, userId: string, input:
         elevationGainM: summary.elevationGainM,
       },
       rawPoints.map((p, idx) => ({ ...p, idx })),
+      input.localDate,
     );
   }
 
@@ -243,6 +251,7 @@ export async function importHealthConnectRun(db: LiftrDb, userId: string, input:
       elevationGainM: null,
     },
     [],
+    input.localDate,
   );
 }
 
@@ -258,6 +267,7 @@ export async function logManualRun(
     plannedRouteId?: string | null;
     elevationGainM?: number | null;
     activityType: ActivityType;
+    localDate?: string;
   },
 ) {
   let elevationGainM = input.elevationGainM ?? null;
@@ -283,5 +293,6 @@ export async function logManualRun(
       plannedRouteId: input.plannedRouteId ?? null,
     },
     [],
+    input.localDate,
   );
 }

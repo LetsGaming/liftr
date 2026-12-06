@@ -11,6 +11,7 @@ vi.mock("~client/lib/api", () => ({
   },
 }));
 
+import { localDateString } from "@liftr/shared";
 import { api } from "~client/lib/api";
 import { getPrs } from "~client/services/prService";
 import { getRankEvents } from "~client/services/rankEventsService";
@@ -44,7 +45,7 @@ describe.each([
   { name: "getPrs", path: "/api/prs", call: () => getPrs() },
   { name: "getRankEvents", path: "/api/rank-events", call: () => getRankEvents() },
   { name: "getXp", path: "/api/xp", call: () => getXp() },
-  { name: "getStreak", path: "/api/streak", call: () => getStreak() },
+  { name: "getStreak", path: `/api/streak?date=${localDateString()}`, call: () => getStreak() },
   { name: "getReadiness", path: "/api/readiness", call: () => getReadiness() },
   { name: "getRanks", path: "/api/ranks", call: () => getRanks() },
   { name: "getOverallRank", path: "/api/overall-rank", call: () => getOverallRank() },

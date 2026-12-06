@@ -92,3 +92,19 @@ describe("getHistoryPage", () => {
     expect(Number.isNaN(item?.meta.xp)).toBe(false);
   });
 });
+
+describe("getHistoryPage: workout end", () => {
+  it("states when each workout ended", async () => {
+    await db.insert(workouts).values({
+      userId: OWNER_USER_ID,
+      clientId: "w-night",
+      startedAt: new Date("2026-09-01T23:30:00Z"),
+      endedAt: new Date("2026-09-02T00:30:00Z"),
+      pausedSeconds: 0,
+    });
+
+    const page = await getHistoryPage(db, OWNER_USER_ID, undefined, 20);
+
+    expect(page.items[0]!.meta.endedAt).toBe("2026-09-02T00:30:00.000Z");
+  });
+});

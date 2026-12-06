@@ -1,3 +1,4 @@
+import { localDateString } from "@liftr/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~client/lib/offlineCopy", () => import("../helpers/noOfflineCopy"));
@@ -60,8 +61,18 @@ describe("saveProfile", () => {
     const result = await saveProfile(input);
 
     expect(mockPut).toHaveBeenCalledTimes(1);
-    expect(mockPut).toHaveBeenCalledWith("/api/settings/profile", input);
+    expect(mockPut).toHaveBeenCalledWith("/api/settings/profile", { ...input, localDate: localDateString() });
     expect(result).toBe(saved);
+  });
+});
+
+describe("saveProfile without a weight", () => {
+  it("sends no local day", async () => {
+    mockPut.mockResolvedValue({});
+
+    await saveProfile({ workoutsPerWeek: 3 });
+
+    expect(mockPut).toHaveBeenCalledWith("/api/settings/profile", { workoutsPerWeek: 3 });
   });
 });
 

@@ -23,8 +23,8 @@ describe("GET /api/streak", () => {
 
   const credit = (...dates: string[]) =>
     db.insert(streaks).values(dates.map((date) => ({ userId: OWNER_USER_ID, date, kind: "workout" as const })));
-  const get = async () => {
-    const res = await app.inject({ method: "GET", url: "/api/streak" });
+  const get = async (query = "") => {
+    const res = await app.inject({ method: "GET", url: `/api/streak${query}` });
     expect(res.statusCode).toBe(200);
     return res.json();
   };
@@ -49,5 +49,24 @@ describe("GET /api/streak", () => {
     await credit("2026-03-09", "2026-03-10");
 
     expect((await get()).streak).toBe(2);
+  });
+
+  describe("with the client's date", () => {
+    beforeEach(async () => {
+      // Tuesday in UTC, still Monday west of it. At 7 per week every finished rest day ends the streak.
+      vi.setSystemTime(new Date("2026-03-10T02:00:00Z"));
+      await db.insert(settings).values({ userId: OWNER_USER_ID, key: "profile", value: JSON.stringify({ workoutsPerWeek: 7 }) });
+      await credit("2026-03-08");
+    });
+
+    it("does not treat the unfinished local day as a rest day", async () => {
+      expect((await get("?date=2026-03-09")).streak).toBe(1);
+    });
+
+    it("keeps the server's own day without a date or with an unusable one", async () => {
+      for (const query of ["", "?date=2026-03-01", "?date=soon", "?date=2026-03-09&date=2026-03-09"]) {
+        expect((await get(query)).streak, query).toBe(0);
+      }
+    });
   });
 });

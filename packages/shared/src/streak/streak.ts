@@ -5,7 +5,7 @@
  */
 export interface StreakResult {
   streak: number;
-  /** Rest days that the current week still allows. */
+  /** Rest days that the current week still allows, never more than it has days left. */
   tokensRemaining: number;
 }
 
@@ -70,5 +70,7 @@ export function computeStreak(activityDates: Set<string>, now: Date = new Date()
   rest(previous + 1, today - 1);
 
   const used = streak > 0 && weekNumber(today) === week ? restInWeek : 0;
-  return { streak, tokensRemaining: allowance - used };
+  // From today to Sunday, without today once it is trained.
+  const daysLeft = (weekNumber(today) + 1) * 7 - 3 - today - (previous === today ? 1 : 0);
+  return { streak, tokensRemaining: Math.min(allowance - used, daysLeft) };
 }

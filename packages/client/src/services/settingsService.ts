@@ -1,3 +1,4 @@
+import { localDateString } from "@liftr/shared";
 import { api } from "../lib/api";
 import { getWithCopy, writeThroughCopy } from "../lib/offlineCopy";
 
@@ -25,7 +26,8 @@ export function getProfile(): Promise<Profile | null> {
 
 export function saveProfile(input: ProfileInput): Promise<Profile> {
   // Writing the answer through matters here: without a profile, the onboarding appears again.
-  return writeThroughCopy(PROFILE_PATH, () => api.put<Profile>(PROFILE_PATH, input));
+  const body = input.currentWeightKg === undefined ? input : { ...input, localDate: localDateString() };
+  return writeThroughCopy(PROFILE_PATH, () => api.put<Profile>(PROFILE_PATH, body));
 }
 
 export async function getOwnedEquipment(): Promise<string[] | null> {

@@ -350,7 +350,7 @@ Response `200`:
     id: string;
     at: Date;
     title: string | null;
-    meta: Record<string, unknown>;
+    meta: Record<string, unknown>; // a workout's meta includes `endedAt`; `at` is its start
   }>;
   nextCursor: string | null;
 }
@@ -871,6 +871,9 @@ fields, all optional, which must come **before** the file part:
   the file name is the name.
 - `plannedRouteId`: links the run to a planned route. An unknown or foreign id stores the run
   without a link.
+- `timeZone`: the device's IANA time zone, for the
+  [day the run counts for](../concepts/xp-and-streaks.md#which-day-an-activity-counts-for). The
+  web and Android file import sends it too.
 
 Limits: 10 MiB per file, one file, 10 fields of
 1024 bytes, and 100000 track points in the file. The server ignores a second file and any field
@@ -921,6 +924,7 @@ Request body:
     ele?: number | null;
     hr?: number | null;
   }>;                     // defaults to []
+  localDate?: string;    // "YYYY-MM-DD", the device's day at the run's start
 }
 ```
 
@@ -957,6 +961,7 @@ Request body:
   plannedRouteId?: string | null; // links this run back to a planned route (see Planned Routes below)
   elevationGainM?: number | null; // manual entry has no GPS track to derive this from, so it's taken as-is
   activityType?: "run" | "walk" | "hike" | "other"; // defaults to "run"
+  localDate?: string;             // "YYYY-MM-DD", the device's day at startedAt
 }
 ```
 
@@ -998,6 +1003,7 @@ Partial<{
   workoutsPerWeek?: number;        // int, 1-14
   // Convenience only, not itself part of the stored/returned profile:
   currentWeightKg?: number;        // positive, <=400; also upserts today's bodyweightLogs entry
+  localDate?: string;              // "YYYY-MM-DD", the client's today: the date of that entry
 }
 ```
 `PUT` **merges** into the existing profile rather than replacing it wholesale. Response `200`:
@@ -1037,6 +1043,9 @@ Source: [`packages/server/src/routes/streak.ts`](../../packages/server/src/route
 Tests: [`tests/server/routes/streak.test.ts`](../../tests/server/routes/streak.test.ts)
 
 ### `GET /api/streak`
+Query: `date?: string` (`"YYYY-MM-DD"`, the client's local today; ignored when it is more than one
+day from the UTC date).
+
 Current streak and the rest days that the current week still allows (`tokensRemaining`). The
 allowance comes from the training profile's `workoutsPerWeek`; the rules and the meaning of "today"
 are in [xp-and-streaks.md](../concepts/xp-and-streaks.md#streaks-and-the-weekly-rest-allowance).

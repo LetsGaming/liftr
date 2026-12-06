@@ -62,3 +62,11 @@ describe("syncItemSchema: finish_workout localDate", () => {
     expect(syncItemSchema.safeParse(item({})).success).toBe(true);
   });
 });
+
+describe("syncItemSchema: finish_workout with an unusable localDate", () => {
+  it.each([null, 20260310, {}])("drops %j and keeps the finish", (localDate) => {
+    const parsed = syncItemSchema.parse(finish({ localDate }));
+    expect(parsed.payload).toMatchObject({ workoutId: "w-1" });
+    expect((parsed.payload as { localDate?: string }).localDate).toBeUndefined();
+  });
+});

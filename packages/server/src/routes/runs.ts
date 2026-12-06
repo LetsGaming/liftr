@@ -1,4 +1,4 @@
-import { RUN_LIMITS } from "@liftr/shared";
+import { localDateSchema, RUN_LIMITS } from "@liftr/shared";
 import { z } from "zod";
 import type { AppDb } from "../db.js";
 import { NotFoundError } from "../lib/errors.js";
@@ -30,6 +30,7 @@ const manualRunInput = z.object({
   plannedRouteId: z.string().nullable().optional(),
   elevationGainM: boundedNumber(RUN_LIMITS.elevationMinM, RUN_LIMITS.elevationMaxM).nullable().optional(),
   activityType: activityTypeSchema.default("run"),
+  localDate: localDateSchema,
 });
 
 const healthConnectPointSchema = z.object({
@@ -61,6 +62,7 @@ export const healthConnectRunInput = z.object({
   distanceM: boundedNumber(RUN_LIMITS.distanceMinM, RUN_LIMITS.importDistanceMaxM).optional(),
   durationS: boundedNumber(0, RUN_LIMITS.durationMaxS).positive().optional(),
   points: z.array(healthConnectPointSchema).max(RUN_LIMITS.pointsMax).default([]),
+  localDate: localDateSchema,
 });
 
 /** A long watch route is far larger than the app-wide body limit. */
@@ -71,6 +73,7 @@ const importFields = z.object({
   clientId: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
   name: z.string().optional(),
   plannedRouteId: z.string().min(1).optional(),
+  timeZone: z.string().optional(),
 });
 
 /** The values of the multipart text fields. A repeated field counts as absent. */
@@ -176,6 +179,7 @@ export function registerRunRoutes(app: ZodFastifyInstance, db: AppDb) {
           distanceM: req.body.distanceM ?? null,
           durationS: req.body.durationS ?? null,
           points: req.body.points,
+          localDate: req.body.localDate,
         });
       } catch (err) {
         if (err instanceof RunParseError) {
@@ -220,6 +224,7 @@ export function registerRunRoutes(app: ZodFastifyInstance, db: AppDb) {
       plannedRouteId: req.body.plannedRouteId ?? null,
       elevationGainM: req.body.elevationGainM ?? null,
       activityType: req.body.activityType,
+      localDate: req.body.localDate,
     });
     reply.code(201);
     return run;

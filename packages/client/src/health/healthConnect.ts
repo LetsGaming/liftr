@@ -15,7 +15,7 @@
  * no trace anywhere. `syncLog.ts` persists these reports client-side (a skipped workout never
  * reaches the server, so there's nothing for a server-side log to show).
  */
-import { RUN_LIMITS } from "@liftr/shared";
+import { localDateString, RUN_LIMITS } from "@liftr/shared";
 import { Health } from "capacitor-health";
 import { ApiError, api } from "../lib/api";
 import { serverErrorMessage } from "../lib/errorMessages";
@@ -410,6 +410,8 @@ async function runImport(trigger: SyncTrigger): Promise<HealthConnectImportResul
         body.durationS = workout.duration;
         body.startedAt = workout.startDate;
       }
+      // The server takes the start of the run from the first point, if there is one.
+      body.localDate = localDateString(new Date(points[0]?.t ?? workout.startDate));
       // Each further upload could wait for the full timeout again.
       if (unreachable) throw unreachable;
       const run = await api.post<{ id: string }>("/api/runs/healthconnect", body, { timeoutMs: UPLOAD_TIMEOUT_MS });

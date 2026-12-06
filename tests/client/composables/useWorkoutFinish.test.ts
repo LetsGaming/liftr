@@ -189,6 +189,33 @@ describe("useWorkoutFinish: streakDays", () => {
   });
 });
 
+describe("useWorkoutFinish: streakDays and the end day", () => {
+  const activeDays = (result: ReturnType<typeof useWorkoutFinish>) => result.streakDays.value.map((d) => d.active);
+
+  it("marks the day a workout ended, not the day it started", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 8, 7, 12));
+    try {
+      const { stores, historyStore } = makeStores();
+      const meta = { endedAt: new Date(2026, 8, 6, 0, 30).toISOString() };
+      historyStore.items = [{ kind: "workout", at: new Date(2026, 8, 5, 23, 30).toISOString(), meta } as { kind: string; at: string }];
+
+      expect(activeDays(useWorkoutFinish(stores, noMuscles, nameFn))).toEqual([false, false, false, false, false, true, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("marks the day of the finish, which the loaded history does not hold yet", async () => {
+    const { stores } = makeStores();
+    const result = useWorkoutFinish(stores, noMuscles, nameFn);
+
+    await result.finishWorkout();
+
+    expect(activeDays(result)[6]).toBe(true);
+  });
+});
+
 describe("useWorkoutFinish: finishWorkout", () => {
   it("aggregates volume/set-count/duration and snapshots the exercises actually logged", async () => {
     const { stores, activeWorkoutStore } = makeStores({

@@ -2,6 +2,7 @@
  * Wire format of POST /api/sync, shared by the client outbox and the server route.
  */
 import { z } from "zod";
+import { localDateSchema } from "../streak/day.js";
 
 /** Finite, bounded number: the standard shape for any client-supplied numeric input that flows
  *  into math (XP/level/pace calculations etc). Plain `.positive()`/`.min()` alone still let
@@ -67,9 +68,8 @@ const finishWorkoutPayload = z.object({
   // Workout-level notes: see activeWorkoutStore.ts's finish(). Rides the same offline-safe
   // outbox path rather than a second online-only PATCH call bolted onto the finish flow.
   notes: z.string().max(500).nullable().optional(),
-  // The device's own calendar day at endedAt. Not checked here for the same reason as
-  // pausedSeconds: creditedDay() ignores an implausible value.
-  localDate: z.string().optional(),
+  // The device's own calendar day at endedAt.
+  localDate: localDateSchema,
 });
 
 /**

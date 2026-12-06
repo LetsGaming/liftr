@@ -1,3 +1,4 @@
+import { localDateString } from "@liftr/shared";
 import { getWithCopy } from "../lib/offlineCopy";
 
 export interface StreakStatus {
@@ -6,5 +7,5 @@ export interface StreakStatus {
 }
 
 export function getStreak(): Promise<StreakStatus> {
-  return getWithCopy<StreakStatus>("/api/streak");
+  return getWithCopy<StreakStatus>("/api/streak", `/api/streak?date=${localDateString()}`);
 }

@@ -2,5 +2,5 @@
  *  tests/client/lib/offlineCopy.test.ts covers the copy itself. */
 import { api } from "~client/lib/api";
 
-export const getWithCopy = <T>(path: string) => api.get<T>(path);
+export const getWithCopy = <T>(path: string, requestPath = path) => api.get<T>(requestPath);
 export const writeThroughCopy = <T>(_path: string, write: () => Promise<T>) => write();

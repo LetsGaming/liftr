@@ -55,6 +55,17 @@ describe("settings routes", () => {
       expect(row?.weightKg).toBe(82.5);
     });
 
+    it("logs the weight on the client's local day and does not store that day in the profile", async () => {
+      const localDate = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+      const res = await app.inject({ method: "PUT", url: "/api/settings/profile", payload: { currentWeightKg: 80, localDate } });
+
+      expect(res.statusCode).toBe(200);
+      expect((await db.query.bodyweightLogs.findMany()).map((r) => r.date)).toEqual([localDate]);
+      expect((await app.inject({ method: "GET", url: "/api/settings/profile" })).json()).toEqual({});
+      const stored = await db.query.settings.findFirst();
+      expect(stored?.value).toBe("{}");
+    });
+
     it("rejects a birthYear before 1900 with the real 400 shape", async () => {
       const res = await app.inject({ method: "PUT", url: "/api/settings/profile", payload: { birthYear: 1800 } });
 

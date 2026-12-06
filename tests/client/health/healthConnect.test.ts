@@ -152,6 +152,23 @@ describe("importNewHealthConnectWorkouts", () => {
     expect(localStorage.getItem("liftr.healthconnect.lastCheck|scope-1")).toBeTruthy();
   });
 
+  it("sends the local day of the run's own start", async () => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    queryWorkoutsMock.mockResolvedValue({
+      workouts: [
+        workout({ id: "hc-route", route: [{ timestamp: "2026-09-19T22:30:00.000Z", lat: 52.5, lng: 13.4 }] }),
+        workout({ id: "hc-total", route: [], startDate: "2026-09-17T22:30:00.000Z", duration: 1800, distance: 5000 }),
+      ],
+    });
+    apiPostMock.mockResolvedValue({ id: "run-1" });
+    const { importNewHealthConnectWorkouts } = await import("~client/health/healthConnect");
+
+    await importNewHealthConnectWorkouts();
+
+    expect(apiPostMock.mock.calls.map(([, body]) => (body as { localDate: string }).localDate)).toEqual(["2026-09-20", "2026-09-18"]);
+    vi.unstubAllEnvs();
+  });
+
   it("coerces a stringified altitude from the native bridge to a number", async () => {
     queryWorkoutsMock.mockResolvedValue({
       workouts: [

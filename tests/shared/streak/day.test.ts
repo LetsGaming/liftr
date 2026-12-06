@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { creditedDay, localDateString } from "@liftr/shared";
+import { creditedDay, dayInTimeZone, localDateString } from "@liftr/shared";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -27,5 +27,19 @@ describe("creditedDay", () => {
     for (const local of [undefined, "2026-03-03", "2026-02-27", "yesterday", ""]) {
       expect(creditedDay(local, instant), String(local)).toBe("2026-03-01");
     }
+  });
+});
+
+describe("dayInTimeZone", () => {
+  const instant = new Date("2026-03-09T23:30:00Z");
+
+  it("gives the day of the instant in that zone", () => {
+    expect(dayInTimeZone(instant, "Europe/Berlin")).toBe("2026-03-10");
+    expect(dayInTimeZone(instant, "America/New_York")).toBe("2026-03-09");
+  });
+
+  it("gives nothing without a zone or with an unknown one", () => {
+    expect(dayInTimeZone(instant, undefined)).toBeUndefined();
+    expect(dayInTimeZone(instant, "Nowhere/Town")).toBeUndefined();
   });
 });

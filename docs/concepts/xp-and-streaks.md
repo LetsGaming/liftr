@@ -181,7 +181,15 @@ week has too many of them.
    a restart, the days before it cost nothing, and that week still has the full allowance.
 5. Today is not over, so it is never a rest day. The current week counts only the days before
    today: it keeps the streak until those rest days are more than the allowance.
-6. The result's `tokensRemaining` is the number of rest days that the current week still allows.
+6. The result's `tokensRemaining` is the number of rest days that the current week still allows. It
+   is never more than the days that the week has left: today until it is active, and the days after
+   it. A Sunday with activity gives 0.
+
+The streak has no stored state. Every read applies the current allowance to the whole history, so a
+change of the workouts per week judges all past weeks again: a higher number can end a streak at
+once, and a lower number can make an earlier, longer streak count again. Activity that arrives late
+(a queued workout, an imported file) can also close a gap that had ended a streak. Stored
+consistency bonuses do not change.
 
 The allowance is per week, not per gap. At 3 per week, 4 rest days at the end of one week and 4 at
 the start of the next are a gap of 8 days that keeps the streak. A week without any activity always
@@ -196,17 +204,27 @@ ends it.
 
 ### Which day an activity counts for
 
-A finished workout counts for the **local day of the device**. The client sends it as `localDate`
-with `finish_workout`. `creditedDay` in `packages/shared/src/streak/day.ts` accepts it when it is at
-most one day away from the UTC date of `endedAt`. Without it (older clients and items queued by
-them), or with any other value, the UTC date counts.
+Activity counts for the **local day of the device**. A workout counts for the day it ended, a run
+for the day it started.
 
-A run counts for the UTC date of its start time.
+| Request | What the client states |
+|---|---|
+| `finish_workout` sync item | `localDate` of `endedAt` |
+| `POST /api/runs` (manual) | `localDate` of `startedAt` |
+| `POST /api/runs/healthconnect` | `localDate` of the first route point, else of `startedAt` |
+| `POST /api/runs/import` (files and live runs) | `timeZone`: the client does not read the file, so the server finds the day of the start time in that zone |
+| `PUT /api/settings/profile` with a weight | `localDate` of today, for the bodyweight entry |
+| `GET /api/streak?date=` | today |
 
-`GET /api/streak` knows only the server's clock. Its "today" is the UTC date, or the next day when
-an activity already has that date (a user east of UTC). West of UTC, the server can start a new day
-some hours early, so the streak can show as ended in that time although the local day is not over.
-The next activity on that local day brings it back.
+`creditedDay` in `packages/shared/src/streak/day.ts` accepts a stated day when it is at most one day
+away from the UTC date of the same instant. Without it (older clients and items queued by them), or
+with any other value, the UTC date counts. An unusable value never rejects the request.
+
+Without a usable `date`, `GET /api/streak` takes the UTC date as today, or the next day when an
+activity already has that date. West of UTC, such an older client can then see a streak as ended
+some hours before its local day is over.
+
+Activity stored by earlier versions keeps its UTC date.
 
 ## How it all connects at finish time
 

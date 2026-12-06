@@ -6,6 +6,7 @@
  * identity, so a plain k/v row per key still models it with no schema change needed.
  */
 import type { LiftrDb } from "@liftr/db";
+import { creditedDay, localDateSchema } from "@liftr/shared";
 import { z } from "zod";
 import { upsertBodyweightLog } from "../repositories/bodyweightRepository.js";
 import { readJsonSetting, writeJsonSetting } from "../repositories/settingsRepository.js";
@@ -25,9 +26,11 @@ const profileInput = z.object({
   /** Convenience: also upserts today's bodyweightLogs entry (same field rankEngine.ts reads
    *  for load_ratio ranks): the onboarding guide asks for weight once, not twice. */
   currentWeightKg: z.number().positive().max(400).optional(),
+  /** The day of that weight on the client. */
+  localDate: localDateSchema,
 });
 export type ProfileInput = z.infer<typeof profileInput>;
-export type Profile = Omit<ProfileInput, "currentWeightKg">;
+export type Profile = Omit<ProfileInput, "currentWeightKg" | "localDate">;
 
 const profileResponse = z
   .object({
@@ -76,14 +79,14 @@ export function registerSettingsRoutes(app: ZodFastifyInstance, db: LiftrDb) {
     "/api/settings/profile",
     { schema: { body: profileInput, response: { 200: profileResponse } } },
     async (req) => {
-      const { currentWeightKg, ...profile } = req.body;
+      const { currentWeightKg, localDate, ...profile } = req.body;
 
       const existing = await readJsonSetting<Profile>(db, req.userId, PROFILE_KEY);
       const merged: Profile = { ...existing, ...profile };
       await writeJsonSetting(db, req.userId, PROFILE_KEY, merged);
 
       if (currentWeightKg != null) {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = creditedDay(localDate, new Date());
         await upsertBodyweightLog(db, req.userId, today, currentWeightKg);
       }
 

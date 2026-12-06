@@ -227,6 +227,23 @@ describe("offline copy after a change", () => {
     }
   });
 
+  it("the streak copy of one day is still shown on the next day, and an edit still drops it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 2, 9, 12));
+    await getStreak();
+    expect(fetch).toHaveBeenLastCalledWith("/api/streak?date=2026-03-09", expect.anything());
+    vi.setSystemTime(new Date(2026, 2, 10, 12));
+    offline();
+
+    expect(await getStreak()).toMatchObject({ marker: "first" });
+    expect(fetch).toHaveBeenLastCalledWith("/api/streak?date=2026-03-10", expect.anything());
+
+    online("after");
+    await saveProfile({ workoutsPerWeek: 3 });
+    offline();
+    await expect(getStreak()).rejects.toThrow("Failed to fetch");
+  });
+
   /** Answers a GET only when the test says so, and everything else at once. */
   const holdReads = (writeAnswer: unknown = { marker: "written" }) => {
     const held: ((response: Response) => void)[] = [];

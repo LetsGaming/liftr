@@ -48,7 +48,7 @@ describe("computeStreak", () => {
   it("allows 7 minus workoutsPerWeek rest days in a week and breaks on the next one", () => {
     const dates = [day(0, MON), day(0, SAT)];
     expect(streakOn(dates, day(0, SUN), 3)).toEqual({ streak: 2, tokensRemaining: 0 });
-    expect(streakOn([day(0, MON), day(0, SUN)], day(0, SUN), 3)).toEqual({ streak: 1, tokensRemaining: 4 });
+    expect(streakOn([day(0, MON), day(0, SUN)], day(0, SUN), 3)).toEqual({ streak: 1, tokensRemaining: 0 });
   });
 
   it("refills the allowance on Monday", () => {
@@ -76,18 +76,27 @@ describe("computeStreak", () => {
   });
 
   it("does not count the days before the first activity in the first week", () => {
-    expect(streakOn([day(0, FRI), day(0, SUN)], day(0, SUN), 5)).toEqual({ streak: 2, tokensRemaining: 1 });
+    expect(streakOn([day(0, FRI), day(0, SUN)], day(0, SUN), 5)).toEqual({ streak: 2, tokensRemaining: 0 });
+    expect(streakOn([day(0, FRI)], day(0, SAT), 5)).toEqual({ streak: 1, tokensRemaining: 2 });
   });
 
   it("does not count the days before a restart in the week of the restart", () => {
     const dates = [day(0, MON), day(2, FRI), day(2, SUN)];
-    expect(streakOn(dates, day(2, SUN), 5)).toEqual({ streak: 2, tokensRemaining: 1 });
+    expect(streakOn(dates, day(2, SUN), 5)).toEqual({ streak: 2, tokensRemaining: 0 });
   });
 
   it("keeps the streak in an unfinished week until its allowance is used up", () => {
     const dates = monWedFri(0);
     expect(streakOn(dates, day(1, FRI), 3)).toEqual({ streak: 3, tokensRemaining: 0 });
-    expect(streakOn(dates, day(1, SAT), 3)).toEqual({ streak: 0, tokensRemaining: 4 });
+    expect(streakOn(dates, day(1, SAT), 3)).toEqual({ streak: 0, tokensRemaining: 2 });
+  });
+
+  it("never allows more rest days than the week has left", () => {
+    // today is trained: only the days after it can still be rest days
+    expect(streakOn([day(0, SAT)], day(0, SAT), 3).tokensRemaining).toBe(1);
+    expect(streakOn([day(0, SUN)], day(0, SUN), 3).tokensRemaining).toBe(0);
+    // today is not trained yet, so it can still be one
+    expect(streakOn([day(0, SAT)], day(0, SUN), 3).tokensRemaining).toBe(1);
   });
 
   it("ignores activity dated after today", () => {

@@ -33,6 +33,35 @@ const validGpx = `<?xml version="1.0"?>
 <trkpt lat="52.001" lon="13.001"><ele>35</ele><time>2026-01-01T10:01:00Z</time></trkpt>
 </trkseg></trk></gpx>`;
 
+describe("run routes: the local day", () => {
+  it("passes it on from all three upload requests", async () => {
+    const { app, db } = await createTestApp();
+    await app.register(multipart, { limits: MULTIPART_LIMITS });
+    registerRunRoutes(app, db);
+
+    const run = { distanceM: 3000, durationS: 900 };
+    const manual = await app.inject({
+      method: "POST",
+      url: "/api/runs",
+      payload: { ...run, startedAt: "2026-01-02T02:00:00Z", localDate: "2026-01-01" },
+    });
+    const watch = await app.inject({
+      method: "POST",
+      url: "/api/runs/healthconnect",
+      payload: { ...run, platformId: "hc-day", workoutType: "RUNNING", startedAt: "2026-01-05T02:00:00Z", localDate: "2026-01-04" },
+    });
+    // the file starts at 10:00 UTC on 2026-01-01, which is already 2026-01-02 at UTC+14
+    const { body, headers } = buildMultipart([
+      { name: "timeZone", value: "Pacific/Kiritimati" },
+      { name: "file", value: validGpx, filename: "run.gpx", contentType: "application/gpx+xml" },
+    ]);
+    const file = await app.inject({ method: "POST", url: "/api/runs/import", payload: body, headers });
+
+    expect([manual.statusCode, watch.statusCode, file.statusCode]).toEqual([201, 200, 201]);
+    expect((await db.query.streaks.findMany()).map((s) => s.date).sort()).toEqual(["2026-01-01", "2026-01-02", "2026-01-04"]);
+  });
+});
+
 async function seedRun(db: LiftrDb, overrides: Partial<typeof runs.$inferInsert> = {}) {
   const [row] = await db
     .insert(runs)

@@ -5,7 +5,7 @@
  * mixing session orchestration, sharing, mesocycle UI, and this finish flow together.
  */
 import { computed, ref, watch, type ComputedRef } from "vue";
-import { computeSetXp, type Tier } from "@liftr/shared";
+import { localDateString, computeSetXp, type Tier } from "@liftr/shared";
 import { buildRoutineUpdate, findRoutineBeats, type RoutineBeat } from "./useRoutineBeat";
 import { t } from "../i18n";
 import type { useActiveWorkoutStore, ActiveExercise } from "../stores/activeWorkoutStore";
@@ -169,17 +169,23 @@ export function useWorkoutFinish(
     }
   }
 
-  /** Last 7 calendar days, oldest first, marked active from whatever history is already loaded.
-   *  Deliberately simple ("a workout happened that day"), not a full re-derivation of
-   *  streak.ts's protection-token walk (that number is computed server-side and shown as-is);
-   *  good enough to draw the week's shape. */
+  const finishedDay = ref<string | null>(null);
+
+  /** Last 7 calendar days, oldest first. A day is active if a workout of the loaded history ended
+   *  on it, or the workout just finished, which that history does not hold yet. Runs and the
+   *  streak's rules are not shown here: the streak number comes from the server. */
   const streakDays = computed<StreakDay[]>(() => {
-    const activeDates = new Set(historyStore.items.filter((i) => i.kind === "workout").map((i) => new Date(i.at).toDateString()));
+    const activeDates = new Set(
+      historyStore.items
+        .filter((i) => i.kind === "workout")
+        .map((i) => localDateString(new Date((i.meta?.endedAt as string | undefined) ?? i.at))),
+    );
+    if (finishedDay.value) activeDates.add(finishedDay.value);
     const today = new Date();
     return Array.from({ length: 7 }, (_, idx) => {
       const d = new Date(today);
       d.setDate(d.getDate() - (6 - idx));
-      return { label: DAY_ABBR[d.getDay()]!, active: activeDates.has(d.toDateString()) };
+      return { label: DAY_ABBR[d.getDay()]!, active: activeDates.has(localDateString(d)) };
     });
   });
 
@@ -224,7 +230,9 @@ export function useWorkoutFinish(
     // known before finishedSummary is set below. Setting finishedSummary first and populating
     // sessionRankUps afterward would race FinishSequence's onMounted, which decides whether to
     // show the "Rangaufstiege" beat the instant it mounts.
+    const endDay = localDateString();
     const finishResult = await store.finish();
+    finishedDay.value = endDay;
     const ranks = finishResult.ranks;
     consistencyBonusXp.value = finishResult.consistencyBonusXp;
     varietyBonusXp.value = finishResult.varietyBonusXp;

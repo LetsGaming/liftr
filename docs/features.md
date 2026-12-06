@@ -64,8 +64,9 @@ XP is deliberately "flavour on top" of rank, not a second competing progression 
   once (day one pins to level 1; XP requirements grow non-linearly from there).
 - **Consistency and variety bonuses**: one-time-per-session XP for showing up regularly and for
   training a muscle group you haven't hit recently, on top of per-set XP.
-- **Streaks that forgive a missed day** rather than resetting to zero: the design goal is
-  protecting motivation, not punishing a single skipped Tuesday.
+- **Streaks that allow the rest days of your own weekly plan**: each week from Monday to Sunday
+  allows 7 minus your workouts per week, so a planned rest day never resets the streak
+  ([rules](concepts/xp-and-streaks.md#streaks-and-the-weekly-rest-allowance)).
 - A discounted-XP path for plausibility-flagged sessions (see above), so implausible sessions
   still earn *something*, just progressively less, never zero.
 

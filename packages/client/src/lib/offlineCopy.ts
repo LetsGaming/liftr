@@ -18,13 +18,15 @@ const copyKey = (scope: string, path: string) => `${scope}|${path}`;
 
 const store = (scope: string, path: string, value: unknown) => saveResponseCopy(copyKey(scope, path), value).catch(() => {});
 
-export async function getWithCopy<T>(path: string): Promise<T> {
+/** `path` names the copy. `requestPath` is for a query that must not split the copies, for example
+ *  today's date. */
+export async function getWithCopy<T>(path: string, requestPath = path): Promise<T> {
   const scope = currentScope();
-  if (!scope) return api.get<T>(path);
+  if (!scope) return api.get<T>(requestPath);
 
   const token = getToken();
   const mark = readMark();
-  const fresh = api.get<T>(path).then(async (value) => {
+  const fresh = api.get<T>(requestPath).then(async (value) => {
     if (getToken() === token && !editedSince(path, mark)) await store(scope, path, value);
     return value;
   });
