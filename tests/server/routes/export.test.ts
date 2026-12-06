@@ -131,20 +131,24 @@ describe("export limits", () => {
   });
 
   it("answers 413 before the first byte when the history needs more files than a plain zip holds", async () => {
+    // One seed run with one point, copied 65500 times by two SQL statements. Inserting that many rows
+    // through the query builder took longer than the 5 s test limit on a loaded machine.
     const startedAt = new Date("2026-09-01T10:00:00Z");
-    for (let i = 0; i < 65500; i += 1000) {
-      const rows = Array.from({ length: 1000 }, (_, j) => ({
-        id: `big-${i + j}`,
-        userId: OWNER_USER_ID,
-        source: "gpx" as const,
-        startedAt,
-        distanceM: 1000,
-        durationS: 300,
-        clientId: `big-${i + j}`,
-      }));
-      await db.insert(runs).values(rows);
-      await db.insert(runPoints).values(rows.map((r) => ({ runId: r.id, idx: 0, t: startedAt, lat: 48, lon: 11 })));
-    }
+    await db.insert(runs).values({
+      id: "seed", userId: OWNER_USER_ID, source: "gpx", startedAt, distanceM: 1000, durationS: 300, clientId: "seed",
+    });
+    await db.insert(runPoints).values({ runId: "seed", idx: 0, t: startedAt, lat: 48, lon: 11 });
+    const copy = (table: string, replaced: Record<string, string>) => {
+      const cols = (db.$client.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name);
+      const select = cols.map((c) => replaced[c] ?? c).join(", ");
+      db.$client.exec(
+        `INSERT INTO ${table} (${cols.join(", ")}) SELECT ${select} FROM ${table}, ` +
+          "(WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 65500) SELECT i FROM n) " +
+          "WHERE " + (table === "runs" ? "id" : "run_id") + " = 'seed'",
+      );
+    };
+    copy("runs", { id: "'big-' || i", client_id: "'big-' || i" });
+    copy("run_points", { run_id: "'big-' || i" });
 
     const res = await app.inject({ method: "GET", url: "/api/export.zip" });
 

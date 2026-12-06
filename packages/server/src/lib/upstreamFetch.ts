@@ -24,7 +24,7 @@ export function buildUserAgent(version: string, contact: string | undefined): st
 
 export class UpstreamError extends Error {
   constructor(
-    readonly kind: "not_found" | "not_modified" | "unavailable" | "rejected",
+    readonly kind: "not_found" | "not_modified" | "unavailable" | "rejected" | "busy",
     readonly status?: number,
   ) {
     super(`upstream ${kind}${status ? ` ${status}` : ""}`);
@@ -138,20 +138,24 @@ export function createLimiter(max: number, maxQueue = 200, waitMs = 8_000) {
   const waiting: Array<{ user: string; start: () => void }> = [];
   return async function run<T>(task: () => Promise<T>, user = ""): Promise<T> {
     if (active >= max) {
-      if (waiting.length >= maxQueue) throw new UpstreamError("unavailable", 503);
+      if (waiting.length >= maxQueue) throw new UpstreamError("busy", 503);
       await new Promise<void>((resolve, reject) => {
-        const entry = { user, start: () => (clearTimeout(timer), resolve()) };
+        const entry = {
+          user,
+          // The turn is taken at the handoff, so the next release already sees it.
+          start: () => (clearTimeout(timer), lastServed.set(user, ++turn), resolve()),
+        };
         const timer = setTimeout(() => {
           const at = waiting.indexOf(entry);
           if (at >= 0) waiting.splice(at, 1);
-          reject(new UpstreamError("unavailable", 503));
+          reject(new UpstreamError("busy", 503));
         }, waitMs);
         waiting.push(entry);
       });
     } else {
       active++;
+      lastServed.set(user, ++turn);
     }
-    lastServed.set(user, ++turn);
     try {
       return await task();
     } finally {
@@ -166,8 +170,10 @@ export function createLimiter(max: number, maxQueue = 200, waitMs = 8_000) {
 }
 
 /** Caps how many uncached upstream fetches start in a minute: one budget per user and one for all
- *  users. A fixed one minute window is enough here. */
-export function createFetchBudget(perUser: number, global: number, now: () => number) {
+ *  users. A user may always make its first `floor` fetches of a window, even when the budget of all
+ *  users is spent, so a few heavy users cannot lock out everyone else. A fixed one minute window is
+ *  enough here. */
+export function createFetchBudget(perUser: number, global: number, floor: number, now: () => number) {
   let windowStart = now();
   let total = 0;
   const users = new Map<string, number>();
@@ -179,7 +185,7 @@ export function createFetchBudget(perUser: number, global: number, now: () => nu
         users.clear();
       }
       const mine = users.get(user) ?? 0;
-      if (total >= global || mine >= perUser) return false;
+      if (mine >= perUser || (total >= global && mine >= floor)) return false;
       total++;
       users.set(user, mine + 1);
       return true;
@@ -187,9 +193,10 @@ export function createFetchBudget(perUser: number, global: number, now: () => nu
   };
 }
 
-/** A request url that is safe to log: the tile token in `?t=` is a credential for an hour. */
+/** A url that is safe to log: the tile token in `?t=` is a credential for an hour. Every `t`
+ *  parameter goes, whatever the case or the encoding of its name, in any url. */
 export function redactedUrl(url: string): string {
-  return url.startsWith("/api/tiles/") ? url.replace(/([?&])t=[^&]*/, "$1t=redacted") : url;
+  return url.replace(/([?&;])(?:t|%74)=[^&#]*/gi, "$1t=redacted");
 }
 
 /** Runs `task` once per key at a time: callers that arrive while it runs share its result. */

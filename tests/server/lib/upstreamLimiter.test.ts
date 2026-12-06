@@ -8,7 +8,7 @@ function gate() {
 }
 
 describe("createLimiter", () => {
-  it("serves the user with the fewest running requests first", async () => {
+  it("serves the user who was served longest ago first", async () => {
     const run = createLimiter(1, 50, 5_000);
     const order: string[] = [];
     const first = gate();

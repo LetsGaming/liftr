@@ -45,6 +45,8 @@ export function createTileCache(opts: { dir: string; maxBytes: number; now: () =
   let total: number | null = null;
   let lastEvict = 0;
   let evicting: Promise<void> | null = null;
+  // Bytes written while a clean-up scans the folder: the scan may have missed them.
+  let writtenDuringEvict = 0;
 
   function fileOf(provider: TileProvider, z: number, x: number, y: number): string {
     assertTileKey(provider, z, x, y);
@@ -75,6 +77,7 @@ export function createTileCache(opts: { dir: string; maxBytes: number; now: () =
   }
 
   async function evict(): Promise<void> {
+    writtenDuringEvict = 0;
     const files = await walk();
     let size = files.reduce((sum, f) => sum + f.size, 0);
     files.sort((a, b) => a.mtime - b.mtime);
@@ -85,7 +88,18 @@ export function createTileCache(opts: { dir: string; maxBytes: number; now: () =
       await unlink(f.file).catch(() => undefined);
       size -= f.size;
     }
-    total = size;
+    total = size + writtenDuringEvict;
+  }
+
+  function startEvict(): void {
+    lastEvict = opts.now();
+    evicting = evict()
+      .catch(() => undefined)
+      .finally(() => {
+        evicting = null;
+        // Writes that came in during the scan may have pushed the folder over the cap again.
+        if (writtenDuringEvict > 0 && total !== null && total > opts.maxBytes) startEvict();
+      });
   }
 
   return {
@@ -121,15 +135,9 @@ export function createTileCache(opts: { dir: string; maxBytes: number; now: () =
       await utimes(file, stamp, stamp).catch(() => undefined);
       if (total === null) total = (await walk()).reduce((sum, f) => sum + f.size, 0);
       else total += data.length - replaced;
+      if (evicting) writtenDuringEvict += data.length - replaced;
       // In the background: a request does not wait for the clean-up of the folder.
-      if (total > opts.maxBytes && !evicting && opts.now() - lastEvict >= opts.evictIntervalMs) {
-        lastEvict = opts.now();
-        evicting = evict()
-          .catch(() => undefined)
-          .finally(() => {
-            evicting = null;
-          });
-      }
+      if (total > opts.maxBytes && !evicting && opts.now() - lastEvict >= opts.evictIntervalMs) startEvict();
     },
   };
 }

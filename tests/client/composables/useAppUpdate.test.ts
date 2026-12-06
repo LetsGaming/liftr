@@ -4,7 +4,7 @@
 // every test here resets modules and re-imports fresh, same convention as useToast.test.ts.
 // jsdom (not this project's default node environment for composables) because openDownload()
 // now navigates window.location directly rather than calling out to @capacitor/browser.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getInfoMock } = vi.hoisted(() => ({
   getInfoMock: vi.fn(),
@@ -15,6 +15,13 @@ function fakeRelease(tagName: string, apkUrl: string | null, apkDigest: string |
   const body = { tag: tagName, notes: "", publishedAt: null, pageUrl: "https://example.com/r", apkUrl, apkDigest };
   return { ok: true, status: 200, json: () => Promise.resolve(body) } as Response;
 }
+
+// The first import of the module transforms its whole dependency graph. In the parallel full run that
+// took longer than the 5 s test limit and failed whichever test came first. The graph is warmed once
+// here, where a longer limit is explicit; the tests then re-import from the transform cache.
+beforeAll(async () => {
+  await import("~client/composables/useAppUpdate");
+}, 60_000);
 
 beforeEach(() => {
   vi.resetModules();

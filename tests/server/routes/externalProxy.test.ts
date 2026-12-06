@@ -9,6 +9,7 @@ import { configureApp } from "~server/app.js";
 import { registerExternalProxyRoutes, type ExternalProxyOptions } from "~server/routes/externalProxy.js";
 import { buildUserAgent } from "~server/lib/upstreamFetch.js";
 import { redactedUrl } from "~server/lib/upstreamFetch.js";
+import { loggedUrl, TILE_ROUTE_URL } from "~server/routes/externalProxy.js";
 async function until(check: () => boolean, ms = 4000): Promise<void> {
   const end = Date.now() + ms;
   while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
@@ -642,7 +643,7 @@ describe("limits on uncached upstream fetches", () => {
 
   it("caps all upstream fetches together", async () => {
     await app.close();
-    app = await build({ fetchBudget: { perUser: 100, global: 2 } });
+    app = await build({ fetchBudget: { perUser: 100, global: 2, floor: 0 } });
     const a = await insertTestUser(db);
     const b = await insertTestUser(db);
     const ta = await tokenFor(a.id);
@@ -708,7 +709,7 @@ describe("the token in logs", () => {
   it("redacts the token from a url", () => {
     expect(redactedUrl("/api/tiles/osm/1/0/0?t=abc.def.ghi")).toBe("/api/tiles/osm/1/0/0?t=redacted");
     expect(redactedUrl("/api/tiles/osm/1/0/0?x=1&t=abc&y=2")).toBe("/api/tiles/osm/1/0/0?x=1&t=redacted&y=2");
-    expect(redactedUrl("/api/runs?t=keep")).toBe("/api/runs?t=keep");
+    expect(redactedUrl("/api/runs?x=1")).toBe("/api/runs?x=1");
   });
 
   it("never reaches the log when a tile request fails validation", async () => {
@@ -769,5 +770,91 @@ describe("the tile cache folder", () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(existsSync(path.join(cacheDir, "osm/3/1_2.tile"))).toBe(true);
     expect(t).toBeTruthy();
+  });
+});
+
+describe("saturation of our own queue", () => {
+  it("does not count as a fault of NRW: no skip window and no short lifetime", async () => {
+    await app.close();
+    app = await build({ maxUpstreamConcurrency: 1, queueWaitMs: 30 });
+    const NRW_JPEG = Buffer.concat([JPEG, Buffer.from([1])]);
+    const EOX_JPEG = Buffer.concat([JPEG, Buffer.from([2, 2])]);
+    fetchMock.mockImplementation(async (url: string | URL) => {
+      if (String(url).includes("wmts.nrw.de")) {
+        await new Promise((r) => setTimeout(r, 250));
+        return imageResponse(NRW_JPEG, "image/jpeg");
+      }
+      return imageResponse(EOX_JPEG, "image/jpeg");
+    });
+    const t = await tokenFor();
+    const [a, b] = await Promise.all([
+      app.inject({ method: "GET", url: `/api/tiles/satellite/15/17017/10978?t=${t}` }),
+      app.inject({ method: "GET", url: `/api/tiles/satellite/15/17018/10978?t=${t}` }),
+    ]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 503]);
+
+    fetchMock.mockClear();
+    const c = await app.inject({ method: "GET", url: `/api/tiles/satellite/15/17019/10978?t=${t}` });
+    expect(c.statusCode).toBe(200);
+    expect(c.rawPayload.equals(NRW_JPEG)).toBe(true);
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("wmts.nrw.de");
+
+    now += 30 * 60_000;
+    const t2 = await tokenFor();
+    fetchMock.mockClear();
+    await app.inject({ method: "GET", url: `/api/tiles/satellite/15/17019/10978?t=${t2}` });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("a global budget that three users cannot spend alone", () => {
+  it("keeps a floor of fetches for every user", async () => {
+    await app.close();
+    app = await build({ fetchBudget: { perUser: 100, global: 2, floor: 1 } });
+    const a = await insertTestUser(db);
+    const b = await insertTestUser(db);
+    const ta = await tokenFor(a.id);
+    const tb = await tokenFor(b.id);
+    const get = (tk: string, x: number) => app.inject({ method: "GET", url: `/api/tiles/osm/4/${x}/1?t=${tk}` });
+    expect((await get(ta, 0)).statusCode).toBe(200);
+    expect((await get(ta, 1)).statusCode).toBe(200);
+    // the global budget of 2 is spent, a's floor of 1 too
+    expect((await get(ta, 2)).statusCode).toBe(503);
+    // b has not used its floor yet
+    expect((await get(tb, 3)).statusCode).toBe(200);
+    expect((await get(tb, 4)).statusCode).toBe(503);
+  });
+});
+
+describe("redaction by route and by pattern", () => {
+  it("removes every t parameter, also encoded, from any url", () => {
+    expect(redactedUrl("/api/tiles/osm/1/0/0?t=a&x=1&t=b")).toBe("/api/tiles/osm/1/0/0?t=redacted&x=1&t=redacted");
+    expect(redactedUrl("/api/%74iles/osm/1/0/0?%74=abc&T=def")).toBe("/api/%74iles/osm/1/0/0?t=redacted&t=redacted");
+    expect(redactedUrl("/other?x=1&t=a%2Eb")).toBe("/other?x=1&t=redacted");
+  });
+
+  it("drops the whole query of a request that matched the tile route", () => {
+    const req = { url: "/api/%74iles/osm/1/0/0?token-in-odd-form=abc", routeOptions: { url: TILE_ROUTE_URL } };
+    expect(loggedUrl(req as never)).toBe("/api/%74iles/osm/1/0/0");
+    const other = { url: "/api/runs?t=abc", routeOptions: { url: "/api/runs" } };
+    expect(loggedUrl(other as never)).toBe("/api/runs?t=redacted");
+  });
+
+  it("keeps the token out of the log for an encoded tile path", async () => {
+    const lines: string[] = [];
+    const logged = configureApp(Fastify({ logger: { level: "warn", stream: { write: (l: string) => void lines.push(l) } } }));
+    await logged.register(rateLimit, { global: false });
+    logged.addHook("onRequest", async (request) => {
+      request.userId = OWNER_USER_ID;
+      request.role = "owner";
+    });
+    registerExternalProxyRoutes(logged, db, { cacheDir, userAgent: "Liftr/test", fetchImpl: fetchMock as unknown as typeof fetch, now: () => now });
+    await logged.ready();
+    const tok = (await logged.inject({ method: "GET", url: "/api/tiles/token" })).json<{ token: string }>().token;
+    const res = await logged.inject({ method: "GET", url: `/api/%74iles/osm/x/0/0?t=${tok}` });
+    expect(res.statusCode).toBe(400);
+    expect(lines.join("")).toContain("request validation failed");
+    expect(lines.join("")).not.toContain(tok);
+    await logged.close();
   });
 });

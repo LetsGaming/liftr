@@ -113,6 +113,10 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify("0.0.0-test") },
   test: {
     env: { LIFTR_DB_PATH: testDbPath },
+    // The full run starts one worker per core and 325 files. On a busy machine the first test of a file
+    // pays the transform of its module graph and an in-memory migration, which passed 5 s several times
+    // without any test being slow by itself. 15 s covers that. A test that really hangs still fails.
+    testTimeout: 15_000,
     globalSetup: ["tests/globalSetup.ts"],
     include: ["tests/**/*.{test,spec}.ts"],
     environment: "node",

@@ -10,11 +10,18 @@
 // built-in `navigator.language` reflects the host OS locale (German on a German-locale machine),
 // while jsdom's always reports "en-US": without forcing jsdom here, these assertions on the
 // English default copy would pass or fail depending on which machine ran them.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getInfoMock, isNativeMock } = vi.hoisted(() => ({ getInfoMock: vi.fn(), isNativeMock: vi.fn() }));
 vi.mock("@capacitor/app", () => ({ App: { getInfo: getInfoMock } }));
 vi.mock("~client/lib/platform", () => ({ isNative: isNativeMock, isAndroid: () => false }));
+
+// The first import of the module transforms its whole dependency graph. In the parallel full run that
+// took longer than the 5 s test limit and failed whichever test came first. The graph is warmed once
+// here, where a longer limit is explicit; the tests then re-import from the transform cache.
+beforeAll(async () => {
+  await import("~client/composables/useServerConnection");
+}, 60_000);
 
 function installFakeLocalStorage() {
   const store = new Map<string, string>();

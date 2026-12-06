@@ -24,7 +24,7 @@ import { repairStoredRuns } from "./services/startupRepair.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDiagnosticsRoutes } from "./routes/diagnostics.js";
 import { registerBodyweightRoutes } from "./routes/bodyweight.js";
-import { registerExternalProxyRoutes, TILE_ROUTE_URL } from "./routes/externalProxy.js";
+import { loggedUrl, registerExternalProxyRoutes, TILE_ROUTE_URL } from "./routes/externalProxy.js";
 import { buildUserAgent, redactedUrl } from "./lib/upstreamFetch.js";
 import { registerExerciseRoutes } from "./routes/exercises.js";
 import { registerExportRoutes } from "./routes/export.js";
@@ -152,7 +152,7 @@ export function configureApp(
       // single bad field on every point of a long route would otherwise produce one issue per
       // point.
       const detail = summarizeValidationError(error);
-      request.log.warn({ method: request.method, url: redactedUrl(request.url), detail }, "request validation failed");
+      request.log.warn({ method: request.method, url: loggedUrl(request), detail }, "request validation failed");
       return reply.code(400).send({ error: "invalid_request", detail });
     }
     if (error instanceof NotFoundError) {
@@ -225,7 +225,7 @@ export async function buildApp() {
         void reportError(
           errorReporters,
           error,
-          { method: request.method, url: redactedUrl(request.url), statusCode: 500 },
+          { method: request.method, url: loggedUrl(request), statusCode: 500 },
           (err) => request.log.error({ err }, "error reporter failed"),
         );
       },
@@ -234,7 +234,7 @@ export async function buildApp() {
   if (!env.verboseLogging) {
     app.addHook("onResponse", async (request, reply) => {
       if (reply.statusCode >= 400) {
-        request.log.warn({ statusCode: reply.statusCode, method: request.method, url: redactedUrl(request.url) }, "request failed");
+        request.log.warn({ statusCode: reply.statusCode, method: request.method, url: loggedUrl(request) }, "request failed");
       }
     });
   }

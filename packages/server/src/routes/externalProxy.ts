@@ -11,6 +11,7 @@ import {
   MAX_JSON_BYTES,
   MAX_TILE_BYTES,
   sniffImage,
+  redactedUrl,
   UpstreamError,
   type UpstreamBody,
 } from "../lib/upstreamFetch.js";
@@ -19,6 +20,12 @@ import type { ZodFastifyInstance } from "../types.js";
 /** The one `/api/` route without a bearer header: its image tags carry a signed token instead.
  *  Used by the auth gate and the no-store header hook. */
 export const TILE_ROUTE_URL = "/api/tiles/:provider/:z/:x/:y";
+
+/** The url of a request for a log line. A request that matched the tile route logs its path only. */
+export function loggedUrl(request: { url: string; routeOptions?: { url?: string } }): string {
+  if (request.routeOptions?.url === TILE_ROUTE_URL) return request.url.split("?")[0]!;
+  return redactedUrl(request.url);
+}
 
 const RELEASE_REPO = "LetsGaming/liftr";
 const RELEASE_TTL_MS = 3 * 3600_000;
@@ -50,7 +57,7 @@ export interface ExternalProxyOptions {
   /** Longest wait for a free upstream slot. */
   queueWaitMs?: number;
   /** Uncached upstream fetches per minute: for each user and for all users together. */
-  fetchBudget?: { perUser: number; global: number };
+  fetchBudget?: { perUser: number; global: number; floor?: number };
   evictIntervalMs?: number;
 }
 
@@ -137,7 +144,7 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
     evictIntervalMs: opts.evictIntervalMs ?? 60_000,
   });
   const limit = createLimiter(opts.maxUpstreamConcurrency ?? 6, 200, opts.queueWaitMs);
-  const budget = createFetchBudget(opts.fetchBudget?.perUser ?? 120, opts.fetchBudget?.global ?? 300, now);
+  const budget = createFetchBudget(opts.fetchBudget?.perUser ?? 120, opts.fetchBudget?.global ?? 300, opts.fetchBudget?.floor ?? 30, now);
   let nrwSkipUntil = 0;
   const coalesceTile = createCoalescer<{ tile: CachedTile; stale: boolean }>();
   const coalesceRelease = createCoalescer<void>();
@@ -184,7 +191,9 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
           // cover, whole or in part, so that tile comes from EOX.
           if (nrw.contentType === "image/jpeg") return nrw;
         } catch (err) {
-          // Not found means no coverage. Anything else is a fault of the service.
+          // Not found means no coverage. Our own queue refusing a request says nothing about the
+          // service. Anything else is a fault of the service.
+          if (err instanceof UpstreamError && err.kind === "busy") throw err;
           if (!(err instanceof UpstreamError && err.kind === "not_found")) {
             short = true;
             nrwSkipUntil = now() + NRW_SKIP_MS;
@@ -226,7 +235,7 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
         }
         if (err instanceof UpstreamError && err.kind === "not_found") throw new TileNotFound();
         if (cached) return { tile: cached, stale: true };
-        if (err instanceof UpstreamError && err.status === 503) throw new TileBusy();
+        if (err instanceof UpstreamError && err.kind === "busy") throw new TileBusy();
         throw new TileUnavailable();
       }
     });

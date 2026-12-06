@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -52,8 +52,16 @@ let counter = 0;
 const log: RebuildLog = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
 const backups = () => (existsSync(join(dir, "backups")) ? readdirSync(join(dir, "backups")) : []);
+// The real backup starts a child process that loads the TypeScript sources: seconds on a loaded
+// machine, and most tests run a rebuild twice or more. They test the rebuild, not the backup, so a
+// plain file copy stands in. The tests of the real child process (the last describe blocks that call
+// backupInChild) pass it themselves and have their own time limit.
+const quickBackup = async (source: string, target: string) => {
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(source, target);
+};
 const run = (extra: Partial<Parameters<typeof rebuildAllHistory>[1]> = {}) =>
-  rebuildAllHistory(db, { dbPath, log, ...extra });
+  rebuildAllHistory(db, { dbPath, log, backup: quickBackup, ...extra });
 const version = async () => (await db.select().from(appMeta).where(eq(appMeta.key, RULES_VERSION_KEY)))[0]?.value;
 
 beforeEach(async () => {
@@ -186,7 +194,7 @@ describe("rebuildAllHistory", () => {
     const { set } = await logSet(60);
     await writeStoredStrength(OWNER_USER_ID, "apex", { setId: set.id });
 
-    const outcome = await run();
+    const outcome = await run({ backup: backupInChild });
 
     expect(outcome.status).toBe("done");
     expect(backups()).toHaveLength(1);
@@ -499,7 +507,7 @@ describe("rebuildAllHistory, fix round 1", () => {
       longestGap = Math.max(longestGap, now - last);
       last = now;
     }, 5);
-    const outcome = await run();
+    const outcome = await run({ backup: backupInChild });
     clearInterval(timer);
 
     expect(outcome.status).toBe("done");
@@ -809,7 +817,8 @@ describe("stored consistency bonuses that the live finish produced", () => {
   });
 });
 
-describe("a copy of the database that cannot finish", () => {
+// Each test here starts the real child process. 30 s covers its start on a loaded machine.
+describe("a copy of the database that cannot finish", { timeout: 30_000 }, () => {
   it("is killed after its timeout and leaves no copy", async () => {
     db.$client.exec("CREATE TABLE ballast (x BLOB)");
     const insert = db.$client.prepare("INSERT INTO ballast VALUES (zeroblob(?))");
@@ -853,7 +862,7 @@ describe("a copy of the database that cannot finish", () => {
     const good = join(folder, "liftr-before-recalculation-2026-01-04T00-00-00.000Z.db");
     await backupInChild(dbPath, good);
 
-    await run();
+    await run({ backup: backupInChild });
 
     const left = backups().filter((n) => n.startsWith("liftr-before-recalculation-")).sort();
     expect(left).not.toContain("liftr-before-recalculation-2026-01-02T00-00-00.000Z.db");
