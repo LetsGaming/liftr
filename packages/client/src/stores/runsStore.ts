@@ -20,9 +20,6 @@ export const useRunsStore = defineStore("runs", {
   state: () => ({
     runs: [] as RunSummary[],
     loaded: false,
-    nextCursor: null as string | null,
-    loadingMore: false,
-    moreError: false,
     // In-flight detail requests per id, so the route's own beforeEnter prefetch and the page's
     // onMounted load (both call loadDetail for the same id) share one fetch instead of racing two.
     detailInflight: new Map<string, Promise<RunDetail>>(),
@@ -31,30 +28,11 @@ export const useRunsStore = defineStore("runs", {
     async load() {
       // offline: list stays whatever it was, no crash
       await withLoadState(getRuns, {
-        apply: ({ items, nextCursor }) => {
+        apply: ({ items }) => {
           this.runs = items;
-          this.nextCursor = nextCursor;
-          this.moreError = false;
         },
         setLoaded: (v) => (this.loaded = v),
       });
-    },
-
-    /** Offline there is no copy of a later page: the loaded runs stay, `moreError` allows a retry. */
-    async loadMore() {
-      if (!this.nextCursor || this.loadingMore) return;
-      this.loadingMore = true;
-      this.moreError = false;
-      try {
-        const { items, nextCursor } = await getRuns(this.nextCursor);
-        const known = new Set(this.runs.map((r) => r.id));
-        this.runs.push(...items.filter((r) => !known.has(r.id)));
-        this.nextCursor = nextCursor;
-      } catch {
-        this.moreError = true;
-      } finally {
-        this.loadingMore = false;
-      }
     },
 
     async loadDetail(id: string): Promise<RunDetail> {
