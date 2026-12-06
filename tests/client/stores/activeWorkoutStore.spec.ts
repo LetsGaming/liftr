@@ -479,6 +479,24 @@ describe("activeWorkoutStore: undo and correct a logged set", () => {
     expect(store.exercises[0]!.sets[0]!.clientId).not.toBeNull();
   });
 
+  it("a logged set without a client id raises instead of staying silent", async () => {
+    const store = await loggedOnce();
+    store.exercises[0]!.sets[0]!.clientId = null;
+
+    await expect(store.undoSet("we-1", 0)).rejects.toThrow("set_without_client_id");
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
+  it("does nothing once the workout is older than the server accepts sets", async () => {
+    const store = await loggedOnce();
+    store.startedAt = Date.now() - 25 * 60 * 60 * 1000;
+
+    await store.undoSet("we-1", 0);
+
+    expect(enqueueMock).not.toHaveBeenCalled();
+    expect(store.exercises[0]!.sets[0]!.logged).toBe(true);
+  });
+
   it("lastLoggedSet names the most recently logged set", async () => {
     const store = await loggedOnce();
     expect(store.lastLoggedSet).toEqual({ workoutExerciseId: "we-1", setIndex: 0 });

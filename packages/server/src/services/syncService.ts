@@ -13,7 +13,7 @@ import {
 } from "@liftr/shared";
 import type { LiftrDb } from "@liftr/db";
 import type { FastifyBaseLogger } from "fastify";
-import { deleteSetById, findSetByClientId, insertSet } from "../repositories/setRepository.js";
+import { deleteSetById, findSetByClientId, insertSet, isSetDeleted, markSetDeleted } from "../repositories/setRepository.js";
 import type { DbClient } from "../repositories/dbClient.js";
 import {
   findExerciseById,
@@ -204,6 +204,8 @@ const LOG_SET_TIME_GRACE_MS = 5 * 60_000;
 function applyLogSet(tx: DbClient, userId: string, item: LogSetItem): SyncResult {
   const existing = findSetByClientId(tx, userId, item.clientId).sync();
   if (existing) return { clientId: item.clientId, status: "already_synced", serverId: existing.id };
+  // Taken back by a delete_set that this log_set did not wait for (a stalled request, an older batch).
+  if (isSetDeleted(tx, userId, item.clientId)) return { clientId: item.clientId, status: "already_synced" };
 
   // guard: the referenced workout_exercise must exist AND belong to this user, or this is a
   // stale/bad queue entry (or another user's id, once accounts exist)
@@ -435,18 +437,24 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
 }
 
 /**
- * Runs inside a transaction. A set that is missing, or that belongs to another workout or user, is
- * a replay or a stale item: nothing to do. Warm-up sets never counted toward a rank. Every other
- * set can: also a set of an open workout, because a later finished workout's recompute counts the
- * open workout's sets (findLoggedSetsForExercise), so the exercise is rebuilt from the sets that
+ * Runs inside a transaction. The set's client id is marked as deleted even when the set is not
+ * stored (yet), so a log_set that arrives later cannot bring it back (applyLogSet). A workout that
+ * is not the user's gets no mark and no change. Warm-up sets never counted toward a rank. Every
+ * other set can: also a set of an open workout, because a later finished workout's recompute counts
+ * the open workout's sets (findLoggedSetsForExercise), so the exercise is rebuilt from the sets that
  * remain, which removes the ranks, PRs and rank events that only this set caused.
  */
 function applyDeleteSet(tx: DbClient, userId: string, item: DeleteSetItem): SyncResult {
   const gone: SyncResult = { clientId: item.clientId, status: "already_synced" };
-  const set = findSetByClientId(tx, userId, item.payload.setClientId).sync();
-  if (!set) return gone;
-  const parent = findWorkoutExerciseById(tx, userId, set.workoutExerciseId);
-  if (!parent || parent.workoutId !== item.payload.workoutId) return gone;
+  const { workoutId, setClientId } = item.payload;
+  if (!findWorkoutById(tx, userId, workoutId).sync()) return gone;
+
+  const set = findSetByClientId(tx, userId, setClientId).sync();
+  const parent = set ? findWorkoutExerciseById(tx, userId, set.workoutExerciseId) : null;
+  if (set && parent?.workoutId !== workoutId) return gone;
+
+  markSetDeleted(tx, userId, workoutId, setClientId).run();
+  if (!set || !parent) return gone;
 
   deleteSetById(tx, userId, set.id).run();
   if (!set.isWarmup) rebuildExerciseInTransaction(tx, userId, parent.exerciseId);

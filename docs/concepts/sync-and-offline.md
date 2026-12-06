@@ -223,8 +223,21 @@ of `log_set` unchanged.
   transaction. Ranks, PRs and rank events that only this set caused go with it. A rebuild also runs
   for an open workout, because the recompute of a later finished workout counts the sets of an open
   one. XP is derived from the sets that remain. A warm-up set never counted, so it is only deleted.
-- **Replay is harmless.** A set that is gone, never existed, or belongs to another workout or user
-  returns `already_synced` and changes nothing.
+- **Replay is harmless, and the set stays gone.** A set that is gone, never existed, or belongs to
+  another workout or user returns `already_synced` and changes nothing. The handler also writes a
+  mark in `deleted_sets` (user, workout, set client id) when the workout is the user's, even if the
+  set is not stored yet. `applyLogSet` checks that mark and answers `already_synced` without
+  inserting, so a stalled request or an older batch of a second tab that carries the `log_set`
+  after the `delete_set` cannot bring the set back. The mark is tiny and is kept with the workout:
+  it is deleted with the workout, and with the user (both by foreign key cascade). It is per user,
+  so another user can use the same client id. A `delete_set` for a workout that the server does
+  not hold writes no mark.
+- **A finished workout.** When the set belongs to a finished workout, the rebuild changes that
+  exercise's rank, PRs and rank events at once. The values frozen on the workout at its finish
+  (plausibility multiplier, consistency and variety bonus) stay as they are, and a finish result
+  that the client already showed is not recalculated. An undo in an open workout rebuilds too, and
+  a test shows that it leaves the stored ranks, PRs, rank events and XP of the older sessions
+  unchanged.
 - **The outbox** keeps the order of the queue: an unsent `log_set` is sent first and its
   `delete_set` after it. The pair is not cancelled locally, because a lost response can hide that
   the server already stored the set. When a `delete_set` goes through, the flush also removes the
@@ -232,8 +245,9 @@ of `log_set` unchanged.
   cannot bring the set back later.
 - **Old servers.** The server must be updated first. A server without the item type answers it with
   `invalid_item` and the item stays queued (retried, then marked stuck after 72 hours); the rest of
-  the queue is not blocked. The set stays on the old server until it is updated, then the queued
-  `delete_set` removes it.
+  the queue is not blocked. The set stays on the old server until it is updated. A `delete_set`
+  that is already marked stuck is not retried by itself after the update: use the retry button on
+  the unsent changes screen once, then it removes the set.
 
 ### Defense-in-depth: the plausibility ceiling on individual sets
 

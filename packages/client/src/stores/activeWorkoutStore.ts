@@ -621,10 +621,12 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
      * update item exists. Undoing the newest set also ends the rest that its logging started.
      */
     async undoSet(workoutExerciseId: string, setIndex: number): Promise<void> {
-      if (!this.workoutId || this.finishing || writesElsewhere(this.$state)) return;
+      if (!this.workoutId || this.finishing || this.isExpired() || writesElsewhere(this.$state)) return;
       const exerciseIndex = this.exercises.findIndex((e) => e.workoutExerciseId === workoutExerciseId);
       const set = this.exercises[exerciseIndex]?.sets.find((s) => s.index === setIndex);
-      if (!set || !set.logged || !set.clientId) return;
+      if (!set || !set.logged) return;
+      // A logged set always has its client id. Without it nothing can name the set on the server.
+      if (!set.clientId) throw new Error("set_without_client_id");
 
       const wasNewest = this.lastLoggedSet?.workoutExerciseId === workoutExerciseId && this.lastLoggedSet.setIndex === setIndex;
       const { clientId: setClientId, loggedAt } = set;

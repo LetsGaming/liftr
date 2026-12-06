@@ -1086,6 +1086,7 @@ syncQueuePage:
     log_set: Set
     finish_workout: Workout finish
     add_exercise: Added exercise
+    delete_set: Undone set
   status:
     pending: Waiting to be sent
     rejected: Rejected by the server, retried automatically

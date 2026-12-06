@@ -1090,6 +1090,7 @@ syncQueuePage:
     log_set: Satz
     finish_workout: Workout-Abschluss
     add_exercise: Hinzugefügte Übung
+    delete_set: Zurückgenommener Satz
   status:
     pending: Wartet auf Übertragung
     rejected: Vom Server abgelehnt, wird automatisch erneut versucht

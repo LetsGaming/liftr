@@ -61,6 +61,7 @@ describe("row ownership", () => {
   it("covers every table that has an owner column", () => {
     expect(ownedTables()).toEqual([
       "bodyweight_logs",
+      "deleted_sets",
       "planned_routes",
       "prs",
       "rank_events",

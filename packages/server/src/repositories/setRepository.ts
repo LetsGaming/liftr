@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { sets } from "@liftr/db";
+import { deletedSets, sets } from "@liftr/db";
 import type { DbClient } from "./dbClient.js";
 
 export function findSetByClientId(db: DbClient, userId: string, clientId: string) {
@@ -31,4 +31,12 @@ export function insertSet(db: DbClient, userId: string, values: NewSet) {
 
 export function deleteSetById(db: DbClient, userId: string, id: string) {
   return db.delete(sets).where(and(eq(sets.userId, userId), eq(sets.id, id)));
+}
+
+export function markSetDeleted(db: DbClient, userId: string, workoutId: string, setClientId: string) {
+  return db.insert(deletedSets).values({ userId, workoutId, setClientId }).onConflictDoNothing();
+}
+
+export function isSetDeleted(db: DbClient, userId: string, setClientId: string): boolean {
+  return db.select({ id: deletedSets.setClientId }).from(deletedSets).where(and(eq(deletedSets.userId, userId), eq(deletedSets.setClientId, setClientId))).get() !== undefined;
 }

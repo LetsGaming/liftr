@@ -1193,4 +1193,108 @@ describe("applySyncBatch: delete_set", () => {
     const otherRank = await db.query.ranks.findFirst({ where: and(eq(ranks.userId, other.id), eq(ranks.exerciseId, exerciseId)) });
     expect(otherRank!.e1rm).toBeGreaterThan(80);
   });
+
+  it("undo removes the last set locally and on the server", async () => {
+    await applySyncBatch(db, OWNER_USER_ID, [start("w1"), logSet("w1", "s1", "2026-01-01T10:05:00Z", 60), logSet("w1", "s2", "2026-01-01T10:06:00Z", 62)]);
+
+    await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s2")]);
+
+    expect((await setRows()).map((s) => s.clientId)).toEqual(["s1"]);
+  });
+
+  describe("a stalled log_set that arrives after the delete_set", () => {
+    it("does not bring the set back", async () => {
+      await applySyncBatch(db, OWNER_USER_ID, [start("w1"), logSet("w1", "s1", "2026-01-01T10:05:00Z", 60)]);
+      await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s1")]);
+
+      const [late] = await applySyncBatch(db, OWNER_USER_ID, [logSet("w1", "s1", "2026-01-01T10:05:00Z", 60)]);
+
+      expect(late!.status).toBe("already_synced");
+      expect(await setRows()).toHaveLength(0);
+    });
+
+    it("also holds when the delete_set arrived before the log_set ever did", async () => {
+      await applySyncBatch(db, OWNER_USER_ID, [start("w1")]);
+      await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s1")]);
+
+      const [late] = await applySyncBatch(db, OWNER_USER_ID, [logSet("w1", "s1", "2026-01-01T10:05:00Z", 60)]);
+
+      expect(late!.status).toBe("already_synced");
+      expect(await setRows()).toHaveLength(0);
+    });
+
+    it("keeps the rank of a finished workout when the stalled set arrives", async () => {
+      await seedStandards(db, exerciseId);
+      await applySyncBatch(db, OWNER_USER_ID, [start("w1"), logSet("w1", "s-heavy", "2026-01-01T10:05:00Z", 100), finish("w1", "2026-01-01T11:00:00Z")]);
+      await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s-heavy")]);
+
+      await applySyncBatch(db, OWNER_USER_ID, [logSet("w1", "s-heavy", "2026-01-01T10:05:00Z", 100)]);
+
+      expect(await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, exerciseId) })).toBeUndefined();
+    });
+
+    it("replaying both items is harmless", async () => {
+      const batch = [start("w1"), logSet("w1", "s1", "2026-01-01T10:05:00Z", 60), del("w1", "s1")];
+      await applySyncBatch(db, OWNER_USER_ID, batch);
+
+      const again = await applySyncBatch(db, OWNER_USER_ID, batch);
+
+      expect(again.map((r) => r.status)).toEqual(["already_synced", "already_synced", "already_synced"]);
+      expect(await setRows()).toHaveLength(0);
+    });
+
+    it("is kept per user: another user can log the same client id", async () => {
+      const other = await insertTestUser(db);
+      await applySyncBatch(db, OWNER_USER_ID, [start("w1"), del("w1", "shared-id")]);
+      await applySyncBatch(db, other.id, [start("w-o")]);
+
+      const [result] = await applySyncBatch(db, other.id, [logSet("w-o", "shared-id", "2026-01-01T10:05:00Z", 60)]);
+
+      expect(result!.status).toBe("created");
+      expect((await setRows()).map((s) => s.userId)).toEqual([other.id]);
+    });
+
+    it("is removed with the workout", async () => {
+      await applySyncBatch(db, OWNER_USER_ID, [start("w1"), del("w1", "s1")]);
+      expect(await db.query.deletedSets.findMany()).toHaveLength(1);
+
+      await db.delete(workouts).where(eq(workouts.id, "w1"));
+
+      expect(await db.query.deletedSets.findMany()).toHaveLength(0);
+    });
+
+    it("is not written for a workout of another user", async () => {
+      const other = await insertTestUser(db);
+      await applySyncBatch(db, other.id, [start("w-o")]);
+
+      await applySyncBatch(db, OWNER_USER_ID, [del("w-o", "s-x")]);
+
+      expect(await db.query.deletedSets.findMany()).toHaveLength(0);
+    });
+  });
+
+  describe("undoing a typo set in an open workout", () => {
+    it("leaves ranks, PRs, rank events, peaks and XP of the older sessions unchanged", async () => {
+      await seedStandards(db, exerciseId);
+      await applySyncBatch(db, OWNER_USER_ID, [
+        start("w1", "2026-01-01T10:00:00Z"),
+        logSet("w1", "s-old-1", "2026-01-01T10:05:00Z", 60),
+        finish("w1", "2026-01-01T11:00:00Z"),
+        start("w2", "2026-01-08T10:00:00Z"),
+        logSet("w2", "s-typo", "2026-01-08T10:05:00Z", 200),
+      ]);
+      const snapshot = async () => ({
+        ranks: await db.query.ranks.findMany(),
+        prs: await db.query.prs.findMany(),
+        events: await db.query.rankEvents.findMany(),
+        xp: await getXpSummary(db, OWNER_USER_ID),
+      });
+      const before = await snapshot();
+      expect(before.ranks).toHaveLength(1);
+
+      await applySyncBatch(db, OWNER_USER_ID, [del("w2", "s-typo")]);
+
+      expect(await snapshot()).toEqual(before);
+    });
+  });
 });

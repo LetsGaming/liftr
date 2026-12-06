@@ -371,6 +371,27 @@ export const sets = sqliteTable(
   ],
 );
 
+/**
+ * A set that the user took back (sync item delete_set). A log_set of the same client id that
+ * arrives later (a stalled request, an older batch of a second tab) must not bring the set back,
+ * so applyLogSet looks here first. Kept with the workout: deleting the workout or the user
+ * deletes the marks. The key is the set's client id, which is unique per user (sets_user_client_idx).
+ */
+export const deletedSets = sqliteTable(
+  "deleted_sets",
+  {
+    userId: userId(),
+    workoutId: text("workout_id")
+      .notNull()
+      .references(() => workouts.id, { onDelete: "cascade" }),
+    setClientId: text("set_client_id").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.setClientId] })],
+);
+
 export const bodyweightLogs = sqliteTable("bodyweight_logs", {
   id: id(),
   userId: userId(),

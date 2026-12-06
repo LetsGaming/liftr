@@ -434,6 +434,7 @@ async function logSet() {
 /** Takes a logged set back (Undo on the newest set, Edit on an earlier one): it returns to the
  *  steppers with its values and is removed on the server. */
 async function takeBackSet(workoutExerciseId: string, setIndex: number) {
+  if (await checkExpired()) return;
   try {
     await store.undoSet(workoutExerciseId, setIndex);
     void ensureLogButtonVisible();
@@ -727,7 +728,7 @@ const WORKOUT_RUNS_TABS = computed(() => [
               type="button"
               class="set-action"
               :class="{ undo: isLastLogged(s.index) }"
-              :disabled="store.finishing"
+              :disabled="store.finishing || expired"
               :aria-label="
                 isLastLogged(s.index)
                   ? t('workout.undoSetAriaLabel', { n: s.index + 1 })
@@ -1371,8 +1372,9 @@ button.sn:active {
   font-weight: 700;
   flex: none;
 }
+/* --text on --surface-3 keeps 4.5:1 in both themes; the accent ring marks Undo. */
 .set-rows .set-action.undo {
-  color: var(--warning-hi);
+  box-shadow: inset 0 0 0 2px var(--warning);
 }
 .set-rows .set-action:disabled {
   opacity: 0.5;
