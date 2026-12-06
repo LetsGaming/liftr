@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { AppDb } from "../db.js";
-import { findAllExercisesWithMuscles, insertCustomExercise } from "../repositories/exerciseRepository.js";
+import { findAllExercisesWithMuscles, findExerciseWithMusclesById, insertCustomExercise } from "../repositories/exerciseRepository.js";
 import type { ZodFastifyInstance } from "../types.js";
 
 const tieredRequirementResponse = z.object({
@@ -53,30 +53,37 @@ const customExerciseSchema = z.object({
  * already-mirrored files is simpler and can't drift from what's actually on disk.
  */
 export function registerExerciseRoutes(app: ZodFastifyInstance, db: AppDb, imagesRoot: string) {
+  const toResponse = (ex: Awaited<ReturnType<typeof findAllExercisesWithMuscles>>[number]) => ({
+    id: ex.id,
+    slug: ex.slug,
+    name: ex.name,
+    equipment: ex.equipment,
+    requiredEquipment: JSON.parse(ex.requiredEquipment) as TieredRequirement[],
+    movementPattern: ex.movementPattern,
+    isBodyweight: ex.isBodyweight,
+    isCustom: ex.isCustom,
+    demoStartImage: ex.demoStartImage,
+    demoEndImage: ex.demoEndImage,
+    howToKey: ex.howToKey,
+    hasImage: existsSync(path.join(imagesRoot, ex.slug, "start.jpg")),
+    muscles: ex.exerciseMuscles.map((em) => ({ slug: em.muscle.slug, role: em.role })),
+  });
+
   // GET /api/exercises: full catalog + muscle tags, plus the custom exercises.
   app.get("/api/exercises", { schema: { response: { 200: z.array(exerciseResponse) } } }, async () => {
     const rows = await findAllExercisesWithMuscles(db);
-    return rows.map((ex) => ({
-      id: ex.id,
-      slug: ex.slug,
-      name: ex.name,
-      equipment: ex.equipment,
-      requiredEquipment: JSON.parse(ex.requiredEquipment) as TieredRequirement[],
-      movementPattern: ex.movementPattern,
-      isBodyweight: ex.isBodyweight,
-      isCustom: ex.isCustom,
-      demoStartImage: ex.demoStartImage,
-      demoEndImage: ex.demoEndImage,
-      howToKey: ex.howToKey,
-      hasImage: existsSync(path.join(imagesRoot, ex.slug, "start.jpg")),
-      muscles: ex.exerciseMuscles.map((em) => ({ slug: em.muscle.slug, role: em.role })),
-    }));
+    return rows.map(toResponse);
   });
 
   // POST /api/exercises: custom user-added exercise, for catalog extensibility.
-  app.post("/api/exercises", { schema: { body: customExerciseSchema } }, async (req, reply) => {
-    const row = await insertCustomExercise(db, req.userId, req.body);
-    reply.code(201);
-    return row;
-  });
+  app.post(
+    "/api/exercises",
+    { schema: { body: customExerciseSchema, response: { 201: exerciseResponse } } },
+    async (req, reply) => {
+      const created = await insertCustomExercise(db, req.userId, req.body);
+      const row = await findExerciseWithMusclesById(db, created.id);
+      reply.code(201);
+      return toResponse(row!);
+    },
+  );
 }

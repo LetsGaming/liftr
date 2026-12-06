@@ -71,6 +71,21 @@ describe("POST /api/exercises", () => {
     expect(body).toMatchObject({ slug: "my-custom-move", name: "My Custom Move", isCustom: true });
   });
 
+  it("returns exactly the list item shape, with no internal columns", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/exercises",
+      payload: { slug: "shape-move", name: "Shape Move", movementPattern: "push-horizontal", isBodyweight: false },
+    });
+    const list = await app.inject({ method: "GET", url: "/api/exercises" });
+
+    expect(res.statusCode).toBe(201);
+    const created = res.json();
+    expect(Object.keys(created).sort()).toEqual(Object.keys(list.json()[0]).sort());
+    expect(created).not.toHaveProperty("createdByUserId");
+    expect(created).toEqual(list.json()[0]);
+  });
+
   it("rejects a slug with an invalid shape (uppercase/spaces) with a 400 invalid_request", async () => {
     const res = await app.inject({
       method: "POST",

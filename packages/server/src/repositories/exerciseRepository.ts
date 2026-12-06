@@ -1,9 +1,16 @@
 import { deriveRequirements } from "@liftr/shared";
 import { exerciseMuscles, exercises, muscles, type LiftrDb } from "@liftr/db";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 export function findAllExercisesWithMuscles(db: LiftrDb) {
   return db.query.exercises.findMany({
+    with: { exerciseMuscles: { with: { muscle: true } } },
+  });
+}
+
+export function findExerciseWithMusclesById(db: LiftrDb, id: string) {
+  return db.query.exercises.findFirst({
+    where: eq(exercises.id, id),
     with: { exerciseMuscles: { with: { muscle: true } } },
   });
 }

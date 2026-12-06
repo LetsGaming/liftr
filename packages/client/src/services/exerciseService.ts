@@ -56,11 +56,8 @@ export interface CreateExerciseInput {
   muscleSlugs?: { slug: string; role: "primary" | "secondary" }[];
 }
 
-/** POST /api/exercises: custom user-added exercise. Server always returns isCustom: true; the
- *  response shape is the same row `insertCustomExercise` returns, not the full `CatalogExercise`
- *  join shape (no `muscles`/`requiredEquipment`/`hasImage` computed fields): callers should
- *  re-fetch the catalog (catalogStore.load()) rather than splice this response directly into a
- *  CatalogExercise[] list. */
-export function createExercise(input: CreateExerciseInput): Promise<{ id: string; slug: string }> {
-  return api.post<{ id: string; slug: string }>("/api/exercises", input);
+/** POST /api/exercises: custom user-added exercise. The server returns the same shape as a
+ *  `GET /api/exercises` list item (`CatalogExercise`); this caller only needs `id` and `slug`. */
+export function createExercise(input: CreateExerciseInput): Promise<CatalogExercise> {
+  return api.post<CatalogExercise>("/api/exercises", input);
 }
