@@ -85,11 +85,23 @@ const addExercisePayload = z.object({
   orderIndex: z.number().int(),
 });
 
+/**
+ * Removes one logged set: the undo of a set that the user logged by mistake. `setClientId` is the
+ * clientId of the log_set item that created it. A set that is already gone, or that belongs to
+ * another workout or user, is not an error: a replay must be harmless. A server older than this
+ * item type answers it with `invalid_item` and leaves the item queued.
+ */
+const deleteSetPayload = z.object({
+  workoutId: z.string().min(1),
+  setClientId: z.string().min(1),
+});
+
 export const syncItemSchema = z.discriminatedUnion("type", [
   z.object({ clientId: z.string().min(1), type: z.literal("start_workout"), payload: startWorkoutPayload }),
   z.object({ clientId: z.string().min(1), type: z.literal("log_set"), payload: logSetPayload }),
   z.object({ clientId: z.string().min(1), type: z.literal("finish_workout"), payload: finishWorkoutPayload }),
   z.object({ clientId: z.string().min(1), type: z.literal("add_exercise"), payload: addExercisePayload }),
+  z.object({ clientId: z.string().min(1), type: z.literal("delete_set"), payload: deleteSetPayload }),
 ]);
 
 /** An item as the client queues and sends it, before the server parses it. */

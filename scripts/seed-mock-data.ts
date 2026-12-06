@@ -439,6 +439,27 @@ async function seedWorkoutHistory(db: LiftrDb, routineIds: Record<RoutineName, s
       }
     }
 
+    // The newest session also logs a mistyped set (a 200 kg typo) and takes it back, so the undo
+    // path (delete_set) runs through the real pipeline and leaves ranks and PRs untouched.
+    if (session.daysAgo === Math.min(...plan.map((p) => p.daysAgo))) {
+      const typoClientId = randomUUID();
+      items.push(
+        {
+          clientId: typoClientId,
+          type: "log_set",
+          payload: {
+            workoutExerciseId: workoutExercises[0]!.id,
+            setIndex: session.exercises[0]!.sets.length,
+            weightKg: 200,
+            reps: 5,
+            kind: "normal",
+            loggedAt: new Date(startedAt.getTime() + (setOffsetSeconds + 60) * 1000),
+          },
+        },
+        { clientId: randomUUID(), type: "delete_set", payload: { workoutId, setClientId: typoClientId } },
+      );
+    }
+
     const endedAt = new Date(startedAt.getTime() + (setOffsetSeconds + 300) * 1000);
     items.push({
       clientId: randomUUID(),

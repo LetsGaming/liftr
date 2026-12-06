@@ -23,7 +23,7 @@ else goes through the Pinia stores that wrap it. Two object stores, one database
 
 - **`outbox`**: queued mutations, keyed by client-generated `clientId`. Each `OutboxItem` is
   `{ clientId, type, payload, queuedAt, scope?, firstRejectedAt?, rejectedError? }`, where `type` is one of
-  `"start_workout" | "log_set" | "finish_workout" | "add_exercise"`.
+  `"start_workout" | "log_set" | "finish_workout" | "add_exercise" | "delete_set"`.
 - **`activeWorkout`**: one snapshot of the in-progress workout per scope, overwritten on every
   mutation. This is crash recovery: a reload mid-workout (dead battery, app killed, browser
   crash) resumes at the exact same exercise/set/elapsed time rather than losing the session.
@@ -167,7 +167,7 @@ The route itself is thin: it validates the envelope and then each item, calls th
 returns one result per item. `syncItemSchema` (`packages/shared/src/sync/contract.ts`, shared
 with the client) is a Zod discriminated union on `type`, so each of the four item types gets its
 own strictly-typed payload schema
-(`startWorkoutPayload`/`logSetPayload`/`finishWorkoutPayload`/`addExercisePayload`).
+(`startWorkoutPayload`/`logSetPayload`/`finishWorkoutPayload`/`addExercisePayload`/`deleteSetPayload`).
 
 Validation is per item. An item that fails the schema gets `status: "error"` with
 `error: "invalid_item"`, and the valid items of the same batch are still applied. The whole
@@ -210,6 +210,30 @@ it's the heaviest handler:
   derived from `kind` inside `applyLogSet` (`isWarmup: item.payload.kind === "warmup"`) rather
   than sent independently, so client and server can never disagree about whether a given `kind`
   counts as a warmup.
+
+### Undo and correct a set: `delete_set`
+
+A logged set is taken back with `delete_set { workoutId, setClientId }`, where `setClientId` is the
+`clientId` of the `log_set` that created it. Correcting a set is a take-back plus a new `log_set`
+under a new client id; the contract has no update item, because a new id keeps every replay rule
+of `log_set` unchanged.
+
+- **The server** (`applyDeleteSet`) finds the set by user and client id, checks that it belongs to
+  `workoutId`, deletes it and rebuilds the exercise with `rebuildExerciseInTransaction` in the same
+  transaction. Ranks, PRs and rank events that only this set caused go with it. A rebuild also runs
+  for an open workout, because the recompute of a later finished workout counts the sets of an open
+  one. XP is derived from the sets that remain. A warm-up set never counted, so it is only deleted.
+- **Replay is harmless.** A set that is gone, never existed, or belongs to another workout or user
+  returns `already_synced` and changes nothing.
+- **The outbox** keeps the order of the queue: an unsent `log_set` is sent first and its
+  `delete_set` after it. The pair is not cancelled locally, because a lost response can hide that
+  the server already stored the set. When a `delete_set` goes through, the flush also removes the
+  `log_set` of that set if it is still queued (the server refused it, or it was never sent), so it
+  cannot bring the set back later.
+- **Old servers.** The server must be updated first. A server without the item type answers it with
+  `invalid_item` and the item stays queued (retried, then marked stuck after 72 hours); the rest of
+  the queue is not blocked. The set stays on the old server until it is updated, then the queued
+  `delete_set` removes it.
 
 ### Defense-in-depth: the plausibility ceiling on individual sets
 

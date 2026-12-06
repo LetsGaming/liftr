@@ -99,6 +99,11 @@ workout:
   exerciseDone: Übung erledigt
   setKindAriaLabel: "Satzart wählen (aktuell {kind})"
   setOpen: offen
+  undoSet: Rückgängig
+  undoSetAriaLabel: "Letzten Satz rückgängig machen: {n}"
+  editSet: Ändern
+  editSetAriaLabel: "Satz {n} zurücknehmen und ändern"
+  undoFailed: "Der Satz konnte nicht zurückgenommen werden."
   moreSheetTitle: Mehr
   menu:
     addExercise: "+ Übung hinzufügen"

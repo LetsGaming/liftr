@@ -187,7 +187,7 @@ describe("SetEntry", () => {
     expect(store.currentSet?.reps).toBe(0);
   });
 
-  it("direct numeric entry on the weight number rounds to the nearest step and writes via setCurrentSetValue", async () => {
+  it("direct numeric entry on the weight number keeps the typed value and writes via setCurrentSetValue", async () => {
     const { wrapper, store } = await mountAndSeed({ weightKg: 60, reps: 5 });
 
     const weightStepper = wrapper.findAll(".stepper.lg")[0]!;
@@ -196,8 +196,7 @@ describe("SetEntry", () => {
     await input.setValue("83");
     await input.trigger("keydown.enter");
 
-    // store rounds to the nearest 1.25kg step: 83 -> 82.5
-    expect(store.currentSet?.weightKg).toBe(82.5);
+    expect(store.currentSet?.weightKg).toBe(83);
   });
 
   describe("plate calculator", () => {

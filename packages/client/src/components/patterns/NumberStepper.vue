@@ -15,6 +15,7 @@
  */
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { parseNumberInput } from "../../lib/parseNumberInput";
 
 const { t } = useI18n();
 
@@ -110,7 +111,7 @@ function onClick(delta: 1 | -1) {
 }
 
 /** Direct numeric entry: tapping the big number itself (lg size only; the compact sm stepper
- *  has no room for this) opens a plain numeric input. The caller's existing clamping path is NOT
+ *  has no room for this) opens a text input with the decimal keyboard (a number input drops a comma in some locales). The caller's existing clamping path is NOT
  *  bypassed: the caller (e.g. SetEntry.vue) is expected to route this through the same
  *  validation adjustCurrentSet uses for deltas, not write the raw value straight to state. */
 const editing = ref(false);
@@ -122,8 +123,8 @@ function startEdit() {
 }
 function commitEdit() {
   editing.value = false;
-  const parsed = Number(editValue.value.replace(",", "."));
-  if (Number.isFinite(parsed)) emit("set", parsed);
+  const parsed = parseNumberInput(editValue.value);
+  if (parsed !== null) emit("set", parsed);
 }
 </script>
 
@@ -133,7 +134,7 @@ function commitEdit() {
     <input
       v-if="size === 'lg' && editing"
       :value="editValue"
-      type="number"
+      type="text"
       inputmode="decimal"
       class="num-input tnum"
       autofocus

@@ -108,21 +108,49 @@ describe("NumberStepper", () => {
       expect(wrapper.emitted("set")).toEqual([[60]]);
     });
 
-    it("treats a value the browser's own number-input sanitizes to empty as 0, not as a no-op", async () => {
-      // jsdom (like real browsers) already refuses to hold non-numeric text in a
-      // type="number" input's .value: typing "abc" leaves the element's value at "" rather
-      // than "abc". Number("") is 0, which passes the component's Number.isFinite guard, so
-      // this still commits: the guard only ever rejects truly non-finite results (Infinity/
-      // NaN), not merely-empty input.
+    it("an emptied field keeps the old value", async () => {
+      const wrapper = mountWithProviders(NumberStepper, { props: { modelValue: 50, size: "lg" } });
+      await wrapper.find(".num-edit").trigger("click");
+
+      const input = wrapper.find("input.num-input");
+      await input.setValue("");
+      await input.trigger("blur");
+
+      expect(wrapper.emitted("set")).toBeUndefined();
+      expect(wrapper.find(".num-edit").exists()).toBe(true);
+    });
+
+    it("ignores text that is not a number", async () => {
       const wrapper = mountWithProviders(NumberStepper, { props: { modelValue: 50, size: "lg" } });
       await wrapper.find(".num-edit").trigger("click");
 
       const input = wrapper.find("input.num-input");
       await input.setValue("abc");
-      expect((input.element as HTMLInputElement).value).toBe("");
       await input.trigger("blur");
 
-      expect(wrapper.emitted("set")).toEqual([[0]]);
+      expect(wrapper.emitted("set")).toBeUndefined();
+    });
+
+    it("accepts 82,5 and 82.5", async () => {
+      for (const typed of ["82,5", "82.5", " 82,5 "]) {
+        const wrapper = mountWithProviders(NumberStepper, { props: { modelValue: 50, size: "lg" } });
+        await wrapper.find(".num-edit").trigger("click");
+
+        const input = wrapper.find("input.num-input");
+        await input.setValue(typed);
+        await input.trigger("blur");
+
+        expect(wrapper.emitted("set")).toEqual([[82.5]]);
+      }
+    });
+
+    it("uses a text input with the decimal keyboard, so a comma can be typed in every locale", async () => {
+      const wrapper = mountWithProviders(NumberStepper, { props: { modelValue: 50, size: "lg" } });
+      await wrapper.find(".num-edit").trigger("click");
+
+      const input = wrapper.find("input.num-input");
+      expect(input.attributes("type")).toBe("text");
+      expect(input.attributes("inputmode")).toBe("decimal");
     });
 
     it("cancels editing on Escape without emitting set", async () => {

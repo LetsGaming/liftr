@@ -70,3 +70,19 @@ describe("syncItemSchema: finish_workout with an unusable localDate", () => {
     expect((parsed.payload as { localDate?: string }).localDate).toBeUndefined();
   });
 });
+
+describe("delete_set", () => {
+  const deleteSet = (payload: Record<string, unknown> = {}) => ({
+    clientId: "c3",
+    type: "delete_set",
+    payload: { workoutId: "w-1", setClientId: "c1", ...payload },
+  });
+
+  it("parses a delete_set item", () => {
+    expect(syncItemSchema.parse(deleteSet()).payload).toEqual({ workoutId: "w-1", setClientId: "c1" });
+  });
+
+  it("rejects a delete_set item without the set", () => {
+    expect(syncItemSchema.safeParse(deleteSet({ setClientId: "" })).success).toBe(false);
+  });
+});

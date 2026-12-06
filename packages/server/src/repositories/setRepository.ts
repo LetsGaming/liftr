@@ -28,3 +28,7 @@ export function insertSet(db: DbClient, userId: string, values: NewSet) {
   if (!row) throw new Error("set insert failed");
   return row;
 }
+
+export function deleteSetById(db: DbClient, userId: string, id: string) {
+  return db.delete(sets).where(and(eq(sets.userId, userId), eq(sets.id, id)));
+}

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { computeConsistencyBonus, computeTotalXp, computeVarietyBonus, type Tier } from "@liftr/shared";
 import { exerciseMuscles, mesocycles, muscles, OWNER_USER_ID, prs, ranks, routines, standards, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
@@ -1089,5 +1089,108 @@ describe("applySyncBatch: the day a finish counts for", () => {
 
   it("uses the UTC day when localDate is far from the finish time", async () => {
     expect((await finishAt("2026-03-09T23:30:00Z", "2026-03-20")).days).toEqual(["2026-03-09"]);
+  });
+});
+
+describe("applySyncBatch: delete_set", () => {
+  const start = (id: string, startedAt = "2026-01-01T10:00:00Z"): SyncItem => ({
+    clientId: `start-${id}`,
+    type: "start_workout",
+    payload: { id, startedAt: new Date(startedAt), exercises: [{ id: `${id}-we`, exerciseId, orderIndex: 0 }] },
+  });
+  const logSet = (workoutId: string, clientId: string, loggedAt: string, weightKg: number): SyncItem => ({
+    clientId,
+    type: "log_set",
+    payload: { workoutExerciseId: `${workoutId}-we`, setIndex: 0, weightKg, reps: 5, kind: "normal", loggedAt: new Date(loggedAt) },
+  });
+  const finish = (workoutId: string, endedAt: string): SyncItem => ({
+    clientId: `finish-${workoutId}`,
+    type: "finish_workout",
+    payload: { workoutId, endedAt: new Date(endedAt), pausedSeconds: 0 },
+  });
+  const del = (workoutId: string, setClientId: string, clientId = `del-${setClientId}`): SyncItem => ({
+    clientId,
+    type: "delete_set",
+    payload: { workoutId, setClientId },
+  });
+  const setRows = () => db.query.sets.findMany();
+
+  it("undo removes the last set on the server", async () => {
+    await applySyncBatch(db, OWNER_USER_ID, [start("w1"), logSet("w1", "s1", "2026-01-01T10:05:00Z", 60)]);
+    expect(await setRows()).toHaveLength(1);
+
+    const [result] = await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s1")]);
+
+    expect(result).toMatchObject({ clientId: "del-s1", status: "created" });
+    expect(await setRows()).toHaveLength(0);
+  });
+
+  it("delete_set replay is harmless", async () => {
+    await applySyncBatch(db, OWNER_USER_ID, [start("w1"), logSet("w1", "s1", "2026-01-01T10:05:00Z", 60), logSet("w1", "s2", "2026-01-01T10:06:00Z", 62)]);
+    await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s1")]);
+
+    const [again] = await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s1")]);
+
+    expect(again!.status).toBe("already_synced");
+    expect((await setRows()).map((s) => s.clientId)).toEqual(["s2"]);
+  });
+
+  it("a set that never existed is not an error", async () => {
+    await applySyncBatch(db, OWNER_USER_ID, [start("w1")]);
+    const [result] = await applySyncBatch(db, OWNER_USER_ID, [del("w1", "never-logged")]);
+    expect(result!.status).toBe("already_synced");
+  });
+
+  it("never touches a set of another user or of another workout", async () => {
+    const other = await insertTestUser(db);
+    await applySyncBatch(db, other.id, [start("w-other"), logSet("w-other", "s-other", "2026-01-01T10:05:00Z", 60)]);
+    await applySyncBatch(db, OWNER_USER_ID, [start("w1"), start("w2"), logSet("w2", "s-w2", "2026-01-01T10:05:00Z", 60)]);
+
+    const results = await applySyncBatch(db, OWNER_USER_ID, [del("w-other", "s-other", "d1"), del("w1", "s-w2", "d2")]);
+
+    expect(results.map((r) => r.status)).toEqual(["already_synced", "already_synced"]);
+    expect((await setRows()).map((s) => s.clientId).sort()).toEqual(["s-other", "s-w2"]);
+  });
+
+  it("rebuilds rank and PR after the undo of a PR set in a finished workout", async () => {
+    await seedStandards(db, exerciseId);
+    await applySyncBatch(db, OWNER_USER_ID, [
+      start("w1"),
+      logSet("w1", "s-light", "2026-01-01T10:05:00Z", 40),
+      logSet("w1", "s-heavy", "2026-01-01T10:10:00Z", 100),
+      finish("w1", "2026-01-01T11:00:00Z"),
+    ]);
+    const heavyRank = await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, exerciseId) });
+    expect(heavyRank!.e1rm).toBeGreaterThan(100);
+
+    await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s-heavy")]);
+
+    const rank = await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, exerciseId) });
+    expect(rank!.e1rm).toBeLessThan(heavyRank!.e1rm!);
+    const best = Math.max(...(await db.query.prs.findMany({ where: eq(prs.exerciseId, exerciseId) })).map((p) => p.value));
+    expect(best).toBe(rank!.e1rm);
+  });
+
+  it("removes the rank row when the last counted set of an exercise is undone", async () => {
+    await seedStandards(db, exerciseId);
+    await applySyncBatch(db, OWNER_USER_ID, [start("w1"), logSet("w1", "s1", "2026-01-01T10:05:00Z", 80), finish("w1", "2026-01-01T11:00:00Z")]);
+    expect(await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, exerciseId) })).toBeDefined();
+
+    await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s1")]);
+
+    expect(await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, exerciseId) })).toBeUndefined();
+    expect(await db.query.prs.findMany({ where: eq(prs.exerciseId, exerciseId) })).toHaveLength(0);
+  });
+
+  it("does not change the rank of another user", async () => {
+    await seedStandards(db, exerciseId);
+    const other = await insertTestUser(db);
+    await applySyncBatch(db, other.id, [start("w-o"), logSet("w-o", "s-o", "2026-01-01T10:05:00Z", 80), finish("w-o", "2026-01-01T11:00:00Z")]);
+    await applySyncBatch(db, OWNER_USER_ID, [start("w1"), logSet("w1", "s1", "2026-01-01T10:05:00Z", 80), finish("w1", "2026-01-01T11:00:00Z")]);
+
+    await applySyncBatch(db, OWNER_USER_ID, [del("w1", "s1")]);
+
+    const otherRank = await db.query.ranks.findFirst({ where: and(eq(ranks.userId, other.id), eq(ranks.exerciseId, exerciseId)) });
+    expect(otherRank!.e1rm).toBeGreaterThan(80);
   });
 });

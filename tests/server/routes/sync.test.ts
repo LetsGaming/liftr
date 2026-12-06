@@ -242,3 +242,45 @@ describe("POST /api/sync", () => {
     });
   });
 });
+
+describe("POST /api/sync: delete_set", () => {
+  it("removes a set through the route and reports a replay as already_synced", async () => {
+    const testApp = await createTestApp();
+    registerSyncRoutes(testApp.app, testApp.db);
+    const exercise = await insertTestExercise(testApp.db);
+    const send = (items: unknown[]) => testApp.app.inject({ method: "POST", url: "/api/sync", payload: { items } });
+    await send([
+      { clientId: "st", type: "start_workout", payload: { id: "w", startedAt: "2026-01-01T10:00:00Z", exercises: [{ id: "we", exerciseId: exercise.id, orderIndex: 0 }] } },
+      { clientId: "s1", type: "log_set", payload: { workoutExerciseId: "we", setIndex: 0, weightKg: 60, reps: 5, loggedAt: "2026-01-01T10:05:00Z" } },
+    ]);
+    const del = { clientId: "d1", type: "delete_set", payload: { workoutId: "w", setClientId: "s1" } };
+
+    expect((await send([del])).json().results[0]).toMatchObject({ clientId: "d1", status: "created" });
+    expect((await send([del])).json().results[0]).toMatchObject({ clientId: "d1", status: "already_synced" });
+    expect(await testApp.db.query.sets.findMany()).toHaveLength(0);
+  });
+});
+
+describe("POST /api/sync: an item type the server does not know", () => {
+  // A server that predates delete_set sees exactly this: a type outside its schema. The item gets
+  // its own error and stays queued on the client, and its siblings in the batch still apply.
+  it("rejects only that item", async () => {
+    const testApp = await createTestApp();
+    registerSyncRoutes(testApp.app, testApp.db);
+    const exercise = await insertTestExercise(testApp.db);
+    const res = await testApp.app.inject({
+      method: "POST",
+      url: "/api/sync",
+      payload: {
+        items: [
+          { clientId: "unknown", type: "delete_set_from_the_future", payload: { workoutId: "w", setClientId: "s1" } },
+          { clientId: "st", type: "start_workout", payload: { id: "w", startedAt: "2026-01-01T10:00:00Z", exercises: [{ id: "we", exerciseId: exercise.id, orderIndex: 0 }] } },
+        ],
+      },
+    });
+    expect(res.json().results).toEqual([
+      { clientId: "unknown", status: "error", error: "invalid_item" },
+      { clientId: "st", status: "created", serverId: "w" },
+    ]);
+  });
+});

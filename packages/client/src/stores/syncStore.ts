@@ -194,6 +194,13 @@ export const useSyncStore = defineStore("sync", {
                 }
               }
             }
+            // A delete_set that went through settles its set. A log_set of that set that is still
+            // queued was refused or never sent, so the server never held it: sent later, it would
+            // bring the set back. The set's clientId is the log_set's own key.
+            const applied = new Set(results.filter((r) => r.status !== "error").map((r) => r.clientId));
+            for (const item of batch) {
+              if (item.type === "delete_set" && applied.has(item.clientId)) await removeOutboxItem(item.payload.setClientId);
+            }
             allResults.push(...results);
             this.pendingCount = (await listOwnItems(scope)).length;
           }

@@ -11,6 +11,7 @@ cut.
 
 ### Added
 
+- You can now take back a logged set and correct it: the newest set of a workout has an Undo button, and the sets above it have Edit. The set goes back into the weight and reps fields with its values, and it is removed on the server too, with the rank, records and rank-ups it caused. Undo also works offline and ends the rest timer of that set. Update the server before the apps: an older server leaves the set in place until it is updated.
 - You can now switch off the requests that go to third parties: map tiles and, on Android, the check for app updates, in Profile under Konto & App. Each switch applies to the device, works offline and takes effect at once, and with tiles off a map shows the route on a plain background. The README and the security notes now list every outbound request and what the other side learns.
 - Diagnostics now shows the owner which catalog data was missing at the last server start, for example strength standards, running standards, exercise photos or muscle diagrams, so a half-seeded install no longer looks healthy. It also shows whether the catalog update and the one-time recalculation of ranks are done. Members do not see it.
 - An update of the server now also brings new and changed exercises and strength standards to an existing install, once for each new catalog version. Your workouts, records and custom exercises stay as they are, and a custom exercise with the same short name as a new catalog exercise keeps its place. No exercise is removed. Stored ranks are recalculated once by the update that carries the rule fixes, after the catalog update has worked. If the update of the catalog fails, the server starts with the old one and tries again at the next start. A server start now downloads only the missing exercise photos and stops after a time limit, and the next start continues.
@@ -19,6 +20,7 @@ cut.
 
 ### Changed
 
+- A weight that you type is now kept as you typed it and no longer jumps to the next plate step, so 82.5 stays 82.5 and 12 stays 12. The plus and minus buttons still step by 1.25 kg. A decimal comma and a decimal point both work, in every language.
 - A workout now starts at once, also on a slow or broken connection, and fills in the weights from your last session when they arrive. The app also loads less code at start.
 - Map tiles and the update check now go through your Liftr server, so the map providers and GitHub see the address of your server and not your phone. The server keeps tiles in a cache on its data volume (500 MB by default, `LIFTR_TILE_CACHE_MB`) and asks the providers with a User-Agent that names an optional contact (`LIFTR_OPERATOR_CONTACT`, set it to your e-mail address or site). Maps now need a connection to your server: the app no longer stores tiles on the device, and it deletes the ones that older versions stored.
 - The satellite view now shows imagery from the official state services in all of Germany (sharper than before in most states, from zoom 15) and a 10 m satellite overview elsewhere and when zoomed out, because Esri's terms do not allow the old use. Baden-Württemberg and Sachsen-Anhalt show the overview for now, because their services did not work when this was checked. The street-name overlay is gone. The map credit names the source of the imagery on screen.
@@ -48,6 +50,7 @@ cut.
 
 ### Fixed
 
+- Clearing the weight or reps field no longer sets it to 0: an empty field keeps the old value.
 - Importing the same GPX or FIT file again no longer creates a second run: the app now says that the file was already imported and keeps the first run. The check works on the content of the file, so a renamed copy counts as the same file, and every person on the server keeps their own run. Runs that you imported before this update have no file mark, so importing their file once more still adds one run, and after that it is recognized.
 - A routine save that fails no longer wipes the exercises of that routine. The server now checks every exercise first, answers an unknown exercise or another person's custom exercise with a clear error, and changes the routine and its exercises, or a mesocycle and its replacement, all or nothing.
 - A GPS track with a point only every 15 seconds no longer loses its distance. Before, a gap of more than 10 seconds was cut out of the run, so such a recording was stored short or with 0 m. Now a gap of up to 2 minutes at running speed counts as movement, while a longer gap, or a gap in which you stood still, is cut out. Runs that you saved before keep their old distance, because the one-time recalculation after the update does not change stored distances or durations.

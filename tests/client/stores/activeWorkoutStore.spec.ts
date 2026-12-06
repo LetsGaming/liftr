@@ -386,3 +386,103 @@ describe("activeWorkoutStore: one workout at a time", () => {
     expect(enqueueMock).toHaveBeenCalledOnce();
   });
 });
+
+describe("activeWorkoutStore: typed values", () => {
+  it("keeps a typed weight and rep count as typed", () => {
+    const store = useActiveWorkoutStore();
+    seedOneSetExercise(store);
+
+    store.setCurrentSetValue("weightKg", 82.5);
+    expect(store.currentSet?.weightKg).toBe(82.5);
+    store.setCurrentSetValue("weightKg", 12);
+    expect(store.currentSet?.weightKg).toBe(12);
+    store.setCurrentSetValue("weightKg", 83.3);
+    expect(store.currentSet?.weightKg).toBe(83.3);
+    store.setCurrentSetValue("reps", 7);
+    expect(store.currentSet?.reps).toBe(7);
+  });
+
+  it("ignores a value that is not a number", () => {
+    const store = useActiveWorkoutStore();
+    seedOneSetExercise(store);
+    store.setCurrentSetValue("weightKg", 70);
+
+    store.setCurrentSetValue("weightKg", Number.NaN);
+
+    expect(store.currentSet?.weightKg).toBe(70);
+  });
+
+  it("still steps by the plate step with the buttons", () => {
+    const store = useActiveWorkoutStore();
+    seedOneSetExercise(store);
+    store.setCurrentSetValue("weightKg", 12);
+
+    store.adjustCurrentSet("weightKg", 1);
+
+    expect(store.currentSet?.weightKg).toBe(13.25);
+  });
+});
+
+describe("activeWorkoutStore: undo and correct a logged set", () => {
+  async function loggedOnce() {
+    const store = useActiveWorkoutStore();
+    seedOneSetExercise(store);
+    store.setCurrentSetValue("weightKg", 82.5);
+    store.setCurrentSetValue("reps", 5);
+    await store.logCurrentSet();
+    enqueueMock.mockClear();
+    return store;
+  }
+
+  it("undo returns the set to the steppers with its values and queues delete_set", async () => {
+    const store = await loggedOnce();
+    const logged = store.exercises[0]!.sets[0]!;
+    const setClientId = logged.clientId!;
+
+    await store.undoSet("we-1", 0);
+
+    expect(store.currentSet).toMatchObject({ index: 0, logged: false, clientId: null, loggedAt: null, weightKg: 82.5, reps: 5 });
+    expect(enqueueMock).toHaveBeenCalledTimes(1);
+    const [item, , scope] = enqueueMock.mock.calls[0]!;
+    expect(item).toMatchObject({ type: "delete_set", payload: { workoutId: "workout-1", setClientId } });
+    expect(typeof item.clientId).toBe("string");
+    expect(scope).toBeDefined();
+  });
+
+  it("a corrected set is logged again with a new client id", async () => {
+    const store = await loggedOnce();
+    const first = store.exercises[0]!.sets[0]!.clientId;
+    await store.undoSet("we-1", 0);
+    store.setCurrentSetValue("weightKg", 85);
+    enqueueMock.mockClear();
+
+    await store.logCurrentSet();
+
+    const item = enqueueMock.mock.calls[0]![0];
+    expect(item).toMatchObject({ type: "log_set", payload: { weightKg: 85, setIndex: 0 } });
+    expect(item.clientId).not.toBe(first);
+  });
+
+  it("does nothing for a set that is not logged", () => {
+    const store = useActiveWorkoutStore();
+    seedOneSetExercise(store);
+    return store.undoSet("we-1", 0).then(() => expect(enqueueMock).not.toHaveBeenCalled());
+  });
+
+  it("puts the set back when it cannot be queued", async () => {
+    const store = await loggedOnce();
+    enqueueMock.mockRejectedValueOnce(new Error("disk full"));
+
+    await expect(store.undoSet("we-1", 0)).rejects.toThrow("disk full");
+
+    expect(store.exercises[0]!.sets[0]).toMatchObject({ logged: true });
+    expect(store.exercises[0]!.sets[0]!.clientId).not.toBeNull();
+  });
+
+  it("lastLoggedSet names the most recently logged set", async () => {
+    const store = await loggedOnce();
+    expect(store.lastLoggedSet).toEqual({ workoutExerciseId: "we-1", setIndex: 0 });
+    await store.undoSet("we-1", 0);
+    expect(store.lastLoggedSet).toBeNull();
+  });
+});

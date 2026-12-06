@@ -250,6 +250,19 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
      */
     allSetsLogged: (state) => state.exercises.length > 0 && state.exercises.every((ex) => ex.sets.every((s) => s.logged)),
 
+    /** The set that was logged last in the whole workout: the one the Undo button belongs to. */
+    lastLoggedSet: (state): { workoutExerciseId: string; setIndex: number } | null => {
+      let last: { workoutExerciseId: string; setIndex: number; at: number } | null = null;
+      for (const ex of state.exercises) {
+        for (const s of ex.sets) {
+          if (s.logged && s.loggedAt !== null && (!last || s.loggedAt >= last.at)) {
+            last = { workoutExerciseId: ex.workoutExerciseId, setIndex: s.index, at: s.loggedAt };
+          }
+        }
+      }
+      return last ? { workoutExerciseId: last.workoutExerciseId, setIndex: last.setIndex } : null;
+    },
+
     elapsedSeconds: (state) => {
       if (!state.startedAt) return 0;
       const end = state.pausedAt ?? Date.now();
@@ -465,16 +478,14 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
 
     /** Direct numeric entry: ±1-per-tap-only made a 20kg->100kg change take ~64 taps. Same
      *  clamps as adjustCurrentSet's delta path, so typing a value can never produce a set the
-     *  server would reject either. Reps rounds to a whole number; weight rounds to the nearest
-     *  step so an oddly-typed value (e.g. "83") doesn't silently ignore the app's own
-     *  plate-increment convention. */
+     *  server would reject either. A typed value stays as typed (82.5 stays 82.5, 12 stays 12);
+     *  only reps round to a whole number. */
     setCurrentSetValue(field: "weightKg" | "reps", value: number) {
       const set = this.currentSet;
       if (!set || !Number.isFinite(value)) return;
       if (field === "weightKg") {
         if (set.weightKg == null) return;
-        const stepped = Math.round(value / WEIGHT_STEP_KG) * WEIGHT_STEP_KG;
-        set.weightKg = Math.min(MAX_PLAUSIBLE_WEIGHT_KG, Math.max(0, Math.round(stepped * 100) / 100));
+        set.weightKg = Math.min(MAX_PLAUSIBLE_WEIGHT_KG, Math.max(0, Math.round(value * 100) / 100));
       } else {
         set.reps = Math.min(MAX_PLAUSIBLE_REPS, Math.max(0, Math.round(value)));
       }
@@ -601,6 +612,43 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       else this.startRest(restSeconds, set.loggedAt);
 
       return restSeconds;
+    },
+
+    /**
+     * Takes a logged set back and removes it on the server (delete_set). The set keeps its weight,
+     * reps, kind, RPE and note and becomes the current set again, so correcting a set is: take it
+     * back, change the values, log it again. That logs it under a new client id, which is why no
+     * update item exists. Undoing the newest set also ends the rest that its logging started.
+     */
+    async undoSet(workoutExerciseId: string, setIndex: number): Promise<void> {
+      if (!this.workoutId || this.finishing || writesElsewhere(this.$state)) return;
+      const exerciseIndex = this.exercises.findIndex((e) => e.workoutExerciseId === workoutExerciseId);
+      const set = this.exercises[exerciseIndex]?.sets.find((s) => s.index === setIndex);
+      if (!set || !set.logged || !set.clientId) return;
+
+      const wasNewest = this.lastLoggedSet?.workoutExerciseId === workoutExerciseId && this.lastLoggedSet.setIndex === setIndex;
+      const { clientId: setClientId, loggedAt } = set;
+      set.logged = false;
+      set.loggedAt = null;
+      set.clientId = null;
+      const previousExerciseIndex = this.currentExerciseIndex;
+      this.currentExerciseIndex = exerciseIndex;
+
+      try {
+        await useSyncStore().enqueue(
+          { clientId: crypto.randomUUID(), type: "delete_set", payload: { workoutId: this.workoutId, setClientId } },
+          snapshot(this.$state),
+          ownScope(this.$state),
+        );
+      } catch (err) {
+        // Found again by position: an edit during the write can have replaced the set objects.
+        const failed = this.exercises.find((e) => e.workoutExerciseId === workoutExerciseId)?.sets.find((s) => s.index === setIndex);
+        if (failed) Object.assign(failed, { logged: true, loggedAt, clientId: setClientId });
+        this.currentExerciseIndex = previousExerciseIndex;
+        persist(this.$state);
+        throw err;
+      }
+      if (wasNewest) this.clearRest();
     },
 
     /** Replaces a running rest and its alert. */

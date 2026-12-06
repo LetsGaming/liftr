@@ -129,6 +129,32 @@ describe("rest alert of the active workout", () => {
     expect(store.rest).not.toBeNull();
   });
 
+  it("undo of the last set cancels the rest and its alert", async () => {
+    const store = activeStore();
+    await store.logCurrentSet();
+    expect(store.rest).not.toBeNull();
+    alert.cancelRestAlert.mockClear();
+
+    await store.undoSet("a", 0);
+
+    expect(alert.cancelRestAlert).toHaveBeenCalled();
+    expect(store.rest).toBeNull();
+    expect(idb.saveActiveWorkout.mock.lastCall![0].rest).toBeNull();
+  });
+
+  it("correcting an earlier set keeps the rest of the later one", async () => {
+    const store = activeStore([{ ...exercise("a"), sets: [set(0), set(1), set(2)] }]);
+    await store.logCurrentSet();
+    vi.setSystemTime(NOW + 1000);
+    await store.logCurrentSet();
+    alert.cancelRestAlert.mockClear();
+
+    await store.undoSet("a", 0);
+
+    expect(alert.cancelRestAlert).not.toHaveBeenCalled();
+    expect(store.rest).not.toBeNull();
+  });
+
   it.each(["finish", "cancelWorkout"] as const)("%s also removes an alert when no rest is stored", async (action) => {
     const store = activeStore();
 

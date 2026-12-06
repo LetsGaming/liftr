@@ -674,3 +674,103 @@ describe("syncStore: startAutoFlush()", () => {
     expect(apiPostMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("delete_set in the outbox", () => {
+  // A server in miniature: the set rows it holds, and which log_set it refuses.
+  let serverSets: Set<string>;
+  let refuse: Set<string>;
+  let applied: string[];
+
+  beforeEach(() => {
+    serverSets = new Set();
+    refuse = new Set();
+    applied = [];
+    apiPostMock.mockImplementation(async (_url: string, body: { items: { clientId: string; type: string; payload: { setClientId?: string } }[] }) => ({
+      results: body.items.map((item) => {
+        applied.push(`${item.type}:${item.clientId}`);
+        if (item.type === "log_set") {
+          if (refuse.has(item.clientId)) return { clientId: item.clientId, status: "error", error: "unknown_workout_exercise" };
+          const had = serverSets.has(item.clientId);
+          serverSets.add(item.clientId);
+          return { clientId: item.clientId, status: had ? "already_synced" : "created" };
+        }
+        const had = serverSets.delete(item.payload.setClientId!);
+        return { clientId: item.clientId, status: had ? "created" : "already_synced" };
+      }),
+    }));
+  });
+
+  const logSet = (clientId: string) =>
+    ({
+      clientId,
+      type: "log_set",
+      payload: { workoutExerciseId: "we", setIndex: 0, weightKg: 60, reps: 5, kind: "normal", loggedAt: new Date().toISOString() },
+    }) as never;
+  const deleteSet = (clientId: string, setClientId: string) => ({ clientId, type: "delete_set", payload: { workoutId: "w", setClientId } }) as never;
+
+  it("undo while offline, then reconnect: the server ends without the set, sent in queue order", async () => {
+    setOnline(false);
+    const store = useSyncStore();
+    await store.enqueue(logSet("s1"));
+    await store.enqueue(logSet("s2"));
+    await store.enqueue(deleteSet("d2", "s2"));
+    expect(serverSets.size).toBe(0);
+
+    setOnline(true);
+    await store.flush();
+
+    expect([...serverSets]).toEqual(["s1"]);
+    expect(applied).toEqual(["log_set:s1", "log_set:s2", "delete_set:d2"]);
+    expect(outbox.size).toBe(0);
+  });
+
+  it("undo of a set that already synced sends only delete_set", async () => {
+    const store = useSyncStore();
+    await store.enqueue(logSet("s1"));
+    await store.flush();
+    expect([...serverSets]).toEqual(["s1"]);
+    applied.length = 0;
+
+    await store.enqueue(deleteSet("d1", "s1"));
+    await store.flush();
+
+    expect(serverSets.size).toBe(0);
+    expect(applied).toEqual(["delete_set:d1"]);
+  });
+
+  it("drops a log_set that the server refused once its delete_set went through", async () => {
+    setOnline(false);
+    const store = useSyncStore();
+    refuse.add("s1");
+    await store.enqueue(logSet("s1"));
+    await store.enqueue(deleteSet("d1", "s1"));
+
+    setOnline(true);
+    await store.flush();
+
+    expect(outbox.size).toBe(0);
+    expect(serverSets.size).toBe(0);
+    refuse.clear();
+    await store.flush();
+    expect(serverSets.size).toBe(0);
+  });
+
+  it("keeps a delete_set that the server rejected, and the items before it still go through", async () => {
+    apiPostMock.mockImplementation(async (_url: string, body: { items: { clientId: string; type: string }[] }) => ({
+      results: body.items.map((item) =>
+        item.type === "delete_set" ? { clientId: item.clientId, status: "error", error: "invalid_item" } : { clientId: item.clientId, status: "created" },
+      ),
+    }));
+    const store = useSyncStore();
+    setOnline(false);
+    await store.enqueue(logSet("s1"));
+    await store.enqueue(deleteSet("d1", "s1"));
+    await store.enqueue(logSet("s2"));
+
+    setOnline(true);
+    await store.flush();
+
+    expect([...outbox.keys()]).toEqual(["d1"]);
+    expect(outbox.get("d1")).toMatchObject({ rejectedError: "invalid_item" });
+  });
+});

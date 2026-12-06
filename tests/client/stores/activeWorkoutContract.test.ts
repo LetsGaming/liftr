@@ -78,6 +78,25 @@ describe("activeWorkoutStore: sync contract", () => {
   });
 });
 
+describe("activeWorkoutStore: undo", () => {
+  it("queues a delete_set that parses, together with the active workout", async () => {
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Push", [
+      { exerciseId: "bench", name: "Bench Press", isBodyweight: false, targetSets: [{ reps: 5, weightKg: 60 }, { reps: 5, weightKg: 60 }] },
+    ]);
+    await store.logCurrentSet();
+    const logged = (Array.from(outbox.values()) as OutboxItem[]).find((item) => item.type === "log_set")!;
+
+    await store.undoSet(store.exercises[0]!.workoutExerciseId, 0);
+
+    const del = (Array.from(outbox.values()) as OutboxItem[]).find((item) => item.type === "delete_set")!;
+    const { clientId, type, payload } = del;
+    expect(syncItemSchema.parse({ clientId, type, payload })).toMatchObject({ payload: { workoutId: store.workoutId, setClientId: logged.clientId } });
+    expect(writes.at(-1)!.clientId).toBe(del.clientId);
+    expect((writes.at(-1)!.activeWorkout as { exercises: { sets: { logged: boolean }[] }[] }).exercises[0]!.sets[0]!.logged).toBe(false);
+  });
+});
+
 const bench = {
   exerciseId: "bench",
   name: "Bench Press",

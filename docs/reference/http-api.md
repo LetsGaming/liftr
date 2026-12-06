@@ -1165,6 +1165,10 @@ Request body:
         exerciseId: string;
         orderIndex: number;
       } }
+    | { clientId: string; type: "delete_set"; payload: {
+        workoutId: string;
+        setClientId: string;               // the clientId of the log_set that created the set
+      } }
   >;   // min 1, max 200 items per batch
 }
 ```
@@ -1195,6 +1199,12 @@ batch over the 200-item cap, or an item without a non-empty string `clientId`. E
 per-item failure is **not** an HTTP error: it's `status: "error"` inside an otherwise-`200`
 response, so one bad item in a batch doesn't fail the rest. An item that fails its schema (an
 unrecognized `type`, a missing or out-of-range field) gets `error: "invalid_item"`.
+
+`delete_set` removes one logged set and rebuilds that exercise's ranks, PRs and rank events from
+the sets that remain. It is idempotent: a set that is already gone, or that belongs to another
+workout or user, returns `already_synced` and is not touched. Update the server before the
+clients: a server without `delete_set` answers it with `invalid_item`, and the client keeps the
+item queued until the server knows it.
 
 ---
 

@@ -388,6 +388,12 @@ const currentRank = computed(() => {
   return exerciseId ? ranksStore.ranks.find((r) => r.exerciseId === exerciseId) : undefined;
 });
 
+/** True for the set of the current exercise that was logged last in the whole workout. */
+function isLastLogged(setIndex: number): boolean {
+  const last = store.lastLoggedSet;
+  return last !== null && last.workoutExerciseId === store.currentExercise?.workoutExerciseId && last.setIndex === setIndex;
+}
+
 async function logSet() {
   if (await checkExpired()) return;
   // Snapshot everything logCurrentSet() will mutate/advance past, before calling it.
@@ -423,6 +429,17 @@ async function logSet() {
   }
   if (wasLastUnloggedSet) void haptics.bump();
   void ensureLogButtonVisible();
+}
+
+/** Takes a logged set back (Undo on the newest set, Edit on an earlier one): it returns to the
+ *  steppers with its values and is removed on the server. */
+async function takeBackSet(workoutExerciseId: string, setIndex: number) {
+  try {
+    await store.undoSet(workoutExerciseId, setIndex);
+    void ensureLogButtonVisible();
+  } catch {
+    toast(t("workout.undoFailed"));
+  }
 }
 
 // Same two tabs as RunsPage.vue's own TabSwitcher: kept as a literal here rather than a shared
@@ -705,6 +722,21 @@ const WORKOUT_RUNS_TABS = computed(() => [
               </template>
               <template v-else>{{ t("workout.setOpen") }}</template>
             </span>
+            <button
+              v-if="s.logged"
+              type="button"
+              class="set-action"
+              :class="{ undo: isLastLogged(s.index) }"
+              :disabled="store.finishing"
+              :aria-label="
+                isLastLogged(s.index)
+                  ? t('workout.undoSetAriaLabel', { n: s.index + 1 })
+                  : t('workout.editSetAriaLabel', { n: s.index + 1 })
+              "
+              @click="takeBackSet(store.currentExercise!.workoutExerciseId, s.index)"
+            >
+              {{ isLastLogged(s.index) ? t("workout.undoSet") : t("workout.editSet") }}
+            </button>
           </li>
         </ul>
       </section>
@@ -1325,6 +1357,25 @@ button.sn:active {
 .set-rows .sn.k-dropset {
   background: var(--expert-3);
   color: var(--k-dropset-text);
+}
+.set-rows .set-action {
+  margin-left: auto;
+  min-height: var(--touch-target-min);
+  padding: 0 var(--sp3);
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  flex: none;
+}
+.set-rows .set-action.undo {
+  color: var(--warning-hi);
+}
+.set-rows .set-action:disabled {
+  opacity: 0.5;
 }
 .exercise-done {
   color: var(--dim);

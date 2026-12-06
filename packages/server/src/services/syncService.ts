@@ -13,7 +13,7 @@ import {
 } from "@liftr/shared";
 import type { LiftrDb } from "@liftr/db";
 import type { FastifyBaseLogger } from "fastify";
-import { findSetByClientId, insertSet } from "../repositories/setRepository.js";
+import { deleteSetById, findSetByClientId, insertSet } from "../repositories/setRepository.js";
 import type { DbClient } from "../repositories/dbClient.js";
 import {
   findExerciseById,
@@ -99,7 +99,13 @@ export interface AddExerciseItem {
   payload: { id: string; workoutId: string; exerciseId: string; orderIndex: number };
 }
 
-export type SyncItem = StartWorkoutItem | LogSetItem | FinishWorkoutItem | AddExerciseItem;
+export interface DeleteSetItem {
+  clientId: string;
+  type: "delete_set";
+  payload: { workoutId: string; setClientId: string };
+}
+
+export type SyncItem = StartWorkoutItem | LogSetItem | FinishWorkoutItem | AddExerciseItem | DeleteSetItem;
 
 export interface RankVerdict {
   exerciseId: string;
@@ -428,6 +434,25 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
   };
 }
 
+/**
+ * Runs inside a transaction. A set that is missing, or that belongs to another workout or user, is
+ * a replay or a stale item: nothing to do. Warm-up sets never counted toward a rank. Every other
+ * set can: also a set of an open workout, because a later finished workout's recompute counts the
+ * open workout's sets (findLoggedSetsForExercise), so the exercise is rebuilt from the sets that
+ * remain, which removes the ranks, PRs and rank events that only this set caused.
+ */
+function applyDeleteSet(tx: DbClient, userId: string, item: DeleteSetItem): SyncResult {
+  const gone: SyncResult = { clientId: item.clientId, status: "already_synced" };
+  const set = findSetByClientId(tx, userId, item.payload.setClientId).sync();
+  if (!set) return gone;
+  const parent = findWorkoutExerciseById(tx, userId, set.workoutExerciseId);
+  if (!parent || parent.workoutId !== item.payload.workoutId) return gone;
+
+  deleteSetById(tx, userId, set.id).run();
+  if (!set.isWarmup) rebuildExerciseInTransaction(tx, userId, parent.exerciseId);
+  return { clientId: item.clientId, status: "created", serverId: set.id };
+}
+
 async function applyAddExercise(db: LiftrDb, userId: string, item: AddExerciseItem): Promise<SyncResult> {
   const existing = findWorkoutExerciseById(db, userId, item.payload.id);
   if (existing) return { clientId: item.clientId, status: "already_synced", serverId: existing.id };
@@ -461,6 +486,8 @@ export async function applySyncItem(db: LiftrDb, userId: string, item: SyncItem)
       return db.transaction((tx) => applyFinishWorkout(tx, userId, item), { behavior: "immediate" });
     case "add_exercise":
       return applyAddExercise(db, userId, item);
+    case "delete_set":
+      return db.transaction((tx) => applyDeleteSet(tx, userId, item), { behavior: "immediate" });
   }
 }
 

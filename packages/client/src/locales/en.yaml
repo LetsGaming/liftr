@@ -96,6 +96,11 @@ workout:
   exerciseDone: Exercise done
   setKindAriaLabel: "Choose set type (currently {kind})"
   setOpen: open
+  undoSet: Undo
+  undoSetAriaLabel: "Undo the last set: {n}"
+  editSet: Edit
+  editSetAriaLabel: "Take set {n} back and edit it"
+  undoFailed: "The set could not be taken back."
   moreSheetTitle: More
   menu:
     addExercise: "+ Add exercise"
