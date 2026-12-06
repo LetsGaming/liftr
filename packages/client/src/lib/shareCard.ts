@@ -757,11 +757,11 @@ interface FileSystemFileHandleLike {
 type WindowWithSavePicker = Window & { showSaveFilePicker?: (opts?: SaveFilePickerOptions) => Promise<FileSystemFileHandleLike> };
 
 /**
- * In the Android app: the system share sheet. In a browser: navigator.share() with a Files payload where supported. Desktop has no such share sheet, but Chromium desktop
- * does support the File System Access API's showSaveFilePicker(): a real "Save As" dialog with
- * a destination picker, instead of always silently dropping into the browser's default downloads
- * folder. Falls back to the plain `<a download>` blob-click for anything without either API
- * (Firefox, Safari).
+ * In the Android app: the system share sheet. In a browser: navigator.share() with a Files
+ * payload where supported. Desktop has no such share sheet, but Chromium desktop does support the
+ * File System Access API's showSaveFilePicker(): a real "Save As" dialog with a destination
+ * picker, instead of always silently dropping into the browser's default downloads folder. Falls
+ * back to the plain `<a download>` blob-click for anything without either API (Firefox, Safari).
  */
 export async function shareOrDownloadBlob(blob: Blob, filename: string, shareTitle: string): Promise<void> {
   if (isNative()) return shareFileNatively(blob, filename, shareTitle);

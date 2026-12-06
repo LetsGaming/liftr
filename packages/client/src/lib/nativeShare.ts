@@ -3,8 +3,11 @@
  */
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
+import { isNative } from "./platform";
 
+/** android/app/src/main/res/xml/file_paths.xml lets other apps read this folder only. */
 const SHARE_FOLDER = "shared";
+const FOLDER_NOT_FOUND = "OS-PLUG-FILE-0008";
 /** The Android share plugin's own rejection text for a closed share sheet. */
 const SHARE_CANCELED = "Share canceled";
 
@@ -20,11 +23,25 @@ function toBase64(blob: Blob): Promise<string> {
   });
 }
 
+function removeFolder(folder: string): Promise<void> {
+  return Filesystem.rmdir({ path: folder, directory: Directory.Cache, recursive: true });
+}
+
+/** Shared and exported files hold the user's data, so they go with the session. */
+export async function clearSharedFiles(): Promise<void> {
+  if (!isNative()) return;
+  try {
+    await removeFolder(SHARE_FOLDER);
+  } catch (err) {
+    if ((err as { code?: unknown }).code !== FOLDER_NOT_FOUND) throw err;
+  }
+}
+
 /** Writes the blob into `folder` of the app's cache, which is emptied first, and returns the file
  *  URI. */
 export async function writeCacheFile(folder: string, filename: string, blob: Blob): Promise<string> {
   // Rejects when the folder does not exist yet.
-  await Filesystem.rmdir({ path: folder, directory: Directory.Cache, recursive: true }).catch(() => {});
+  await removeFolder(folder).catch(() => {});
   const { uri } = await Filesystem.writeFile({
     path: `${folder}/${filename}`,
     data: await toBase64(blob),

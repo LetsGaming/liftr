@@ -7,6 +7,7 @@ import { createApp } from "vue";
 import App from "./App.vue";
 import { useLiveRunRecovery } from "./composables/useLiveRunRecovery";
 import { installRecorderStopOnSessionEnd } from "./lib/liveRunLifecycle";
+import { installNativeCleanupOnSessionEnd } from "./lib/sessionCleanup";
 import { i18n } from "./i18n";
 import { router } from "./router";
 import { applyLocale, getStoredLocale } from "./stores/localeStore";
@@ -34,6 +35,7 @@ applyTheme(getStoredTheme());
 applyLocale(getStoredLocale());
 
 installRecorderStopOnSessionEnd();
+installNativeCleanupOnSessionEnd();
 
 const app = createApp(App);
 const pinia = createPinia();

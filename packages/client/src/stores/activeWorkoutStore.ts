@@ -510,6 +510,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       if (!set || set.logged) return;
       ex.sets = ex.sets.filter((s) => s !== set).map((s, i) => ({ ...s, index: i }));
       persist(this.$state);
+      if (this.allSetsLogged) this.clearRest();
     },
 
     /**
@@ -595,9 +596,11 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
     },
 
     clearRest() {
-      if (!this.rest || writesElsewhere(this.$state)) return;
-      this.rest = null;
+      if (writesElsewhere(this.$state)) return;
+      // Also without a stored rest: its delivered notification can still be shown.
       void cancelRestAlert();
+      if (!this.rest) return;
+      this.rest = null;
       persist(this.$state);
     },
 

@@ -80,5 +80,9 @@ export function cancelRestAlert(): Promise<void> {
     clearWebTimer();
     return Promise.resolve();
   }
-  return enqueue(() => LocalNotifications.cancel({ notifications: [{ id: REST_ALERT_ID }] }));
+  return enqueue(async () => {
+    await LocalNotifications.cancel({ notifications: [{ id: REST_ALERT_ID }] });
+    // cancel() keeps a notification that is already shown.
+    await LocalNotifications.removeDeliveredNotificationsById({ ids: [REST_ALERT_ID] });
+  });
 }

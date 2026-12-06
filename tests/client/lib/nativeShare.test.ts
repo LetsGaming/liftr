@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 //
 // Sharing and exporting in the Android app. The two Capacitor plugins are the native boundary.
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({ value: true }));
@@ -10,6 +11,7 @@ vi.mock("@capacitor/filesystem", () => ({ Filesystem: files, Directory: { Cache:
 const share = vi.hoisted(() => ({ share: vi.fn() }));
 vi.mock("@capacitor/share", () => ({ Share: share }));
 
+import { clearSharedFiles } from "~client/lib/nativeShare";
 import { shareOrDownloadBlob } from "~client/lib/shareCard";
 
 const URI = "file:///data/user/0/dev.liftr.app/cache/shared/liftr.zip";
@@ -73,5 +75,45 @@ describe("shareOrDownloadBlob in the Android app", () => {
 
     expect(files.writeFile).not.toHaveBeenCalled();
     expect(share.share).not.toHaveBeenCalled();
+  });
+});
+
+describe("clearSharedFiles", () => {
+  // The code of @capacitor/filesystem for a folder that is not there.
+  const missing = Object.assign(new Error("does not exist."), { code: "OS-PLUG-FILE-0008" });
+
+  it("removes the shared folder", async () => {
+    await clearSharedFiles();
+
+    expect(files.rmdir).toHaveBeenCalledWith({ path: "shared", directory: "CACHE", recursive: true });
+  });
+
+  it("is done when nothing was ever shared", async () => {
+    files.rmdir.mockRejectedValue(missing);
+
+    await expect(clearSharedFiles()).resolves.toBeUndefined();
+  });
+
+  it("reports any other failure", async () => {
+    files.rmdir.mockRejectedValue(new Error("io"));
+
+    await expect(clearSharedFiles()).rejects.toThrow("io");
+  });
+
+  it("does nothing in the browser", async () => {
+    native.value = false;
+
+    await clearSharedFiles();
+
+    expect(files.rmdir).not.toHaveBeenCalled();
+  });
+});
+
+describe("the files that other apps can read through the app", () => {
+  it("are the shared folder of the cache only", () => {
+    const xml = readFileSync("packages/client/android/app/src/main/res/xml/file_paths.xml", "utf8");
+    const paths = new DOMParser().parseFromString(xml, "text/xml").documentElement.children;
+
+    expect([...paths].map((p) => [p.tagName, p.getAttribute("path")])).toEqual([["cache-path", "shared/"]]);
   });
 });

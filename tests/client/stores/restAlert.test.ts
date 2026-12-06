@@ -109,6 +109,34 @@ describe("rest alert of the active workout", () => {
     expect(store.rest).toBeNull();
   });
 
+  it("removing the last open set cancels it", () => {
+    const store = activeStore([{ ...exercise("a"), sets: [{ ...set(0), logged: true }, set(1)] }]);
+    store.startRest(90);
+
+    store.removeSet("a", 1);
+
+    expect(alert.cancelRestAlert).toHaveBeenCalled();
+    expect(store.rest).toBeNull();
+  });
+
+  it("removing a set keeps it while another one is open", () => {
+    const store = activeStore();
+    store.startRest(90);
+
+    store.removeSet("a", 1);
+
+    expect(alert.cancelRestAlert).not.toHaveBeenCalled();
+    expect(store.rest).not.toBeNull();
+  });
+
+  it.each(["finish", "cancelWorkout"] as const)("%s also removes an alert when no rest is stored", async (action) => {
+    const store = activeStore();
+
+    await store[action]();
+
+    expect(alert.cancelRestAlert).toHaveBeenCalled();
+  });
+
   it("finish cancels it", async () => {
     const store = activeStore();
     store.startRest(90);

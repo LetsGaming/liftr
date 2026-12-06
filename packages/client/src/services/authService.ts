@@ -2,7 +2,6 @@ import { api } from "../lib/api";
 import { clearResponseCopies } from "../lib/idb";
 import { discardRunOf, stopRecording } from "../lib/liveRunLifecycle";
 import { clearSession, recordScope } from "../lib/ownerScope";
-import { cancelRestAlert } from "../lib/restAlert";
 
 export interface Me {
   id: string;
@@ -27,7 +26,6 @@ export function getMe(): Promise<Me> {
  *  run stay, but nothing goes on recording. */
 async function endSession() {
   await stopRecording();
-  await cancelRestAlert();
   clearSession();
   await clearResponseCopies().catch((err) => console.warn("removing offline copies failed", err));
 }

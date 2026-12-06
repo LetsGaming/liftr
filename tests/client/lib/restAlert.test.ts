@@ -6,6 +6,7 @@ vi.mock("~client/lib/platform", () => ({ isNative: () => native.value }));
 const notifications = vi.hoisted(() => ({
   schedule: vi.fn(),
   cancel: vi.fn(),
+  removeDeliveredNotificationsById: vi.fn(),
   checkExactNotificationSetting: vi.fn(),
   changeExactNotificationSetting: vi.fn(),
 }));
@@ -28,6 +29,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   notifications.schedule.mockResolvedValue({});
   notifications.cancel.mockResolvedValue(undefined);
+  notifications.removeDeliveredNotificationsById.mockResolvedValue(undefined);
   notifications.checkExactNotificationSetting.mockResolvedValue({ exact_alarm: "denied" });
   vi.stubGlobal(
     "Notification",
@@ -94,6 +96,12 @@ describe("rest alert on Android", () => {
     await cancelRestAlert();
 
     expect(notifications.cancel).toHaveBeenCalledWith({ notifications: [{ id: REST_ALERT_ID }] });
+  });
+
+  it("a cancel also removes the delivered notification", async () => {
+    await cancelRestAlert();
+
+    expect(notifications.removeDeliveredNotificationsById).toHaveBeenCalledWith({ ids: [REST_ALERT_ID] });
   });
 
   it("a cancel right after a schedule runs after it", async () => {
