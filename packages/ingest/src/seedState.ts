@@ -1,7 +1,8 @@
 /**
  * Seed orchestration for bootstrap.ts. Each step has its own completion check, so a start that
- * follows an interrupted one runs only what is missing. Everything written here stays in the
- * database and in `imagesDir`: the production container's filesystem is read-only elsewhere.
+ * follows an interrupted one runs only what is missing, and one that follows an upgrade applies the
+ * new catalog. Everything written here stays in the database and in `imagesDir`: the production
+ * container's filesystem is read-only elsewhere.
  */
 import { exercises, runStandards, standards, type LiftrDb } from "@liftr/db";
 import { eq } from "drizzle-orm";
@@ -9,21 +10,19 @@ import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CatalogEntry } from "./catalogSchema.js";
-import { ingestCatalog, loadCatalog } from "./ingestCatalog.js";
+import { isCatalogCurrent, updateCatalog } from "./catalogUpdate.js";
+import { loadCatalog, resolveCatalog, type ResolvedCatalog } from "./ingestCatalog.js";
 import { ingestImages } from "./ingestImages.js";
 import { ingestMuscleAssets } from "./ingestMuscleAssets.js";
 import { ingestRunStandards } from "./ingestRunStandards.js";
-import { ingestStandards, resolveThresholds } from "./ingestStandards.js";
+import { ingestStandards, resolveThresholds, SEXES } from "./ingestStandards.js";
 
 export type SeedStep = "catalog" | "standards" | "runStandards" | "images" | "muscles";
 
 const MARKERS = { images: ".seeded-images", muscles: ".seeded-muscles" } as const;
-/** Present only while the catalog step runs, so it survives exactly when that step did not finish. */
-const CATALOG_IN_PROGRESS = ".seeding-catalog";
-const SEXES = ["male", "female"] as const;
 
 export interface NetworkSteps {
-  ingestCatalog: (db: LiftrDb, catalogPath: string) => Promise<void>;
+  resolveCatalog: (entries: CatalogEntry[]) => Promise<ResolvedCatalog>;
   /** Resolves to the number of transient download failures. */
   ingestImages: (entries: CatalogEntry[], imagesDir: string) => Promise<number>;
   ingestMuscleAssets: (imagesDir: string) => Promise<void>;
@@ -36,10 +35,13 @@ export interface BootstrapOptions {
   network?: Partial<NetworkSteps>;
 }
 
+const catalogExercises = (db: LiftrDb) =>
+  db.select({ slug: exercises.slug }).from(exercises).where(eq(exercises.isCustom, false));
+
 /** Catalog entries that exist in `exercises` and miss the standards of at least one sex. Only these
  *  may be passed to ingestStandards, which replaces the rows of every entry it receives. */
 async function entriesLackingStandards(db: LiftrDb, entries: CatalogEntry[]): Promise<CatalogEntry[]> {
-  const existing = new Set((await db.select({ slug: exercises.slug }).from(exercises)).map((e) => e.slug));
+  const existing = new Set((await catalogExercises(db)).map((e) => e.slug));
   const rows = await db
     .selectDistinct({ slug: exercises.slug, sex: standards.sex })
     .from(standards)
@@ -54,8 +56,7 @@ async function entriesLackingStandards(db: LiftrDb, entries: CatalogEntry[]): Pr
 
 export async function pendingSeedSteps(db: LiftrDb, entries: CatalogEntry[], imagesDir: string): Promise<SeedStep[]> {
   const pending: SeedStep[] = [];
-  const catalogPending =
-    existsSync(path.join(imagesDir, CATALOG_IN_PROGRESS)) || !(await db.query.exercises.findFirst());
+  const catalogPending = !isCatalogCurrent(db, entries) || (await catalogExercises(db).limit(1)).length === 0;
   if (catalogPending) pending.push("catalog");
   if (catalogPending || (await entriesLackingStandards(db, entries)).length > 0) pending.push("standards");
   // Only an empty table: server boot resyncs outdated rows itself and recomputes cardio ranks
@@ -85,10 +86,24 @@ async function runDownload(step: keyof typeof MARKERS, imagesDir: string, downlo
   }
 }
 
+/** An install that already has a catalog keeps it and still starts when the update fails: the
+ *  transaction rolled back, and the next start tries again. */
+async function applyCatalog(db: LiftrDb, entries: CatalogEntry[], imagesDir: string, steps: NetworkSteps) {
+  const hadCatalog = (await catalogExercises(db).limit(1)).length > 0;
+  try {
+    const { created } = updateCatalog(db, entries, await steps.resolveCatalog(entries));
+    // A new exercise has no photos yet.
+    if (hadCatalog && created > 0) await rm(path.join(imagesDir, MARKERS.images), { force: true });
+  } catch (err) {
+    if (!hadCatalog) throw err;
+    console.error("bootstrap: catalog update failed, keeping the old catalog until the next start.", err);
+  }
+}
+
 export async function runBootstrap({ db, catalogPath, imagesDir, network }: BootstrapOptions): Promise<void> {
-  const steps: NetworkSteps = { ingestCatalog, ingestImages, ingestMuscleAssets, ...network };
+  const steps: NetworkSteps = { resolveCatalog, ingestImages, ingestMuscleAssets, ...network };
   const entries = await loadCatalog(catalogPath);
-  const pending = await pendingSeedSteps(db, entries, imagesDir);
+  let pending = await pendingSeedSteps(db, entries, imagesDir);
   if (pending.length === 0) {
     console.log("bootstrap: nothing to seed, skipping.");
     return;
@@ -96,11 +111,13 @@ export async function runBootstrap({ db, catalogPath, imagesDir, network }: Boot
 
   console.log(`bootstrap: seeding ${pending.join(", ")}...`);
   if (pending.includes("catalog")) {
-    await writeMarker(imagesDir, CATALOG_IN_PROGRESS);
-    await steps.ingestCatalog(db, catalogPath);
-    await rm(path.join(imagesDir, CATALOG_IN_PROGRESS));
+    await applyCatalog(db, entries, imagesDir, steps);
+    // The update can add images work. It wrote the standards itself, or it left the database as it
+    // was, so neither step runs again here.
+    pending = (await pendingSeedSteps(db, entries, imagesDir)).filter((s) => s !== "catalog" && s !== "standards");
+  } else if (pending.includes("standards")) {
+    await ingestStandards(db, await entriesLackingStandards(db, entries));
   }
-  if (pending.includes("standards")) await ingestStandards(db, await entriesLackingStandards(db, entries));
   if (pending.includes("runStandards")) await ingestRunStandards(db);
   if (pending.includes("images")) await runDownload("images", imagesDir, () => steps.ingestImages(entries, imagesDir));
   if (pending.includes("muscles")) await runDownload("muscles", imagesDir, () => steps.ingestMuscleAssets(imagesDir));

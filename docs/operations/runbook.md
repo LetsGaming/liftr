@@ -75,20 +75,26 @@ Know these effects before you run it:
 
 ## Re-ingest
 
-An update does not bring all new seed data to an existing install:
+What an update brings to an existing install by itself:
 
 | Data | What an update does by itself |
 |---|---|
 | Running, walking and hiking standards | The server applies them at each start and recomputes those ranks if they changed. |
-| Strength standards | A start fills only exercises that have none. Changed values stay old until you run `--standards`. |
-| Exercise catalog (new or changed exercises) | Nothing. There is no supported way to apply them yet. |
-| Exercise images and muscle figures | Downloaded only until the first complete download. |
+| Exercise catalog and strength standards | The first start of a new catalog version adds and changes them. Stored ranks are not recalculated. |
+| Exercise images | Downloaded until the first complete download, and again when an update adds exercises. |
+| Muscle figures | Downloaded only until the first complete download. |
+
+The catalog update never writes to a custom exercise, also not to one that has the same short name
+as a new catalog exercise: that catalog exercise is then left out. It never removes an exercise. An
+exercise that is no longer in the catalog stays as it is. If the update fails, the server starts with
+the old catalog, the log says `catalog update failed`, and the next start tries again.
 
 Always give one of the flags below. **Do not run the tool without a flag, with `--all` or with
 `--catalog`.** The catalog step changes the database and then fails, because it also writes language
 files and the container is read-only. A misspelled flag does nothing and still prints `done.`.
 
-Apply the strength standards of the installed version, then recompute:
+To write the strength standards of the installed version again, for example after you changed rows by
+hand, and then recompute:
 
 ```bash
 docker compose exec liftr node packages/ingest/dist/index.js --standards
@@ -96,7 +102,8 @@ docker compose exec liftr node packages/server/dist/recompute.js
 ```
 
 Warnings for `plank` and `side-plank` are normal: they have no standard. An exercise that the output
-reports as `not found` is new in the catalog. Do not follow the hint to run `--catalog`.
+reports as `not found` is a custom exercise with the short name of a catalog exercise, or the catalog
+update failed. Do not follow the hint to run `--catalog`.
 
 Write the running standards again (a server start does this too):
 

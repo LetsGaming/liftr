@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { exercises, runStandards, standards } from "@liftr/db";
-import { ingestCatalog, loadCatalog } from "~ingest/ingestCatalog.js";
+import { appMeta, exercises, runStandards, standards } from "@liftr/db";
+import { catalogVersion } from "~ingest/catalogUpdate.js";
+import { loadCatalog, resolveCatalog } from "~ingest/ingestCatalog.js";
+import type { CatalogEntry } from "~ingest/catalogSchema.js";
 import { pendingSeedSteps, runBootstrap } from "~ingest/seedState.js";
 import { createTestDb } from "./helpers/testDb.js";
 
@@ -62,7 +64,7 @@ function stubFetch({ imagesFail = false, musclesFail = false } = {}) {
   return fetchMock;
 }
 
-const network = { ingestCatalog: (db: ReturnType<typeof createTestDb>, path: string) => ingestCatalog(db, path, []) };
+const network = { resolveCatalog: (entries: CatalogEntry[]) => resolveCatalog(entries, []) };
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "liftr-ingest-bootstrap-"));
@@ -103,8 +105,10 @@ describe("pendingSeedSteps", () => {
   it("reports standards, images and muscles as pending when only the catalog exists", async () => {
     const db = createTestDb();
     await db.insert(exercises).values({ slug: "back-squat", movementPattern: "squat" });
+    const entries = await loadCatalog(catalogPath);
+    await db.insert(appMeta).values({ key: "catalogVersion", value: catalogVersion(entries) });
 
-    const pending = await pendingSeedSteps(db, await loadCatalog(catalogPath), imagesDir);
+    const pending = await pendingSeedSteps(db, entries, imagesDir);
 
     expect(pending).toEqual(["standards", "runStandards", "images", "muscles"]);
   });
@@ -169,24 +173,16 @@ describe("runBootstrap standards repair", () => {
 });
 
 describe("runBootstrap catalog resume", () => {
-  it("resumes an interrupted catalog ingest at the next start", async () => {
+  it("seeds the whole catalog at the start after one that stopped halfway", async () => {
     addBenchPressToCatalog();
     const db = createTestDb();
     stubFetch();
-    const interrupted = async () => {
-      await db.insert(exercises).values({ slug: "back-squat", movementPattern: "squat" });
-      throw new Error("killed");
-    };
-    await expect(
-      runBootstrap({ db, catalogPath, imagesDir, network: { ingestCatalog: interrupted } }),
-    ).rejects.toThrow("killed");
-    expect(existsSync(join(imagesDir, ".seeding-catalog"))).toBe(true);
+    await db.insert(exercises).values({ slug: "back-squat", movementPattern: "squat" });
 
     await runBootstrap({ db, catalogPath, imagesDir, network });
 
     expect(await db.select().from(exercises)).toHaveLength(2);
     expect((await standardsFor(db, "bench-press")).length).toBeGreaterThan(0);
-    expect(existsSync(join(imagesDir, ".seeding-catalog"))).toBe(false);
   });
 });
 
@@ -255,7 +251,7 @@ describe("runBootstrap", () => {
     };
 
     await expect(
-      runBootstrap({ db: createTestDb(), catalogPath, imagesDir, network: { ingestCatalog: failing } }),
+      runBootstrap({ db: createTestDb(), catalogPath, imagesDir, network: { resolveCatalog: failing } }),
     ).rejects.toThrow("catalog broke");
   });
 
@@ -276,8 +272,8 @@ describe("runBootstrap", () => {
 
     const fetchMock = stubFetch();
     writtenPaths.length = 0;
-    const catalogSpy = vi.fn(network.ingestCatalog);
-    await runBootstrap({ db, catalogPath, imagesDir, network: { ingestCatalog: catalogSpy } });
+    const catalogSpy = vi.fn(network.resolveCatalog);
+    await runBootstrap({ db, catalogPath, imagesDir, network: { resolveCatalog: catalogSpy } });
 
     expect(await pendingSeedSteps(db, await loadCatalog(catalogPath), imagesDir)).toEqual([]);
     expect(catalogSpy).not.toHaveBeenCalled();

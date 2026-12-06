@@ -218,18 +218,23 @@ working instance. It:
 2. Checks each seed step on its own (`pendingSeedSteps` in
    [`packages/ingest/src/seedState.ts`](../../packages/ingest/src/seedState.ts)) and runs only the
    missing ones:
-   - **Exercise catalog** (`tools/catalog/curated.yaml`): when the `exercises` table is empty, or
-     an earlier run left the marker file `.seeding-catalog` in the images directory.
-   - **Strength standards**: for the exercises in the db that miss the thresholds of a sex. Other
-     exercises keep their rows.
+   - **Exercise catalog and strength standards** (`tools/catalog/curated.yaml`): when the db has
+     no catalog exercise, or `app_meta.catalogVersion` differs from the hash of the installed
+     sources ([`catalogUpdate.ts`](../../packages/ingest/src/catalogUpdate.ts)). One transaction
+     upserts the exercises, their muscle tags and standards and records the hash. It removes no
+     exercise and writes to no custom exercise. New exercises also bring back the photo step.
+   - **Missing strength standards**: otherwise, for the exercises in the db that miss the
+     thresholds of a sex. Other exercises keep their rows.
    - **Running standards** (`ingestRunStandards`): when the table is empty. Without them every
      running rank/PR recompute silently returns nothing. The server resyncs outdated rows at boot.
    - **Exercise photos** and **muscle-map assets**: until the marker file `.seeded-images` or
      `.seeded-muscles` exists in the images directory. A network error, HTTP 429 or 5xx is logged,
      does not fail bootstrap, and is retried at the next start. A photo that answers 404 is not.
 
-   With nothing missing, it logs `bootstrap: nothing to seed, skipping.` and exits. A failure of
-   the catalog or either standards step fails bootstrap.
+   With nothing missing, it logs `bootstrap: nothing to seed, skipping.` and exits. A failed
+   catalog update of a db that already has a catalog is logged, changes nothing and is retried at
+   the next start. A failure of the first catalog seed or of either other standards step fails
+   bootstrap.
 
 The very first `pnpm dev` you run will take noticeably longer (it's doing a real ingest, including
 some network fetches for images). Every run after that is fast, because no step is pending.

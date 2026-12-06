@@ -92,7 +92,12 @@ you almost certainly want `derived`/`synthetic` off an existing anchor instead.
 
 ## 4. Run the ingest
 
-After editing `curated.yaml`, re-ingest so your changes land in the database. From the repo root:
+Installed servers pick up your change by themselves at their first start with the new version. Do
+not remove an entry or rename its slug: the old exercise stays in existing installs, without a name
+in the app.
+
+After editing `curated.yaml`, re-ingest to generate the translation files and to update your own
+database. From the repo root:
 
 ```bash
 pnpm ingest --catalog

@@ -61,11 +61,16 @@ than duplicating them. Broadly:
 
 1. `loadCatalog` parses and Zod-validates the YAML.
 2. `ingestMuscles` upserts the 15-muscle taxonomy and **prunes** any muscle slug no longer in the
-   seed list, safe because `exercise_muscles` cascades on delete and the catalog is always
-   re-ingested first, so nothing still references a dropped slug by the time pruning runs.
+   seed list, except one that a custom exercise uses, because `exercise_muscles` cascades on
+   delete.
 3. Equipment is resolved per entry (see below) *before* insert.
 4. Each entry is upserted into `exercises`, and its muscle tags are replaced wholesale (delete +
-   re-insert), simpler and safe to re-run rather than diffing.
+   re-insert), simpler and safe to re-run rather than diffing. A custom exercise with the same slug
+   is skipped. No exercise is ever deleted, so one that leaves `curated.yaml` stays in existing
+   installs as it was.
+
+An installed server applies a changed catalog at its next start, see
+[`catalogUpdate.ts`](../../packages/ingest/src/catalogUpdate.ts).
 
 One display-related detail: catalog exercises get no `name` column value at all; the client
 resolves display names via i18n keyed on `slug` (`useExerciseName.ts`). `name` is populated only

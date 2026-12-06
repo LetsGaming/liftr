@@ -8,8 +8,9 @@
  * just auto-invoked at the start of `pnpm dev` and meant to run once as part of a prod deploy too).
  *
  * Every step is checked on its own (see seedState.ts), so this is a fast, offline no-op on a
- * seeded environment and resumes whatever an interrupted or offline start left out. It also runs
- * in the production container before the server, where only the data directory is writable.
+ * seeded environment of the same version, resumes whatever an interrupted or offline start left out,
+ * and applies a changed catalog after an upgrade (see catalogUpdate.ts). It also runs in the
+ * production container before the server, where only the data directory is writable.
  */
 import { createDb, resolveDbPath, runMigrations, warnIfDefaultDbPath } from "@liftr/db";
 import path from "node:path";

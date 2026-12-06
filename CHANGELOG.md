@@ -11,6 +11,8 @@ cut.
 
 ### Added
 
+- An update of the server now also brings new and changed exercises and strength standards to an existing install, once for each new catalog version. Your workouts, records and custom exercises stay as they are, and a custom exercise with the same short name as a new catalog exercise keeps its place. No exercise is removed. Stored ranks are not recalculated by this. If the update of the catalog fails, the server starts with the old one and tries again at the next start.
+
 - The Android app now keeps recording a live run while the screen is off. It needs your precise location. Your first live run asks to allow notifications, so that you can see that it records. Logging out stops a recording and keeps the run. Some phones still stop background apps to save the battery, so set the battery use of Liftr to unrestricted if a recording has gaps.
 - A live run that is not saved yet now survives a restart of the app, and Liftr offers to continue or save it. The web app keeps the screen on while it records, where the browser allows it.
 
@@ -35,7 +37,7 @@ cut.
 
 ### Fixed
 
-- Glute bridges and inverted rows are now ranked by repetitions, so a normal set no longer gives the top rank or cuts the XP of the whole workout. This applies to new installs for now, and ranks that are already stored do not change.
+- Glute bridges and inverted rows are now ranked by repetitions, so a normal set no longer gives the top rank or cuts the XP of the whole workout. An existing server gets the new thresholds at the first start after the update, but the update does not recalculate ranks that are already stored.
 - A streak no longer breaks on a normal training plan such as Monday, Wednesday and Friday, and workouts and runs now count for the day on your phone instead of the day in UTC. This also applies to imported files, watch workouts, the date of a new bodyweight entry, the preset date of a manual run and the week strip after a workout. Activity that is already stored keeps its date, and XP that you already earned does not change.
 - In the Android app, the end of a rest now sends a notification with a locked phone, and sharing a workout image, exporting your data and exporting unsent changes now open the share sheet. The countdown also keeps running when you leave the workout screen or restart the app, and the last set of a workout no longer starts a rest. Android 14 and newer can report the end of a rest late (in our test 68 seconds on a 90 second rest, and longer when the phone saves battery) until you tap "Allow exact alerts" below a running rest and turn it on. Rest alerts no longer open the Android settings by themselves. Logging out, an ended login or another server removes the shared files and the rest alert, and finishing or discarding a workout also clears a shown rest notification.
 - Security: the web app no longer shows old data, or the data of another person who used the same browser. New exercises, sets and settings now appear at once, and an ended login now leads to the login screen. The app asks the server first and uses data stored on the device, separately for each account, only when the server cannot be reached or does not answer for 5 seconds. A change you save removes the stored data that it makes outdated. Logging out or an ended login removes these copies, and the server now tells browsers and proxies not to store its data.

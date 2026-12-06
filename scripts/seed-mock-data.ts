@@ -37,8 +37,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDb, OWNER_USER_ID, runMigrations, type LiftrDb } from "@liftr/db";
 
-import { loadCatalog, ingestCatalog } from "../packages/ingest/src/ingestCatalog.js";
-import { ingestStandards } from "../packages/ingest/src/ingestStandards.js";
+import { updateCatalog } from "../packages/ingest/src/catalogUpdate.js";
+import { loadCatalog, resolveCatalog } from "../packages/ingest/src/ingestCatalog.js";
 import { ingestRunStandards } from "../packages/ingest/src/ingestRunStandards.js";
 import { ensureCatalogImages } from "./lib/ensureCatalogImages.js";
 import { writeSeedCache } from "./lib/seedCache.mjs";
@@ -93,8 +93,7 @@ function round25(kg: number): number {
 async function ensureCatalog(db: LiftrDb) {
   console.log("  loading tools/catalog/curated.yaml...");
   const entries = await loadCatalog(CATALOG_PATH);
-  await ingestCatalog(db, CATALOG_PATH);
-  await ingestStandards(db, entries);
+  updateCatalog(db, entries, await resolveCatalog(entries));
   // Must run before any run is seeded below: recomputeRunRank returns null for every category
   // until run_standards has rows (see runRankService.ts's own guard), which would otherwise leave
   // the seeded run history with zero rank/PR content.

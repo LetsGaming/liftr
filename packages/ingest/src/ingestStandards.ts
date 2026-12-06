@@ -23,7 +23,7 @@ import {
 import { eq } from "drizzle-orm";
 import type { CatalogEntry } from "./catalogSchema.js";
 
-const SEXES = ["male", "female"] as const;
+export const SEXES = ["male", "female"] as const;
 type Sex = (typeof SEXES)[number];
 
 /** Throws when the entry's source table measures something other than what the entry is ranked in,
@@ -49,10 +49,12 @@ export function resolveThresholds(entry: CatalogEntry, sex: Sex): StandardThresh
   return deriveStandards(sameMetric[source], entry.ratio!, entry.trust === "synthetic" ? "synthetic" : "derived");
 }
 
-export async function ingestStandards(db: LiftrDb, entries: CatalogEntry[]) {
+/** Replaces the thresholds of every catalog exercise in `entries`. The caller provides the transaction. */
+export function writeStandards(db: LiftrDb, entries: CatalogEntry[]) {
   let written = 0;
 
-  const exerciseBySlug = new Map((await db.select().from(exercises)).map((e) => [e.slug, e]));
+  const catalogExercises = db.select().from(exercises).where(eq(exercises.isCustom, false)).all();
+  const exerciseBySlug = new Map(catalogExercises.map((e) => [e.slug, e]));
 
   // resolved up front so that a rejected entry leaves the table untouched
   const resolved = entries.map((entry) => {
@@ -77,9 +79,9 @@ export async function ingestStandards(db: LiftrDb, entries: CatalogEntry[]) {
     }
 
     // idempotent: clear this exercise's standards and rewrite, rather than diffing row-by-row
-    await db.delete(standards).where(eq(standards.exerciseId, exercise.id));
+    db.delete(standards).where(eq(standards.exerciseId, exercise.id)).run();
     for (const [sex, thresholds] of bySex) {
-      await db.insert(standards).values(
+      db.insert(standards).values(
         thresholds.map((t) => ({
           exerciseId: exercise.id,
           sex,
@@ -89,10 +91,14 @@ export async function ingestStandards(db: LiftrDb, entries: CatalogEntry[]) {
           threshold: t.threshold,
           trust: t.trust,
         })),
-      );
+      ).run();
       written += thresholds.length;
     }
   }
 
   console.log(`standards: wrote ${written} threshold rows across ${entries.length} catalog entries (both sexes where sourced)`);
+}
+
+export async function ingestStandards(db: LiftrDb, entries: CatalogEntry[]) {
+  db.$client.transaction(() => writeStandards(db, entries)).immediate();
 }

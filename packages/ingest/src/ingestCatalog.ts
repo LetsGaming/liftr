@@ -2,6 +2,7 @@
  * `pnpm ingest --catalog`. Reads tools/catalog/curated.yaml, upserts muscles +
  * exercises + exercise_muscles. Idempotent: re-running with an unchanged file is a no-op;
  * re-running after editing curated.yaml updates existing rows rather than duplicating them.
+ * Never deletes an exercise, and never writes to a custom (user-created) one.
  *
  * Equipment is resolved via resolveEquipment.ts before insert, so exercises don't need equipment
  * hand-mapped in code one at a time: curated.yaml's own `equipment:` wins when set, otherwise
@@ -10,7 +11,7 @@
  * (@liftr/shared's Equipment type).
  */
 import { exerciseMuscles, exercises, muscles, type LiftrDb } from "@liftr/db";
-import { eq, notInArray } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import { readFile } from "node:fs/promises";
 import { parse as parseYaml } from "yaml";
 import { deriveRequirements, mapWgerEquipmentToRequirements, type TieredRequirement } from "@liftr/shared";
@@ -29,18 +30,25 @@ export async function loadCatalog(path: string): Promise<CatalogEntry[]> {
   return parsed.exercises;
 }
 
-export async function ingestMuscles(db: LiftrDb) {
+export function ingestMuscles(db: LiftrDb) {
   for (const m of MUSCLES) {
-    await db
-      .insert(muscles)
+    db.insert(muscles)
       .values({ slug: m.slug, svgRegionKey: m.svgRegionKey })
-      .onConflictDoUpdate({ target: muscles.slug, set: { svgRegionKey: m.svgRegionKey } });
+      .onConflictDoUpdate({ target: muscles.slug, set: { svgRegionKey: m.svgRegionKey } })
+      .run();
   }
-  // prune muscles no longer in the seed list (e.g. the old hand-drawn-region taxonomy this
-  // replaced): safe because exercise_muscles cascades on delete and curated.yaml is always
-  // re-ingested first, so nothing still references a dropped slug at this point.
+  // Deleting a muscle cascades onto exercise_muscles, so one that a custom exercise uses stays.
+  const usedByCustom = db
+    .select({ id: exerciseMuscles.muscleId })
+    .from(exerciseMuscles)
+    .innerJoin(exercises, eq(exerciseMuscles.exerciseId, exercises.id))
+    .where(eq(exercises.isCustom, true));
   const currentSlugs = MUSCLES.map((m) => m.slug);
-  const pruned = await db.delete(muscles).where(notInArray(muscles.slug, currentSlugs)).returning();
+  const pruned = db
+    .delete(muscles)
+    .where(and(notInArray(muscles.slug, currentSlugs), notInArray(muscles.id, usedByCustom)))
+    .returning()
+    .all();
   if (pruned.length > 0) {
     console.log(`muscles: pruned ${pruned.length} no-longer-seeded (${pruned.map((p) => p.slug).join(", ")})`);
   }
@@ -55,12 +63,12 @@ export async function ingestMuscles(db: LiftrDb) {
  * rate-limited), same "don't abort the whole ingest over one flaky upstream" rule
  * resolveEquipmentForCatalog already follows: every entry just falls back to deriveRequirements.
  */
-async function fetchWgerFullEquipmentIndexSafely(): Promise<Map<string, string[]>> {
+async function fetchWgerFullEquipmentIndexSafely(): Promise<Map<string, string[]> | null> {
   try {
     return await fetchWgerFullEquipmentIndex();
   } catch (err) {
     console.warn(`  ! wger full-equipment source unavailable, skipping: ${err instanceof Error ? err.message : err}`);
-    return new Map();
+    return null;
   }
 }
 
@@ -100,57 +108,82 @@ function buildRequiredEquipment(
   };
 }
 
-export async function ingestCatalog(db: LiftrDb, catalogPath: string, equipmentSources: EquipmentSourceAdapter[] = DEFAULT_EQUIPMENT_SOURCES) {
-  const entries = await loadCatalog(catalogPath);
-  await ingestMuscles(db);
+export function toExerciseValues(entry: CatalogEntry, equipment: string | null, requirements: TieredRequirement[]) {
+  return {
+    slug: entry.slug,
+    // No `name` set for catalog exercises: the client resolves their display name via i18n,
+    // keyed on `slug` (packages/client/src/composables/useExerciseName.ts). `name` is populated
+    // only for custom (user-created) exercises, which have no i18n entry of their own.
+    equipment,
+    requiredEquipment: JSON.stringify(requirements),
+    movementPattern: entry.movementPattern,
+    isBodyweight: entry.isBodyweight,
+    isCustom: false,
+    howToKey: `exercise.${entry.slug}.howto`,
+    bodyweightLeverage: entry.bodyweightLeverage,
+  };
+}
 
-  const muscleBySlug = new Map((await db.select().from(muscles)).map((m) => [m.slug, m.id]));
+export interface ResolvedCatalog {
+  equipmentBySlug: Map<string, string | null>;
+  /** Null when wger could not be reached. */
+  wgerIndex: Map<string, string[]> | null;
+}
 
+/** The network half of the catalog ingest, separate so that no transaction stays open during it. */
+export async function resolveCatalog(
+  entries: CatalogEntry[],
+  equipmentSources: EquipmentSourceAdapter[] = DEFAULT_EQUIPMENT_SOURCES,
+): Promise<ResolvedCatalog> {
   const { equipmentBySlug, summary } = await resolveEquipmentForCatalog(entries, equipmentSources);
   logEquipmentResolutionSummary(summary);
+  return { equipmentBySlug, wgerIndex: await fetchWgerFullEquipmentIndexSafely() };
+}
 
-  const wgerFullIndex = await fetchWgerFullEquipmentIndexSafely();
+/** Upserts muscles, exercises and muscle tags. The caller provides the transaction. */
+export function writeCatalog(db: LiftrDb, entries: CatalogEntry[], { equipmentBySlug, wgerIndex }: ResolvedCatalog) {
+  ingestMuscles(db);
+
+  const muscleBySlug = new Map(db.select().from(muscles).all().map((m) => [m.slug, m.id]));
+  const existingBySlug = new Map(db.select().from(exercises).all().map((e) => [e.slug, e]));
+
   let wgerSourced = 0;
-
   let created = 0;
   let updated = 0;
 
-  const existingBySlug = new Map((await db.select().from(exercises)).map((e) => [e.slug, e]));
-
   for (const entry of entries) {
     const existing = existingBySlug.get(entry.slug);
+    if (existing?.isCustom) {
+      console.warn(`  ! "${entry.slug}" is a custom exercise on this server: catalog entry skipped`);
+      continue;
+    }
 
-    const resolvedEquipment = equipmentBySlug.get(entry.slug) ?? null;
-    const { requirements: requiredEquipment, source: requirementSource } = buildRequiredEquipment(entry, resolvedEquipment, wgerFullIndex);
-    if (requirementSource === "wger") wgerSourced++;
+    const equipment = equipmentBySlug.get(entry.slug) ?? existing?.equipment ?? null;
+    const { requirements, source } = buildRequiredEquipment(entry, equipment, wgerIndex ?? new Map());
+    if (source === "wger") wgerSourced++;
+    const values = toExerciseValues(entry, equipment, requirements);
 
-    const values = {
-      slug: entry.slug,
-      // No `name` set for catalog exercises: the client resolves their display name via i18n,
-      // keyed on `slug` (packages/client/src/composables/useExerciseName.ts). `name` is populated
-      // only for custom (user-created) exercises, which have no i18n entry of their own.
-      equipment: resolvedEquipment,
-      requiredEquipment: JSON.stringify(requiredEquipment),
-      movementPattern: entry.movementPattern,
-      isBodyweight: entry.isBodyweight,
-      isCustom: false,
-      howToKey: `exercise.${entry.slug}.howto`,
-      bodyweightLeverage: entry.bodyweightLeverage,
-    };
+    // The rule-based fallback must not replace what wger said earlier just because it is down now.
+    const keepRequirements =
+      wgerIndex === null &&
+      source === "rules" &&
+      entry.wgerId != null &&
+      existing?.equipment === equipment &&
+      existing.movementPattern === entry.movementPattern;
+    if (keepRequirements) values.requiredEquipment = existing.requiredEquipment;
 
     let exerciseId: string;
     if (existing) {
-      await db.update(exercises).set(values).where(eq(exercises.id, existing.id));
+      db.update(exercises).set(values).where(eq(exercises.id, existing.id)).run();
       exerciseId = existing.id;
       updated++;
     } else {
-      const [row] = await db.insert(exercises).values(values).returning();
-      exerciseId = row!.id;
+      exerciseId = db.insert(exercises).values(values).returning().get().id;
       created++;
     }
 
     // replace muscle tags wholesale for this exercise: simpler and safe to re-run
-    await db.delete(exerciseMuscles).where(eq(exerciseMuscles.exerciseId, exerciseId));
+    db.delete(exerciseMuscles).where(eq(exerciseMuscles.exerciseId, exerciseId)).run();
     const tagRows = [
       ...entry.primaryMuscles.map((slug) => ({ slug, role: "primary" as const })),
       ...entry.secondaryMuscles.map((slug) => ({ slug, role: "secondary" as const })),
@@ -166,10 +199,17 @@ export async function ingestCatalog(db: LiftrDb, catalogPath: string, equipmentS
       .filter((r): r is NonNullable<typeof r> => r !== null);
 
     if (tagRows.length > 0) {
-      await db.insert(exerciseMuscles).values(tagRows);
+      db.insert(exerciseMuscles).values(tagRows).run();
     }
   }
 
   console.log(`exercises: ${created} created, ${updated} updated (${entries.length} total in catalog)`);
-  console.log(`requiredEquipment: ${wgerSourced} sourced from wger's real tags, ${entries.length - wgerSourced} from rules/override`);
+  console.log(`requiredEquipment: ${wgerSourced} sourced from wger's real tags`);
+  return { created };
+}
+
+export async function ingestCatalog(db: LiftrDb, catalogPath: string, equipmentSources?: EquipmentSourceAdapter[]) {
+  const entries = await loadCatalog(catalogPath);
+  const resolved = await resolveCatalog(entries, equipmentSources);
+  db.$client.transaction(() => writeCatalog(db, entries, resolved)).immediate();
 }
