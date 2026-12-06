@@ -38,4 +38,25 @@ describe("useThirdPartyRequests", () => {
     await Promise.resolve();
     expect(localStorage.getItem("liftr.privacy.mapTiles")).not.toBe("off");
   });
+
+  it("deletes the stored map tile caches when tiles are switched off", async () => {
+    const deleted: string[] = [];
+    vi.stubGlobal("caches", { delete: vi.fn(async (name: string) => void deleted.push(name)) });
+    const { useThirdPartyRequests } = await import("~client/composables/useThirdPartyRequests");
+    useThirdPartyRequests().mapTilesEnabled.value = false;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(deleted.sort()).toEqual(["esri-labels-tiles", "esri-satellite-tiles", "osm-tiles"]);
+    vi.unstubAllGlobals();
+  });
+
+  it("deletes them at startup when tiles are already off", async () => {
+    localStorage.setItem("liftr.privacy.mapTiles", "off");
+    const del = vi.fn(async () => true);
+    vi.stubGlobal("caches", { delete: del });
+    await import("~client/composables/useThirdPartyRequests");
+    await Promise.resolve();
+    expect(del).toHaveBeenCalledWith("osm-tiles");
+    vi.unstubAllGlobals();
+  });
 });

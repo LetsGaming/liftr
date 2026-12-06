@@ -161,10 +161,12 @@ listed here, with what the other side learns. Details: [docs/SECURITY.md](docs/S
 
 | Sent by | To | Why | What the other side learns | When | Switch |
 | --- | --- | --- | --- | --- | --- |
-| Browser or phone app | `tile.openstreetmap.org` | Standard map tiles | IP address, user agent, tile numbers (zoom, x, y: roughly where you look) | Whenever a map is on screen: planned route, run detail, run recorder, route wizard, route thumbnails | Profile, "Load map tiles" (per device) |
-| Browser or phone app | `server.arcgisonline.com` (Esri) | Satellite tiles and place-name overlay | Same as above | Only after you pick the satellite view | Profile, "Load map tiles" (per device) |
-| Phone app (Android only) | `api.github.com` | Latest release, to offer an app update | IP address, user agent | At app launch, when you open the Profile page, and when you tap "Check for updates" | Profile, "Check for app updates" (per device) |
-| Phone app (Android only) | GitHub release download | The update itself | IP address, user agent, the file you download | Only when you tap "Download" | Do not tap it |
+| Browser or phone app | Your Liftr server | Map tiles, the release check, a short-lived tile token | Your IP address, which tiles you open (roughly where you look), that you check for updates | Whenever a map is on screen, and for the release check at app launch, when you open Profile and when you tap "Check for updates" | Profile, "Load map tiles" and "Check for app updates" (per device) |
+| Server | `tile.openstreetmap.org` (OpenStreetMap) | Standard map tiles, cached on the server for at least 7 days | The server's IP address, the server's User-Agent with the operator contact, tile numbers (zoom, x, y: roughly where someone looks). Not your device | Only for a tile a signed-in user asks for and the server does not have fresh | Profile, "Load map tiles" (per device: with tiles off the phone sends no tile request) |
+| Server | `tiles.maps.eox.at` (EOX) | Satellite tiles worldwide (Sentinel-2 cloudless 2017) | Same as above | Same, after someone picks the satellite view | Same |
+| Server | `www.wmts.nrw.de` (Geobasis NRW) | Satellite tiles inside North Rhine-Westphalia | Same as above | Same, for tiles inside that region | Same |
+| Server | `api.github.com` | Latest release, cached for 3 hours, so the app can offer an update | The server's IP address, the server's User-Agent. Not your device | At most about every 3 hours, when a signed-in device asks | Profile, "Check for app updates" (per device: with the check off the phone sends no request) |
+| Phone app (Android only) | `github.com`, then `release-assets.githubusercontent.com` | The update itself | IP address, user agent, the file you download | Only when you tap "Download" | Do not tap it |
 | Server | OpenRouteService (`LIFTR_ORS_BASE_URL`, default `api.openrouteservice.org`) | Road-snapped distance and elevation for planned routes | Every waypoint coordinate of the route, your API key, the server's IP address | When you create, update or preview a planned route, and only with `LIFTR_ORS_API_KEY` set | Leave the key unset, or self-host ORS |
 | Server (catalog bootstrap before the server starts) | `wger.de` | Equipment data, exercise photos | The server's IP address, the exercise IDs it asks for | First start, first start of a new catalog version, and while an earlier download is incomplete | None. No user data is sent |
 | Server (catalog bootstrap) | `raw.githubusercontent.com` | free-exercise-db exercise data and photos, wger muscle figures | The server's IP address | Same as above | None. No user data is sent |
@@ -175,17 +177,27 @@ Android project:
 
 - No analytics, crash reporting or telemetry: none in the client, the server or the Android
   build.
-- No web fonts, scripts or styles from a CDN. The app loads everything from your server.
+- No scripts, fonts or styles from third parties. The app loads them from your server.
 - Health Connect runs on the device. The app reads it and sends the result only to your server.
 - The Android build has no Firebase SDK and no `google-services.json`. Its location plugin uses
   Google Play services location (`play-services-location`) on the device to read the GPS position.
   That is an operating system service, not a request that Liftr sends.
-- The server never contacts GitHub or the tile providers for a user. The update check and the
-  tiles come straight from the device.
+- Android WebView Safe Browsing is on by default in every app and would check the URLs the WebView
+  opens with Google. The Android build switches it off (`android.webkit.WebView.EnableSafeBrowsing`
+  is `false` in the manifest, the documented opt-out for all WebViews of an app), and it opts out of
+  the optional WebView diagnostic upload (`android.webkit.WebView.MetricsOptOut`). A phone can
+  still send data to its vendor through the system, outside Liftr's control.
+- Web location: the run recorder in a browser asks the browser for a position. Some browsers
+  answer that through a network location service of their vendor (Wi-Fi and cell data go to that
+  vendor). That is the browser's behavior, not a request from Liftr, and it only happens when you
+  allow location for the site.
+- Map tiles and the release check go through your server: the phone or browser never contacts the
+  tile providers or GitHub for them. Your server still sees the request, with your IP address.
 
 The update check and the map tiles can be switched off in Profile, under "Konto & App". Both are on
-by default. The switches work offline, take effect at once, and apply to the device only. With tiles
-off, maps show the route line on a plain background.
+by default. The switches work offline, take effect at once, and apply to the device and to every
+account on it. With tiles off, maps show the route line on a plain background and a short note
+says why. Turning tiles off also deletes the tile caches that older versions stored on the device.
 
 ---
 

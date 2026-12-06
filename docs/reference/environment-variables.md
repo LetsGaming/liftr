@@ -27,6 +27,9 @@ resulting `env` object rather than touching `process.env` directly.
 | `LIFTR_ORS_API_KEY` | *(unset)* | OpenRouteService API key for planned-route road-snapping and elevation. Unset is a fully supported degraded state (straight-line distance, no elevation), not a misconfiguration. See [ADR 0007](../adr/0007-openrouteservice-external-routing-exception.md) and [SECURITY.md](../SECURITY.md). |
 | `LIFTR_ORS_BASE_URL` | `https://api.openrouteservice.org` | ORS API base URL. Point this at a self-hosted ORS instance to remove the third party entirely, no code change. |
 | `LIFTR_ORS_PROFILE` | `foot-walking` | ORS routing profile. |
+| `LIFTR_OPERATOR_CONTACT` | *(unset → the project URL)* | A contact (an e-mail address or a URL) for the User-Agent that the server sends to the map tile providers and GitHub: `Liftr/<version> (+<project URL>; contact: <value>)`. OpenStreetMap asks for an identity it can reach. Printable ASCII, up to 200 characters, otherwise ignored. Not sent anywhere else. |
+| `LIFTR_TILE_CACHE_DIR` | *(unset → `tile-cache` next to the database file)* | Folder of the map tile cache. In Docker the default lies on the data volume. |
+| `LIFTR_TILE_CACHE_MB` | `500` | Size cap of the tile cache in megabytes. The oldest tiles go first. `0` turns the disk cache off. |
 | `LIFTR_LOG_VERBOSE` | *(unset → off)* | When set to exactly `"1"`, logs every request verbosely; any other value or unset means off. Even when off, 4xx/5xx responses are still logged at `warn` via an `onResponse` hook. |
 
 ## Docker Compose

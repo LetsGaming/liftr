@@ -225,8 +225,10 @@ and only guard against absurd input.
 The outbox above handles offline *writes*. Offline *reads* have three parts:
 
 - The service worker (`packages/client/vite.config.ts`) precaches the app shell, and has
-  `CacheFirst` rules for exercise images and map tiles. It has no rule for `/api/`: its caches are
-  keyed by URL only. On activation it deletes the API caches of earlier versions
+  a `CacheFirst` rule for exercise images. It has no rule for `/api/` (its caches are keyed by URL
+  only), so it stores no map tiles either: they come from `/api/tiles/` with a token in the URL, and
+  maps need the server when they are on screen ([ADR 0015](../adr/0015-tile-and-release-relay.md)).
+  On activation it deletes the API and tile caches of earlier versions
   (`packages/client/public/sw-purge.js`).
 - The exercise catalog is kept in `localStorage` (`stores/catalogStore.ts`).
 - `lib/offlineCopy.ts` keeps the last answer of selected GETs in the IndexedDB database

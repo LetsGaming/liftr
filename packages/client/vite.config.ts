@@ -25,48 +25,10 @@ export const workbox = {
       handler: "CacheFirst",
       options: { cacheName: "liftr-images" },
     },
-    // OSM route/run map tiles (RunMap.vue, RouteMapEditor.vue, RouteThumbnail.vue) were
-    // entirely uncached before this: every mount re-fetched every tile from
-    // tile.openstreetmap.org, with no offline story at all. Cross-origin, so the pattern
-    // matches the full URL rather than just a path.
-    {
-      urlPattern: /^https:\/\/tile\.openstreetmap\.org\//,
-      handler: "CacheFirst",
-      options: {
-        cacheName: "osm-tiles",
-        expiration: { maxEntries: 300, maxAgeSeconds: 30 * 24 * 3600 },
-        cacheableResponse: { statuses: [0, 200] },
-      },
-    },
-    // Esri street/place-name labels overlay for satellite mode (lib/leafletTheme.ts's
-    // createLabelsTileLayer): a more specific pattern than the arcgisonline.com rule below,
-    // and listed first so it wins the match: without its own rule, every label tile would
-    // count against esri-satellite-tiles' 150-entry budget too, roughly halving how much
-    // imagery actually stays cached. Label PNGs are much lighter than imagery, so a bigger
-    // entry count costs comparatively little offline storage.
-    {
-      urlPattern: /^https:\/\/server\.arcgisonline\.com\/.*\/Reference\/World_Transportation\//,
-      handler: "CacheFirst",
-      options: {
-        cacheName: "esri-labels-tiles",
-        expiration: { maxEntries: 300, maxAgeSeconds: 30 * 24 * 3600 },
-        cacheableResponse: { statuses: [0, 200] },
-      },
-    },
-    // Esri World Imagery satellite basemap (lib/leafletTheme.ts's createSatelliteTileLayer,
-    // toggled via BasemapToggle.vue): its own cache entry, same reasoning as the OSM rule
-    // above, since a different tile host isn't covered by that pattern. Lower maxEntries
-    // than OSM's: satellite JPEGs run several times heavier per tile than OSM's PNGs, so an
-    // equal entry count would use noticeably more offline storage for the same coverage.
-    {
-      urlPattern: /^https:\/\/server\.arcgisonline\.com\//,
-      handler: "CacheFirst",
-      options: {
-        cacheName: "esri-satellite-tiles",
-        expiration: { maxEntries: 150, maxAgeSeconds: 30 * 24 * 3600 },
-        cacheableResponse: { statuses: [0, 200] },
-      },
-    },
+    // No rule for map tiles. They come from /api/tiles/ with a signed token in the URL, and a
+    // cache keyed by that URL would either miss after an hour or, with the token cut from the key,
+    // show one account's map areas to the next person on a shared device. The browser's own HTTP
+    // cache and the server's disk cache carry the repeat views. See docs/adr/0015-tile-and-release-relay.md.
   ],
 } satisfies VitePWAOptions["workbox"];
 

@@ -1,18 +1,16 @@
 import { App } from "@capacitor/app";
 import { computed, ref } from "vue";
+import { api, ApiError, getToken } from "../lib/api";
 import { isAndroid } from "../lib/platform";
 import { t } from "../i18n";
 import { useThirdPartyRequests } from "./useThirdPartyRequests";
 
-/** This app's own GitHub repo: release.yml publishes a signed APK to a GitHub Release on every
- *  `v*.*.*` tag (see scripts/bump-version.mjs), so this is where the client checks for one. Not
- *  user-configurable, unlike the server URL: it names a fixed fact about this codebase, not a
- *  per-install setting. */
-const REPO = "LetsGaming/liftr";
-
-interface GithubRelease {
-  tag_name: string;
-  assets: Array<{ name: string; browser_download_url: string }>;
+/** What GET /api/app-release returns: the server asks GitHub for this app's latest release (release.yml
+ *  publishes a signed APK to a GitHub Release on every `v*.*.*` tag, see scripts/bump-version.mjs). */
+interface AppRelease {
+  tag: string;
+  apkUrl: string | null;
+  apkDigest: string | null;
 }
 
 /** Plain dotted-numeric compare ("1.2.10" > "1.2.9"): this project's own tags are always a
@@ -39,6 +37,7 @@ export function isNewerVersion(latest: string, current: string): boolean {
 const currentVersion = ref<string | null>(isAndroid() ? null : __APP_VERSION__);
 const latestVersion = ref<string | null>(null);
 const downloadUrl = ref<string | null>(null);
+const downloadDigest = ref<string | null>(null);
 const checking = ref(false);
 const error = ref<string | null>(null);
 // Set on every successful check (whether or not an update was found): the only way
@@ -53,8 +52,9 @@ const updateAvailable = computed(
 );
 
 /**
- * App version + (Android-only) update check against this repo's GitHub Releases: no backend
- * involvement, since the server has no idea what APK version is installed on anyone's phone.
+ * App version + (Android-only) update check. The Liftr server asks GitHub for the latest release
+ * (GET /api/app-release) and the app compares it with the version it has installed, since the
+ * server has no idea what APK version is installed on anyone's phone.
  * `check()` is meaningful on Android only (callers gate calling it on isAndroid(): App.vue,
  * ProfilePage.vue); web/iOS only ever read the pre-filled `currentVersion`, no update concept.
  * Downloading hands off to the device's actual default browser rather than downloading+installing
@@ -85,28 +85,35 @@ export function useAppUpdate() {
   async function check(): Promise<void> {
     // The switch is read here, not at the call sites, so no caller can send the request by accident.
     if (!updateCheckEnabled.value) return;
+    // The server route needs a session; without one there is nothing to ask.
+    if (!getToken()) return;
     checking.value = true;
     error.value = null;
     try {
       await resolveCurrentVersion();
 
-      const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`);
-      if (res.status === 404) {
-        // No release published yet: a real, distinct outcome from "GitHub unreachable", not a
-        // failure worth the generic retry-later message.
-        latestVersion.value = null;
-        downloadUrl.value = null;
-        lastChecked.value = new Date();
-        return;
+      let release: AppRelease;
+      try {
+        release = await api.get<AppRelease>("/api/app-release");
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          // No release published yet: a real, distinct outcome from "server unreachable", not a
+          // failure worth the generic retry-later message.
+          latestVersion.value = null;
+          downloadUrl.value = null;
+          downloadDigest.value = null;
+          lastChecked.value = new Date();
+          return;
+        }
+        throw err;
       }
-      if (!res.ok) throw new Error(`GitHub API responded ${res.status}`);
-      const release: GithubRelease = await res.json();
 
-      latestVersion.value = release.tag_name.replace(/^v/, "");
-      downloadUrl.value = release.assets.find((a) => a.name.endsWith(".apk"))?.browser_download_url ?? null;
+      latestVersion.value = release.tag.replace(/^v/, "");
+      downloadUrl.value = release.apkUrl;
+      downloadDigest.value = release.apkDigest;
       lastChecked.value = new Date();
     } catch {
-      // Silent by design for the automatic on-launch check (App.vue): GitHub being briefly
+      // Silent by design for the automatic on-launch check (App.vue): the server or GitHub being briefly
       // unreachable shouldn't ever surface as an error to a user who didn't ask to be told
       // anything. The manual "Nach Updates suchen" button (ProfilePage.vue) reads this same
       // `error` ref and shows it, since that check *was* explicitly requested.
@@ -120,5 +127,5 @@ export function useAppUpdate() {
     if (downloadUrl.value) window.location.href = downloadUrl.value;
   }
 
-  return { currentVersion, latestVersion, updateAvailable, downloadUrl, checking, error, lastChecked, check, openDownload };
+  return { currentVersion, latestVersion, updateAvailable, downloadUrl, downloadDigest, checking, error, lastChecked, check, openDownload };
 }

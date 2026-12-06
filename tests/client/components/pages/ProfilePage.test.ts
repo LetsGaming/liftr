@@ -368,12 +368,13 @@ describe("ProfilePage", () => {
 
   it("shows the current version, checks for an update on mount, and offers a download once one is found", async () => {
     isAndroidMock.mockReturnValue(true);
+    localStorage.setItem("liftr.token", "session-token");
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
         status: 200,
-        json: () => Promise.resolve({ tag_name: "v1.2.0", assets: [{ name: "liftr.apk", browser_download_url: "https://gh.example/liftr.apk" }] }),
+        json: () => Promise.resolve({ tag: "v1.2.0", apkUrl: "https://gh.example/liftr.apk", apkDigest: null }),
       }),
     );
     // openAppUpdateDownload navigates the WebView itself (not @capacitor/browser's in-app Custom
@@ -394,9 +395,14 @@ describe("ProfilePage", () => {
 
   it("re-checks for an update on demand", async () => {
     isAndroidMock.mockReturnValue(true);
+    localStorage.setItem("liftr.token", "session-token");
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve({ tag_name: "v1.0.0", assets: [] }) }),
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ tag: "v1.0.0", apkUrl: null, apkDigest: null }),
+      }),
     );
 
     const wrapper = mountWithProviders(ProfilePage);

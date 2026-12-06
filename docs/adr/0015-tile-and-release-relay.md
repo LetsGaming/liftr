@@ -1,0 +1,110 @@
+# 0015. Map tiles and the release check go through the Liftr server
+
+**Date:** 2026-12-06
+**Status:** Accepted
+
+## Context
+
+Until now the phone or browser loaded map tiles straight from `tile.openstreetmap.org` and Esri, and
+the Android app asked `api.github.com` for the latest release. Every one of those providers saw the
+IP address of each user's device. The satellite layer also came from Esri, whose terms do not
+allow this use without an ArcGIS account (see the research notes in the task record of 2026-12-06).
+Liftr is self-hosted: the operator already sees all traffic, so the server is the right single
+point to talk to third parties, with one cache and one identity.
+
+## Decision
+
+- **The server relays.** `GET /api/tiles/:provider/:z/:x/:y` (`osm` or `satellite`) and
+  `GET /api/app-release` (`packages/server/src/routes/externalProxy.ts`). The device talks only to
+  its Liftr server. The providers see the server's IP address and the tile numbers, not the device.
+  The APK download itself stays a direct link: the phone fetches it from `github.com`, which
+  redirects to `release-assets.githubusercontent.com`.
+- **Providers.** `osm`: OpenStreetMap standard tiles. `satellite`: per tile, by position.
+  Geobasis NRW orthophotos for tiles inside the box of North Rhine-Westphalia
+  (`NRW_BOXES` in `packages/shared/src/map/tileSources.ts`, with a fallback to EOX when the service
+  answers with its empty tile), otherwise EOX Sentinel-2 cloudless 2017 (`s2cloudless-2017_3857`).
+  Outside NRW the satellite view is coarser than before (about 10 m per pixel, real detail to about
+  zoom 14) and stops at zoom 18; Leaflet stretches it for zoom 19.
+- **Esri is dropped.** Esri's terms do not allow a server relay or cache, and the previous direct
+  use was outside its written terms. The Esri place-name overlay is gone too.
+- **Token.** `GET /api/tiles/token` (normal bearer auth) returns `<expiry ms>.<user id>.<signature>`,
+  an HMAC-SHA256 over a fixed label, the expiry and the user id, valid for one hour. The key is 32
+  random bytes created once in `app_meta` (`tileTokenSecret`), never in git, logs or errors. Image
+  tags cannot send headers, so tiles carry the token as `?t=`. The tile route is the only `/api/`
+  route outside the bearer gate. It checks the token with a constant-time compare, rejects a
+  malformed, expired or tampered token and a token of a deleted user, and keys its rate limit
+  (600 per minute) by the user in the token. The token grants map tiles only. Logging out does not
+  revoke it: it dies within the hour.
+- **Cache.** Tiles are cached on the data volume (`tile-cache/<provider>/<z>/<x>_<y>.tile`, only
+  from validated integers), capped at 500 MB (`LIFTR_TILE_CACHE_MB`) with oldest-first eviction.
+  Freshness follows upstream `Cache-Control` with a minimum of 7 days. An expired tile is
+  revalidated with its ETag (OSM) and served stale when upstream fails. Concurrent requests for one
+  tile share one upstream request. At most 6 upstream requests run at once. The release answer is
+  cached in memory for 3 hours with ETag revalidation and served stale on any error, 403 or 429.
+- **Upstream rules.** Fixed hosts, https only, redirects refused, 5 s timeout, 200 KB cap (also when
+  upstream hides the length), `image/png` or `image/jpeg` only and the first bytes must match,
+  `User-Agent: Liftr/<version> (+https://github.com/LetsGaming/liftr; contact: <contact>)` with the
+  contact from `LIFTR_OPERATOR_CONTACT` (default: the project URL; control characters and
+  non-ASCII text are refused). No cookies, tokens, client addresses or Referer go upstream. No
+  prefetch: only the tile a user asked for.
+- **Service worker.** It caches no tiles. A cache keyed by a URL with a token would miss every
+  hour, and with the token cut from the key it would show one account's map areas to the next
+  person on a shared device. The browser HTTP cache (`private, max-age` up to one day) and the
+  server cache carry repeat views. The old `osm-tiles`, `esri-satellite-tiles` and
+  `esri-labels-tiles` caches are deleted when the new service worker activates and when tiles are
+  switched off.
+- **Switches stay.** With "map tiles" off the client sends no tile request and no token request;
+  with the update check off, no release request. They are per device and shared by every account
+  on it.
+
+## Licence and policy statements read on 2026-12-06
+
+- OpenStreetMap, https://operations.osmfoundation.org/policies/tiles/ : "Send a valid HTTP
+  User-Agent that clearly identifies your application", "Cache tiles locally according to HTTP
+  caching headers (or at least 7 days if your cache cannot read them)", "You must not: Bulk
+  download (“scrape”) tiles or offer prefetch features." On proxies: "We generally do not
+  recommend putting your own caching proxy in front of tile.openstreetmap.org. If you do, it must:
+  Set a clear, contactable User-Agent identifying the organisation/service. Honour server caching
+  headers or the minimum 7-day TTL rule above." The policy also says "Hide behind a generic proxy
+  User-Agent" and "tunnel all clients behind a single, anonymous identity" are not allowed. Liftr
+  answers with a unique, contactable User-Agent per operator. The policy asks a proxy not to strip
+  the Referer of web traffic. The server sends none: the Referer of a browser would carry the
+  operator's private address. This is the residual risk of the design: OSM may block a server it
+  cannot tell apart from a generic proxy. The contact variable exists for that case.
+- EOX, capabilities of https://tiles.maps.eox.at/wmts/1.0.0/WMTSCapabilities.xml : layer
+  `s2cloudless-2017_3857`: "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH
+  (Contains modified Copernicus Sentinel data 2017) released under Creative Commons Attribution 4.0
+  International License." Service level: "Proper attribution is required for any usage." The
+  licence page https://cloudless.eox.at/license-non-commercial lists CC BY 4.0 only for the year
+  2016 and CC BY-NC-SA 4.0 for 2018 to 2025, and does not list 2017. The layer's own statement
+  wins for 2017. If EOX corrects it to non-commercial, a self-hosted personal install is still
+  non-commercial use. The 2016 layer `s2cloudless_3857` is the fallback with the same licence.
+  No statement on caching was found.
+- Geobasis NRW, capabilities of https://www.wmts.nrw.de/geobasis/wmts_nw_dop/1.0.0/WMTSCapabilities.xml :
+  `AccessConstraints: NONE`, and in `Fees`: "Jede Nutzung ist ohne Einschränkungen oder
+  Bedingungen zulässig", licence "Datenlizenz Deutschland – Zero"
+  (https://www.govdata.de/dl-de/zero-2-0). Tile matrix `EPSG_3857_16`, matrix `00` equals XYZ zoom 5,
+  path order `{col}/{row}`.
+- GitHub, https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api :
+  "All API requests must include a valid `User-Agent` header." Unauthenticated requests carry a
+  limit of 60 an hour per IP address (header `X-RateLimit-Limit` on 2026-12-06). One shared server
+  cache of 3 hours keeps the server far below it.
+
+## Rejected
+
+- Bring-your-own key (MapTiler, Stadia, Mapbox): a key in the client bundle is readable by anyone,
+  and a key on the server brings a signup for every operator. Not needed now. Can be added later as
+  one more server-side provider.
+- Bayern orthophotos: caching is not mentioned in their terms. Left out until the operator of the
+  service confirms by mail (service@geodaten.bayern.de).
+- A labels overlay: the Esri reference layer is gone and EOX's overlay licence is unclear.
+- Mapbox, Google, Bing, MapTiler, Stadia, BKG paid layers: their terms forbid a relay or a cache.
+- Keeping direct tile requests behind the switch: does not remove the IP address from third
+  parties, which is the point.
+- Caching tiles in the service worker with the token cut from the key: see above.
+
+## Consequences
+
+The server needs outbound https and about 500 MB of disk for the cache by default. A server without
+internet shows plain maps. The satellite view changes provider and is coarser outside NRW. The
+operator should set `LIFTR_OPERATOR_CONTACT`.

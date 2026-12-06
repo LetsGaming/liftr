@@ -17,57 +17,134 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { createLabelsTileLayer, createTileLayer, type BasemapId } from "../../lib/leafletTheme";
+import { t } from "../../i18n";
+import { basemapCredit, createTileLayer, type BasemapId, type TokenTileLayer } from "../../lib/leafletTheme";
+import { getTileToken } from "../../lib/tileToken";
 import { useBasemap } from "../../composables/useBasemap";
 import { useThirdPartyRequests } from "../../composables/useThirdPartyRequests";
 
-const props = defineProps<{
-  mapOptions?: Partial<L.MapOptions>;
-  initialView?: { center: [number, number]; zoom: number };
-  lazy?: boolean;
-  /** Pins the tile layer to this basemap, ignoring the shared standard/satellite preference:
-   *  RouteThumbnail.vue passes "standard" so a small inert route-card preview stays consistent
-   *  regardless of what the user last picked on a real map. Omit to follow the shared preference
-   *  (useBasemap.ts) like every interactive map does. */
-  basemap?: BasemapId;
-}>();
+const props = withDefaults(
+  defineProps<{
+    mapOptions?: Partial<L.MapOptions>;
+    initialView?: { center: [number, number]; zoom: number };
+    lazy?: boolean;
+    /** Pins the tile layer to this basemap, ignoring the shared standard/satellite preference:
+     *  RouteThumbnail.vue passes "standard" so a small inert route-card preview stays consistent
+     *  regardless of what the user last picked on a real map. Omit to follow the shared preference
+     *  (useBasemap.ts) like every interactive map does. */
+    basemap?: BasemapId;
+    /** Show the "map tiles are off" note while tiles are off. A tiny inert preview turns it off. */
+    tilesNote?: boolean;
+  }>(),
+  { tilesNote: true },
+);
 
 const emit = defineEmits<{ ready: [map: L.Map]; resize: [] }>();
 
 const { basemap: sharedBasemap } = useBasemap();
 const { mapTilesEnabled } = useThirdPartyRequests();
 
+/** The server's token lives an hour: the layer gets a fresh one well before that, and at once
+ *  after a failed tile (an expired token looks like any other failed tile to the browser). */
+const TOKEN_CHECK_MS = 4 * 60_000;
+const FORCED_REFRESH_GAP_MS = 30_000;
+const RETRY_MS = [5_000, 15_000, 45_000];
+
 const container = ref<HTMLDivElement | null>(null);
 let map: L.Map | null = null;
-let tileLayer: L.TileLayer | null = null;
-// Only ever present alongside the satellite base layer: see createLabelsTileLayer's doc for why
-// this is a second stacked layer rather than something baked into the base tile URL.
-let labelsLayer: L.TileLayer | null = null;
+let tileLayer: TokenTileLayer | null = null;
+let activeBasemap: BasemapId | null = null;
+let credit: string | null = null;
+// Bumped whenever the wanted layers change, so an answer that arrives late is dropped.
+let layerGeneration = 0;
+let tokenTimer: ReturnType<typeof setInterval> | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let lastForcedRefresh = 0;
 let intersectionObserver: IntersectionObserver | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let resizeRaf: number | null = null;
 
-function addBaseLayers(resolved: BasemapId) {
-  if (!map) return;
-  tileLayer = createTileLayer(resolved);
-  tileLayer.addTo(map);
-  if (resolved === "satellite") {
-    labelsLayer = createLabelsTileLayer();
-    labelsLayer.addTo(map);
+function syncCredit() {
+  if (!map || !activeBasemap || activeBasemap !== "satellite") return;
+  const center = map.getCenter();
+  const next = basemapCredit("satellite", center.lat, center.lng);
+  if (next === credit) return;
+  if (credit) map.attributionControl?.removeAttribution(credit);
+  map.attributionControl?.addAttribution(next);
+  credit = next;
+}
+
+function dropCredit() {
+  if (credit) map?.attributionControl?.removeAttribution(credit);
+  credit = null;
+}
+
+async function refreshTokenNow(force: boolean) {
+  const layer = tileLayer;
+  if (!layer) return;
+  const token = await getTileToken(force);
+  if (token && tileLayer === layer) {
+    const changed = layer.options.t !== token;
+    layer.options.t = token;
+    if (force && changed) layer.redraw();
   }
 }
 
+function onTileError() {
+  const now = Date.now();
+  if (now - lastForcedRefresh < FORCED_REFRESH_GAP_MS) return;
+  lastForcedRefresh = now;
+  void refreshTokenNow(true);
+}
+
+function stopTimers() {
+  if (tokenTimer) clearInterval(tokenTimer);
+  if (retryTimer) clearTimeout(retryTimer);
+  tokenTimer = null;
+  retryTimer = null;
+}
+
 function removeBaseLayers() {
+  layerGeneration++;
+  stopTimers();
   tileLayer?.remove();
-  labelsLayer?.remove();
   tileLayer = null;
-  labelsLayer = null;
+  activeBasemap = null;
+  dropCredit();
+}
+
+/** Puts the layer for `resolved` on the map. The token request is the only network call before
+ *  the first tile, and it goes to the Liftr server. With no token (server unreachable) the map
+ *  stays plain and the request is tried again a few times. */
+async function applyBaseLayers(resolved: BasemapId, attempt = 0) {
+  if (!map || !mapTilesEnabled.value) return;
+  const generation = ++layerGeneration;
+  const token = await getTileToken();
+  if (generation !== layerGeneration || !map || !mapTilesEnabled.value) return;
+  if (!token) {
+    const delay = RETRY_MS[attempt];
+    if (delay !== undefined) retryTimer = setTimeout(() => void applyBaseLayers(resolved, attempt + 1), delay);
+    return;
+  }
+  // The new layer goes on before the old one comes off, so there is never a frame with no tiles
+  // under the route line and the markers.
+  const next = createTileLayer(resolved, token);
+  next.addTo(map);
+  next.on("tileerror", onTileError);
+  tileLayer?.remove();
+  tileLayer = next;
+  dropCredit();
+  activeBasemap = resolved;
+  syncCredit();
+  if (tokenTimer) clearInterval(tokenTimer);
+  tokenTimer = setInterval(() => void refreshTokenNow(false), TOKEN_CHECK_MS);
 }
 
 function createMap(el: HTMLDivElement) {
   map = L.map(el, { attributionControl: true, zoomControl: true, ...props.mapOptions });
-  if (mapTilesEnabled.value) addBaseLayers(props.basemap ?? sharedBasemap.value);
   if (props.initialView) map.setView(props.initialView.center, props.initialView.zoom);
+  map.on("moveend", syncCredit);
+  if (mapTilesEnabled.value) void applyBaseLayers(props.basemap ?? sharedBasemap.value);
 
   resizeObserver = new ResizeObserver(() => {
     if (resizeRaf != null) cancelAnimationFrame(resizeRaf);
@@ -89,27 +166,16 @@ watch(
   () => (props.basemap ? null : sharedBasemap.value),
   (next) => {
     if (!next || !map || !mapTilesEnabled.value) return;
-    // Add the new layer before removing the old one, so there's never a frame with no tiles at
-    // all underneath whatever's currently drawn on top (route line, markers). Same add-then-
-    // remove ordering applies to the labels layer, which only exists alongside satellite.
-    const nextLayer = createTileLayer(next);
-    nextLayer.addTo(map);
-    tileLayer?.remove();
-    tileLayer = nextLayer;
-
-    const nextLabels = next === "satellite" ? createLabelsTileLayer() : null;
-    nextLabels?.addTo(map);
-    labelsLayer?.remove();
-    labelsLayer = nextLabels;
+    void applyBaseLayers(next);
   },
 );
 
-// Off: no tile layer exists afterwards, so no tile request starts. On: the layers come back for
-// the current basemap.
+// Off: no tile layer exists afterwards, so no tile request and no token request starts. On: the
+// layer comes back for the current basemap.
 watch(mapTilesEnabled, (enabled) => {
   if (!map) return;
   removeBaseLayers();
-  if (enabled) addBaseLayers(props.basemap ?? sharedBasemap.value);
+  if (enabled) void applyBaseLayers(props.basemap ?? sharedBasemap.value);
 });
 
 onMounted(() => {
@@ -134,10 +200,11 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect();
   resizeObserver = null;
   if (resizeRaf != null) cancelAnimationFrame(resizeRaf);
+  layerGeneration++;
+  stopTimers();
   map?.remove();
   map = null;
   tileLayer = null;
-  labelsLayer = null;
 });
 
 defineExpose({
@@ -147,12 +214,35 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="container" class="leaflet-map-base" />
+  <div class="leaflet-map-wrap">
+    <div ref="container" class="leaflet-map-base" />
+    <p v-if="tilesNote && !mapTilesEnabled" class="leaflet-map-note">{{ t("map.tilesOff") }}</p>
+  </div>
 </template>
 
 <style scoped>
+.leaflet-map-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
 .leaflet-map-base {
   width: 100%;
   height: 100%;
+}
+/* Above Leaflet's tile and overlay panes, below its controls (z-index 1000). */
+.leaflet-map-note {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 800;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  color: var(--dim);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  pointer-events: none;
 }
 </style>

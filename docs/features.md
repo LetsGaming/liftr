@@ -115,7 +115,7 @@ scored against the running ladder), plus any other cardio activity as XP/streak-
   track to independently verify) are XP-only, never rank-eligible regardless of activity type.
   See [rank-engine.md](concepts/rank-engine.md#cardio-ranks-running-walking-hiking).
 
-\* Map tiles load from OpenStreetMap and Esri unless you switch them off in Profile. One opt-in exception on the server: planned-route creation can call OpenRouteService for road-snapped
+\* Map tiles load through your own server (from OpenStreetMap, EOX and Geobasis NRW) unless you switch them off in Profile. One opt-in exception on the server: planned-route creation can call OpenRouteService for road-snapped
 distance/elevation if you set `LIFTR_ORS_API_KEY`: unset by default, gracefully degrades to
 straight-line distance, and self-hostable via `LIFTR_ORS_BASE_URL` to remove the third party
 entirely. See [SECURITY.md](SECURITY.md#outbound-requests) and

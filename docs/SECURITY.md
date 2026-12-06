@@ -199,10 +199,12 @@ Every request that Liftr sends to a third party is in this table. The same table
 
 | Sent by | To | Why | What the other side learns | When | Switch |
 | --- | --- | --- | --- | --- | --- |
-| Browser or phone app | `tile.openstreetmap.org` | Standard map tiles | IP address, user agent, tile numbers (zoom, x, y: roughly where you look) | Whenever a map is on screen: planned route, run detail, run recorder, route wizard, route thumbnails | Profile, "Load map tiles" (per device) |
-| Browser or phone app | `server.arcgisonline.com` (Esri) | Satellite tiles and place-name overlay | Same as above | Only after you pick the satellite view | Profile, "Load map tiles" (per device) |
-| Phone app (Android only) | `api.github.com` | Latest release, to offer an app update | IP address, user agent | At app launch, when you open the Profile page, and when you tap "Check for updates" | Profile, "Check for app updates" (per device) |
-| Phone app (Android only) | GitHub release download | The update itself | IP address, user agent, the file you download | Only when you tap "Download" | Do not tap it |
+| Browser or phone app | Your Liftr server | Map tiles, the release check, a short-lived tile token | Your IP address, which tiles you open (roughly where you look), that you check for updates | Whenever a map is on screen, and for the release check at app launch, when you open Profile and when you tap "Check for updates" | Profile, "Load map tiles" and "Check for app updates" (per device) |
+| Server | `tile.openstreetmap.org` (OpenStreetMap) | Standard map tiles, cached on the server for at least 7 days | The server's IP address, the server's User-Agent with the operator contact, tile numbers (zoom, x, y: roughly where someone looks). Not your device | Only for a tile a signed-in user asks for and the server does not have fresh | Profile, "Load map tiles" (per device: with tiles off the phone sends no tile request) |
+| Server | `tiles.maps.eox.at` (EOX) | Satellite tiles worldwide (Sentinel-2 cloudless 2017) | Same as above | Same, after someone picks the satellite view | Same |
+| Server | `www.wmts.nrw.de` (Geobasis NRW) | Satellite tiles inside North Rhine-Westphalia | Same as above | Same, for tiles inside that region | Same |
+| Server | `api.github.com` | Latest release, cached for 3 hours, so the app can offer an update | The server's IP address, the server's User-Agent. Not your device | At most about every 3 hours, when a signed-in device asks | Profile, "Check for app updates" (per device: with the check off the phone sends no request) |
+| Phone app (Android only) | `github.com`, then `release-assets.githubusercontent.com` | The update itself | IP address, user agent, the file you download | Only when you tap "Download" | Do not tap it |
 | Server | OpenRouteService (`LIFTR_ORS_BASE_URL`, default `api.openrouteservice.org`) | Road-snapped distance and elevation for planned routes | Every waypoint coordinate of the route, your API key, the server's IP address | When you create, update or preview a planned route, and only with `LIFTR_ORS_API_KEY` set | Leave the key unset, or self-host ORS |
 | Server (catalog bootstrap before the server starts) | `wger.de` | Equipment data, exercise photos | The server's IP address, the exercise IDs it asks for | First start, first start of a new catalog version, and while an earlier download is incomplete | None. No user data is sent |
 | Server (catalog bootstrap) | `raw.githubusercontent.com` | free-exercise-db exercise data and photos, wger muscle figures | The server's IP address | Same as above | None. No user data is sent |
@@ -213,20 +215,66 @@ Android project:
 
 - No analytics, crash reporting or telemetry: none in the client, the server or the Android
   build.
-- No web fonts, scripts or styles from a CDN. The app loads everything from your server.
+- No scripts, fonts or styles from third parties. The app loads them from your server.
 - Health Connect runs on the device. The app reads it and sends the result only to your server.
 - The Android build has no Firebase SDK and no `google-services.json`. Its location plugin uses
   Google Play services location (`play-services-location`) on the device to read the GPS position.
   That is an operating system service, not a request that Liftr sends.
-- The server never contacts GitHub or the tile providers for a user. The update check and the
-  tiles come straight from the device.
+- Android WebView Safe Browsing is on by default in every app and would check the URLs the WebView
+  opens with Google. The Android build switches it off (`android.webkit.WebView.EnableSafeBrowsing`
+  is `false` in the manifest, the documented opt-out for all WebViews of an app), and it opts out of
+  the optional WebView diagnostic upload (`android.webkit.WebView.MetricsOptOut`). A phone can
+  still send data to its vendor through the system, outside Liftr's control.
+- Web location: the run recorder in a browser asks the browser for a position. Some browsers
+  answer that through a network location service of their vendor (Wi-Fi and cell data go to that
+  vendor). That is the browser's behavior, not a request from Liftr, and it only happens when you
+  allow location for the site.
+- Map tiles and the release check go through your server: the phone or browser never contacts the
+  tile providers or GitHub for them. Your server still sees the request, with your IP address.
 
 The update check and the map tiles can be switched off in Profile, under "Konto & App". Both are
 on by default. The switches work offline and take effect at once. They are stored on the device,
-not on the server. With tiles off, maps show the route line on a plain background. The satellite
-tiles come from Esri. Esri's terms nominally expect an ArcGIS account or key for this use, and
-Liftr uses none (see the comment on `createSatelliteTileLayer` in
-`packages/client/src/lib/leafletTheme.ts`).
+not on the server, so they apply to the device and to every account on it. With tiles off, maps show
+the route line on a plain background and a short note says why, and the app sends no tile request
+and no token request.
+
+### Map tiles and the release check through the server
+
+The reasons, the provider licences read on 2026-12-06 and what was rejected are in
+[ADR 0015](adr/0015-tile-and-release-relay.md). The rules in force
+(`packages/server/src/routes/externalProxy.ts`, `lib/upstreamFetch.ts`, `lib/tileCache.ts`,
+`lib/tileToken.ts`):
+
+- **Token.** `GET /api/tiles/token` (bearer auth) returns a token for one hour:
+  `<expiry>.<user id>.<signature>`, an HMAC-SHA256 with a 32 byte secret that the server creates
+  once in `app_meta` (`tileTokenSecret`). The secret is in the database and in its backups, like
+  password hashes. It is never in git, logs, errors or answers. Tiles carry the token as `?t=`
+  because an image tag cannot send headers. The tile route checks it with a constant-time compare
+  and rejects a missing, malformed, expired, tampered or deleted-user token with 401. A token grants
+  map tiles only and is not revoked by logging out.
+- **No open relay.** The upstream URL is built from a fixed table of three tile hosts and
+  `api.github.com`; nothing from the request goes into a host or a path except integers checked
+  against the zoom (provider `osm` 0 to 19, `satellite` 0 to 18). https only, redirects refused,
+  5 second timeout, 200 KB cap that also holds when upstream hides the length, content type
+  `image/png` or `image/jpeg` and bytes that match it.
+- **Nothing of the user goes upstream.** No cookie, bearer token, client address or Referer. The
+  User-Agent is `Liftr/<version> (+<project URL>; contact: <LIFTR_OPERATOR_CONTACT>)`. The contact
+  must be printable ASCII of up to 200 characters, otherwise the project URL is used, so it cannot
+  add a header line.
+- **Cache.** `<data>/tile-cache/<provider>/<z>/<x>_<y>.tile`, so one provider's tile never answers
+  for another and no request text reaches a path. It is capped at `LIFTR_TILE_CACHE_MB` (default
+  500) and drops the oldest tiles first. A tile stays fresh for the upstream lifetime, at least
+  7 days, and is served stale when upstream fails. Only the tile a user asked for is fetched: the
+  server never prefetches.
+- **Limits.** 600 tiles per minute per user (by the user in the token), 20 release requests and
+  120 token requests per minute per user, at most 6 upstream requests at once, one upstream request
+  per tile at a time.
+- **Service worker.** It stores no tiles. Old tile caches are deleted when the new service worker
+  activates and when tiles are switched off.
+- **Release check.** `GET /api/app-release` returns the latest release of the project (tag,
+  notes, APK link on `github.com/LetsGaming/liftr/releases/download/` only, SHA-256 digest when
+  GitHub gives one). The server asks GitHub at most every 3 hours with ETag revalidation and serves
+  the last answer when GitHub fails, answers 403 or 429.
 
 ### OpenRouteService
 
@@ -234,8 +282,8 @@ With `LIFTR_ORS_API_KEY` configured, planned-route creation/update/preview
 (`packages/server/src/routes/plannedRoutes.ts`) sends every waypoint coordinate set to
 OpenRouteService (`LIFTR_ORS_BASE_URL`, default `https://api.openrouteservice.org`): or to a
 self-hosted ORS instance, if `LIFTR_ORS_BASE_URL` points there instead: to resolve road-snapped
-distance and elevation. It is the only request the running server sends for a user's action. The
-device sends the other requests in the table above.
+distance and elevation. It is the only request the running server sends with the content of a user's action. Tile and
+release requests (above) carry no user data: only tile numbers and a User-Agent.
 
 The key is opt-in: unset by default, and unset is a fully supported state (straight-line distance,
 no elevation), not a degraded error path. Self-hosting your own ORS instance and pointing

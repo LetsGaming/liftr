@@ -24,6 +24,8 @@ import { repairStoredRuns } from "./services/startupRepair.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDiagnosticsRoutes } from "./routes/diagnostics.js";
 import { registerBodyweightRoutes } from "./routes/bodyweight.js";
+import { registerExternalProxyRoutes, TILE_ROUTE_URL } from "./routes/externalProxy.js";
+import { buildUserAgent } from "./lib/upstreamFetch.js";
 import { registerExerciseRoutes } from "./routes/exercises.js";
 import { registerExportRoutes } from "./routes/export.js";
 import { registerHistoryRoutes } from "./routes/history.js";
@@ -123,7 +125,7 @@ export function configureApp(
   // API answers hold private data, so no browser or proxy may store one. It decides on the matched
   // route, like the auth gate (auth.ts).
   typedApp.addHook("onSend", async (request, reply, payload) => {
-    if (request.routeOptions.url?.startsWith("/api/")) reply.header("Cache-Control", "no-store");
+    if (request.routeOptions.url?.startsWith("/api/") && request.routeOptions.url !== TILE_ROUTE_URL) reply.header("Cache-Control", "no-store");
     return payload;
   });
 
@@ -322,6 +324,11 @@ export async function buildApp() {
   registerPlannedRouteRoutes(app, db);
   registerExportRoutes(app, db);
   registerXpRoutes(app, db);
+  registerExternalProxyRoutes(app, db, {
+    cacheDir: env.tileCacheDir ?? path.join(path.dirname(path.resolve(process.cwd(), env.dbPath)), "tile-cache"),
+    cacheMaxBytes: env.tileCacheMb * 1024 * 1024,
+    userAgent: buildUserAgent(env.version, env.operatorContact),
+  });
 
   // `service: "liftr"` lets the native app's server-connection picker (ServerGate.vue) tell a
   // real Liftr instance apart from any other server that happens to answer on the same path.

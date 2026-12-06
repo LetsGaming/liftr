@@ -58,6 +58,7 @@ function handleResize() {
       class="map-surface"
       lazy
       basemap="standard"
+      :tiles-note="false"
       :map-options="inertMapOptions"
       @ready="handleReady"
       @resize="handleResize"

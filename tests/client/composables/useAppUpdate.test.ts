@@ -11,14 +11,15 @@ const { getInfoMock } = vi.hoisted(() => ({
 }));
 vi.mock("@capacitor/app", () => ({ App: { getInfo: getInfoMock } }));
 
-function fakeRelease(tagName: string, apkUrl: string | null): Response {
-  const assets = apkUrl ? [{ name: "liftr.apk", browser_download_url: apkUrl }] : [];
-  return { ok: true, status: 200, json: () => Promise.resolve({ tag_name: tagName, assets }) } as Response;
+function fakeRelease(tagName: string, apkUrl: string | null, apkDigest: string | null = null): Response {
+  const body = { tag: tagName, notes: "", publishedAt: null, pageUrl: "https://example.com/r", apkUrl, apkDigest };
+  return { ok: true, status: 200, json: () => Promise.resolve(body) } as Response;
 }
 
 beforeEach(() => {
   vi.resetModules();
   localStorage.clear();
+  localStorage.setItem("liftr.token", "session-token");
   getInfoMock.mockReset().mockResolvedValue({ version: "1.0.0" });
 });
 
@@ -49,6 +50,53 @@ describe("isNewerVersion", () => {
 });
 
 describe("useAppUpdate", () => {
+  it("asks the Liftr server for the release, never GitHub", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(fakeRelease("v1.2.0", null));
+    vi.stubGlobal("fetch", fetchMock);
+    const { useAppUpdate } = await import("~client/composables/useAppUpdate");
+
+    await useAppUpdate().check();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]! as [string, RequestInit];
+    expect(url).toBe("/api/app-release");
+    expect(url).not.toContain("github");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer session-token");
+  });
+
+  it("sends no request without a session", async () => {
+    localStorage.removeItem("liftr.token");
+    const fetchMock = vi.fn().mockResolvedValue(fakeRelease("v1.2.0", null));
+    vi.stubGlobal("fetch", fetchMock);
+    const { useAppUpdate } = await import("~client/composables/useAppUpdate");
+
+    await useAppUpdate().check();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the APK digest the server reports", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeRelease("v1.2.0", "https://example.com/a.apk", "sha256:abc")));
+    const { useAppUpdate } = await import("~client/composables/useAppUpdate");
+    const { check, downloadDigest } = useAppUpdate();
+
+    await check();
+
+    expect(downloadDigest.value).toBe("sha256:abc");
+  });
+
+  it("treats a 404 from the server as no release yet", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "no_release" }), { status: 404 })));
+    const { useAppUpdate } = await import("~client/composables/useAppUpdate");
+    const { check, latestVersion, error, lastChecked } = useAppUpdate();
+
+    await check();
+
+    expect(latestVersion.value).toBeNull();
+    expect(error.value).toBeNull();
+    expect(lastChecked.value).not.toBeNull();
+  });
+
   it("no GitHub request when the check is off", async () => {
     localStorage.setItem("liftr.privacy.updateCheck", "off");
     const fetchMock = vi.fn().mockResolvedValue(fakeRelease("v9.0.0", null));

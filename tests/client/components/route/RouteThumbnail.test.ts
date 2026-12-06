@@ -11,14 +11,20 @@ const fakeMap = {
   invalidateSize: vi.fn(),
   fitBounds: vi.fn(),
   remove: vi.fn(),
+  on: vi.fn(),
+  getCenter: vi.fn(() => ({ lat: 52.5, lng: 13.4 })),
 };
 
 vi.mock("leaflet", () => ({
   default: {
     map: vi.fn(() => fakeMap),
-    tileLayer: vi.fn(() => ({ addTo: vi.fn() })),
+    tileLayer: vi.fn(() => ({ addTo: vi.fn(), remove: vi.fn(), on: vi.fn(), redraw: vi.fn(), options: { t: "tok" } })),
     polyline: vi.fn(() => fakeLine),
   },
+}));
+vi.mock("~client/lib/tileToken", () => ({
+  getTileToken: vi.fn(async () => "tok"),
+  tileUrlTemplate: (provider: string) => `/api/tiles/${provider}/{z}/{x}/{y}?t={t}`,
 }));
 vi.mock("leaflet/dist/leaflet.css", () => ({}));
 

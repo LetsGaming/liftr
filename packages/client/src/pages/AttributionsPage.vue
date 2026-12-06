@@ -50,9 +50,14 @@ const { t } = useI18n();
           <p>{{ t("attributionsPage.openStreetMap.credit") }}</p>
         </li>
         <li class="surface-hybrid">
-          <b>{{ t("attributionsPage.esri.name") }}</b>: {{ t("attributionsPage.esri.desc") }}
-          <span class="license">{{ t("attributionsPage.esri.license") }}</span>
-          <p>{{ t("attributionsPage.esri.credit") }}</p>
+          <b>{{ t("attributionsPage.eoxCloudless.name") }}</b>: {{ t("attributionsPage.eoxCloudless.desc") }}
+          <span class="license">{{ t("attributionsPage.eoxCloudless.license") }}</span>
+          <p>{{ t("attributionsPage.eoxCloudless.credit") }}</p>
+        </li>
+        <li class="surface-hybrid">
+          <b>{{ t("attributionsPage.geobasisNrw.name") }}</b>: {{ t("attributionsPage.geobasisNrw.desc") }}
+          <span class="license">{{ t("attributionsPage.geobasisNrw.license") }}</span>
+          <p>{{ t("attributionsPage.geobasisNrw.credit") }}</p>
         </li>
         <li class="surface-hybrid">
           <b>{{ t("attributionsPage.openRouteService.name") }}</b>: {{ t("attributionsPage.openRouteService.desc") }}

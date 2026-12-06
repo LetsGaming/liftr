@@ -1,0 +1,545 @@
+import rateLimit from "@fastify/rate-limit";
+import Fastify, { type FastifyInstance } from "fastify";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OWNER_USER_ID, type LiftrDb } from "@liftr/db";
+import { configureApp } from "~server/app.js";
+import { registerExternalProxyRoutes, type ExternalProxyOptions } from "~server/routes/externalProxy.js";
+import { buildUserAgent } from "~server/lib/upstreamFetch.js";
+import { insertTestUser, createTestDb } from "../helpers/testDb.js";
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(2000, 1)]);
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2000, 3)]);
+const EMPTY_PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(300, 0)]);
+
+function imageResponse(body: Buffer, type = "image/png", headers: Record<string, string> = {}): Response {
+  return new Response(new Uint8Array(body), { status: 200, headers: { "content-type": type, ...headers } });
+}
+
+let db: LiftrDb;
+let cacheDir: string;
+let now: number;
+let fetchMock: ReturnType<typeof vi.fn>;
+let app: FastifyInstance;
+
+async function build(overrides: Partial<ExternalProxyOptions> = {}) {
+  const instance = configureApp(Fastify({ logger: false }));
+  await instance.register(rateLimit, { global: false });
+  instance.addHook("onRequest", async (request) => {
+    request.userId = String(request.headers["x-test-user"] ?? OWNER_USER_ID);
+    request.role = "owner";
+  });
+  registerExternalProxyRoutes(instance, db, {
+    cacheDir,
+    userAgent: "Liftr/test (+https://example.test; contact: ops@example.test)",
+    fetchImpl: fetchMock as unknown as typeof fetch,
+    now: () => now,
+    ...overrides,
+  });
+  await instance.ready();
+  return instance;
+}
+
+async function tokenFor(user?: string): Promise<string> {
+  const res = await app.inject({ method: "GET", url: "/api/tiles/token", headers: user ? { "x-test-user": user } : {} });
+  expect(res.statusCode).toBe(200);
+  return res.json<{ token: string }>().token;
+}
+
+beforeEach(async () => {
+  db = createTestDb();
+  cacheDir = mkdtempSync(path.join(tmpdir(), "liftr-tiles-"));
+  now = Date.UTC(2026, 11, 6, 12, 0, 0);
+  fetchMock = vi.fn(async () => imageResponse(PNG));
+  app = await build();
+});
+
+afterEach(async () => {
+  await app.close();
+  rmSync(cacheDir, { recursive: true, force: true });
+});
+
+describe("tile token", () => {
+  it("is issued for the signed-in user and expires in about an hour", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/tiles/token" });
+    const body = res.json<{ token: string; expiresAt: number }>();
+    expect(body.expiresAt - now).toBeGreaterThan(30 * 60_000);
+    expect(body.expiresAt - now).toBeLessThanOrEqual(60 * 60_000);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("GET /api/tiles/:provider/:z/:x/:y", () => {
+  it("rejects an unknown provider and out-of-range z, x, y", async () => {
+    const t = await tokenFor();
+    const bad = [
+      "/api/tiles/bing/1/0/0",
+      "/api/tiles/osm/20/0/0",
+      "/api/tiles/osm/-1/0/0",
+      "/api/tiles/osm/2/4/0",
+      "/api/tiles/osm/2/0/4",
+      "/api/tiles/osm/2/1.5/0",
+      "/api/tiles/osm/2/a/0",
+      "/api/tiles/osm/2/0/0%2F..%2F..",
+      "/api/tiles/osm/02/0/0",
+      "/api/tiles/satellite/19/0/0",
+    ];
+    for (const url of bad) {
+      const res = await app.inject({ method: "GET", url: `${url}?t=${t}` });
+      expect(res.statusCode, url).toBe(400);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a request without a valid token", async () => {
+    const t = await tokenFor();
+    const [exp, user, sig] = t.split(".");
+    const flipped = sig!.slice(0, -1) + (sig!.endsWith("A") ? "B" : "A");
+    const otherUser = Buffer.from("someone-else").toString("base64url");
+    const cases: Array<[string, string]> = [
+      ["missing", ""],
+      ["empty", "?t="],
+      ["malformed", "?t=abc"],
+      ["tampered signature", `?t=${exp}.${user}.${flipped}`],
+      ["swapped user", `?t=${exp}.${otherUser}.${sig}`],
+      ["extended expiry", `?t=${Number(exp) + 3_600_000}.${user}.${sig}`],
+      ["extra part", `?t=${t}.x`],
+    ];
+    for (const [label, query] of cases) {
+      const res = await app.inject({ method: "GET", url: `/api/tiles/osm/1/0/0${query}` });
+      expect(res.statusCode, label).toBe(401);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    now += 61 * 60_000;
+    const expired = await app.inject({ method: "GET", url: `/api/tiles/osm/1/0/0?t=${t}` });
+    expect(expired.statusCode).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a token that another installation signed", async () => {
+    const t = await tokenFor();
+    const otherDb = createTestDb();
+    // a fresh db holds a different secret
+    const foreign = configureApp(Fastify({ logger: false }));
+    await foreign.register(rateLimit, { global: false });
+    registerExternalProxyRoutes(foreign, otherDb, {
+      cacheDir,
+      userAgent: "Liftr/test",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      now: () => now,
+    });
+    await foreign.ready();
+    const res = await foreign.inject({ method: "GET", url: `/api/tiles/osm/1/0/0?t=${t}` });
+    expect(res.statusCode).toBe(401);
+    await foreign.close();
+  });
+
+  it("rejects the token of a deleted user", async () => {
+    const member = await insertTestUser(db);
+    const t = await tokenFor(member.id);
+    const { users } = await import("@liftr/db");
+    const { eq } = await import("drizzle-orm");
+    await db.delete(users).where(eq(users.id, member.id));
+    const res = await app.inject({ method: "GET", url: `/api/tiles/osm/1/0/0?t=${t}` });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("rate limits per user", async () => {
+    await app.close();
+    app = await build({ tileRateLimit: { max: 3, timeWindow: "1 minute" } });
+    const a = await insertTestUser(db);
+    const b = await insertTestUser(db);
+    const ta = await tokenFor(a.id);
+    const tb = await tokenFor(b.id);
+    for (let i = 0; i < 3; i++) {
+      const ok = await app.inject({ method: "GET", url: `/api/tiles/osm/2/${i}/0?t=${ta}` });
+      expect(ok.statusCode).toBe(200);
+    }
+    const limited = await app.inject({ method: "GET", url: `/api/tiles/osm/2/3/0?t=${ta}` });
+    expect(limited.statusCode).toBe(429);
+    const other = await app.inject({ method: "GET", url: `/api/tiles/osm/2/0/0?t=${tb}` });
+    expect(other.statusCode).toBe(200);
+  });
+
+  it("serves the png with image headers and a private cache lifetime", async () => {
+    const t = await tokenFor();
+    const res = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toBe("image/png");
+    expect(res.headers["cache-control"]).toMatch(/^private, max-age=\d+$/);
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.rawPayload.equals(PNG)).toBe(true);
+  });
+
+  it("serves the stale tile when upstream fails", async () => {
+    const t = await tokenFor();
+    const first = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    expect(first.statusCode).toBe(200);
+
+    now += 30 * 24 * 3600_000;
+    const t2 = await tokenFor();
+    for (const failure of [
+      () => Promise.reject(new Error("network down")),
+      () => Promise.resolve(new Response("busy", { status: 503 })),
+      () => Promise.resolve(new Response("blocked", { status: 429 })),
+    ]) {
+      fetchMock.mockImplementationOnce(failure);
+      const res = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t2}` });
+      expect(res.statusCode).toBe(200);
+      expect(res.rawPayload.equals(PNG)).toBe(true);
+    }
+  });
+
+  it("answers 502 when upstream fails and nothing is cached", async () => {
+    const t = await tokenFor();
+    fetchMock.mockRejectedValueOnce(new Error("down"));
+    const res = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    expect(res.statusCode).toBe(502);
+  });
+
+  it("answers 404 for a tile upstream does not have", async () => {
+    const t = await tokenFor();
+    fetchMock.mockResolvedValueOnce(new Response("nope", { status: 404 }));
+    const res = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("serves a fresh tile from the disk cache without asking upstream again", async () => {
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await app.close();
+    app = await build();
+    const t3 = await tokenFor();
+    const again = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t3}` });
+    expect(again.statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an OSM tile for at least 7 days even when upstream says less", async () => {
+    fetchMock.mockResolvedValue(imageResponse(PNG, "image/png", { "cache-control": "max-age=60" }));
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    now += 6 * 24 * 3600_000;
+    const t2 = await tokenFor();
+    await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t2}` });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("revalidates an expired tile with its ETag and keeps the cached bytes on 304", async () => {
+    fetchMock.mockResolvedValueOnce(imageResponse(PNG, "image/png", { etag: '"abc"' }));
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    now += 8 * 24 * 3600_000;
+    const t2 = await tokenFor();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const res = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t2}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.equals(PNG)).toBe(true);
+    const init = fetchMock.mock.calls[1]![1] as RequestInit;
+    expect((init.headers as Record<string, string>)["If-None-Match"]).toBe('"abc"');
+  });
+
+  it("coalesces concurrent requests for the same tile into one upstream request", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    fetchMock.mockImplementation(async () => {
+      await gate;
+      return imageResponse(PNG);
+    });
+    const t = await tokenFor();
+    const all = Promise.all(
+      [1, 2, 3, 4].map(() => app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` })),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    const results = await all;
+    expect(results.every((r) => r.statusCode === 200)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps concurrent upstream requests", async () => {
+    await app.close();
+    app = await build({ maxUpstreamConcurrency: 2 });
+    let active = 0;
+    let peak = 0;
+    fetchMock.mockImplementation(async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 20));
+      active--;
+      return imageResponse(PNG);
+    });
+    const t = await tokenFor();
+    const results = await Promise.all(
+      [0, 1, 2, 3, 4, 5].map((x) => app.inject({ method: "GET", url: `/api/tiles/osm/3/${x}/2?t=${t}` })),
+    );
+    expect(results.every((r) => r.statusCode === 200)).toBe(true);
+    expect(peak).toBeLessThanOrEqual(2);
+  });
+
+  it("never lets one provider's tile answer for another", async () => {
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      String(url).includes("openstreetmap") ? imageResponse(PNG) : imageResponse(JPEG, "image/jpeg"),
+    );
+    const t = await tokenFor();
+    const osm = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    const sat = await app.inject({ method: "GET", url: `/api/tiles/satellite/3/4/2?t=${t}` });
+    expect(osm.rawPayload.equals(PNG)).toBe(true);
+    expect(sat.rawPayload.equals(JPEG)).toBe(true);
+    const again = await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    expect(again.rawPayload.equals(PNG)).toBe(true);
+  });
+
+  it("the satellite route uses NRW inside its box and EOX outside", async () => {
+    fetchMock.mockImplementation(async () => imageResponse(JPEG, "image/jpeg"));
+    const t = await tokenFor();
+    // Cologne at z15 is inside the box, Berlin is outside
+    const inside = await app.inject({ method: "GET", url: `/api/tiles/satellite/15/17017/10978?t=${t}` });
+    expect(inside.statusCode).toBe(200);
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(
+      "https://www.wmts.nrw.de/geobasis/wmts_nw_dop/tiles/nw_dop/EPSG_3857_16/10/17017/10978",
+    );
+    const outside = await app.inject({ method: "GET", url: `/api/tiles/satellite/15/17617/10747?t=${t}` });
+    expect(outside.statusCode).toBe(200);
+    expect(String(fetchMock.mock.calls[1]![0])).toBe(
+      "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2017_3857/default/GoogleMapsCompatible/15/10747/17617.jpg",
+    );
+  });
+
+  it("uses EOX for zoom levels below the NRW matrix", async () => {
+    fetchMock.mockImplementation(async () => imageResponse(JPEG, "image/jpeg"));
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `/api/tiles/satellite/4/8/5?t=${t}` });
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("tiles.maps.eox.at");
+  });
+
+  it("falls back to EOX when NRW answers with an empty tile", async () => {
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      String(url).includes("wmts.nrw.de") ? imageResponse(EMPTY_PNG) : imageResponse(JPEG, "image/jpeg"),
+    );
+    const t = await tokenFor();
+    const res = await app.inject({ method: "GET", url: `/api/tiles/satellite/15/17017/10978?t=${t}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.equals(JPEG)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("fetches from fixed https hosts only, refuses redirects and sends no user data", async () => {
+    const t = await tokenFor("00000000-0000-4000-8000-000000000001");
+    await app.inject({
+      method: "GET",
+      url: `/api/tiles/osm/3/4/2?t=${t}`,
+      headers: { cookie: "session=secret", authorization: "Bearer secret-bearer", referer: "https://phone.example/app", "x-forwarded-for": "203.0.113.9" },
+    });
+    const [url, init] = fetchMock.mock.calls[0]! as [string, RequestInit];
+    expect(String(url)).toBe("https://tile.openstreetmap.org/3/4/2.png");
+    expect(init.redirect).toBe("error");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    const headers = init.headers as Record<string, string>;
+    expect(headers["User-Agent"]).toBe("Liftr/test (+https://example.test; contact: ops@example.test)");
+    expect(Object.keys(headers).map((k) => k.toLowerCase())).not.toEqual(
+      expect.arrayContaining(["cookie"]),
+    );
+    expect(JSON.stringify(init)).not.toMatch(/secret|203\.0\.113\.9|phone\.example/);
+    expect(String(url)).not.toContain(t);
+  });
+
+  it("refuses an oversized body, also when upstream hides its length", async () => {
+    const t = await tokenFor();
+    const big = Buffer.concat([PNG.subarray(0, 8), Buffer.alloc(300 * 1024, 1)]);
+    fetchMock.mockResolvedValueOnce(imageResponse(big));
+    const a = await app.inject({ method: "GET", url: `/api/tiles/osm/3/0/0?t=${t}` });
+    expect(a.statusCode).toBe(502);
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let i = 0; i < 20; i++) controller.enqueue(new Uint8Array(20 * 1024).fill(1));
+        controller.close();
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(stream, { status: 200, headers: { "content-type": "image/png" } }));
+    const b = await app.inject({ method: "GET", url: `/api/tiles/osm/3/1/0?t=${t}` });
+    expect(b.statusCode).toBe(502);
+  });
+
+  it("refuses other content types and bytes that are not the declared image", async () => {
+    const t = await tokenFor();
+    fetchMock.mockResolvedValueOnce(imageResponse(PNG, "text/html"));
+    expect((await app.inject({ method: "GET", url: `/api/tiles/osm/3/0/0?t=${t}` })).statusCode).toBe(502);
+    fetchMock.mockResolvedValueOnce(imageResponse(PNG, "image/svg+xml"));
+    expect((await app.inject({ method: "GET", url: `/api/tiles/osm/3/1/0?t=${t}` })).statusCode).toBe(502);
+    fetchMock.mockResolvedValueOnce(imageResponse(Buffer.from("<html>not an image</html>"), "image/png"));
+    expect((await app.inject({ method: "GET", url: `/api/tiles/osm/3/2/0?t=${t}` })).statusCode).toBe(502);
+    expect(readdirSync(cacheDir)).toEqual([]);
+  });
+
+  it("writes cache files only below the cache folder, named from validated numbers", async () => {
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `/api/tiles/osm/3/4/2?t=${t}` });
+    await app.inject({ method: "GET", url: `/api/tiles/osm/3/..%2F..%2Fx/2?t=${t}` });
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else files.push(path.relative(cacheDir, full).split(path.sep).join("/"));
+      }
+    };
+    walk(cacheDir);
+    expect(files).toEqual(["osm/3/4_2.tile"]);
+  });
+
+  it("evicts the oldest tiles when the cache exceeds its size cap", async () => {
+    await app.close();
+    app = await build({ cacheMaxBytes: 5000, evictIntervalMs: 0 });
+    fetchMock.mockImplementation(async () => imageResponse(PNG));
+    const t = await tokenFor();
+    for (let x = 0; x < 6; x++) {
+      now += 1000;
+      await app.inject({ method: "GET", url: `/api/tiles/osm/3/${x}/2?t=${t}` });
+    }
+    let total = 0;
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else total += statSync(full).size;
+      }
+    };
+    walk(cacheDir);
+    expect(total).toBeLessThanOrEqual(5000);
+    expect(existsSync(path.join(cacheDir, "osm/3/5_2.tile"))).toBe(true);
+  });
+});
+
+describe("GET /api/app-release", () => {
+  const release = {
+    tag_name: "v1.11.0",
+    html_url: "https://github.com/LetsGaming/liftr/releases/tag/v1.11.0",
+    body: "Notes",
+    published_at: "2026-12-01T10:00:00Z",
+    assets: [
+      {
+        name: "liftr-1.11.0.apk",
+        browser_download_url: "https://github.com/LetsGaming/liftr/releases/download/v1.11.0/liftr-1.11.0.apk",
+        digest: "sha256:7b4b0742a2b535c9606dd82c0b6248795d16f23be0ced8e449ec7c392c1a01aa",
+      },
+    ],
+  };
+  const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+
+  it("returns the release, caches it for 3 hours and sends the user agent", async () => {
+    fetchMock.mockResolvedValue(json(release, 200, { etag: 'W/"r1"' }));
+    const res = await app.inject({ method: "GET", url: "/api/app-release" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      tag: "v1.11.0",
+      notes: "Notes",
+      publishedAt: "2026-12-01T10:00:00Z",
+      pageUrl: "https://github.com/LetsGaming/liftr/releases/tag/v1.11.0",
+      apkUrl: "https://github.com/LetsGaming/liftr/releases/download/v1.11.0/liftr-1.11.0.apk",
+      apkDigest: "sha256:7b4b0742a2b535c9606dd82c0b6248795d16f23be0ced8e449ec7c392c1a01aa",
+    });
+    const [url, init] = fetchMock.mock.calls[0]! as [string, RequestInit];
+    expect(String(url)).toBe("https://api.github.com/repos/LetsGaming/liftr/releases/latest");
+    expect(init.redirect).toBe("error");
+    expect((init.headers as Record<string, string>)["User-Agent"]).toMatch(/^Liftr\//);
+
+    now += 2 * 3600_000;
+    await app.inject({ method: "GET", url: "/api/app-release" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("revalidates with the ETag after 3 hours", async () => {
+    fetchMock.mockResolvedValueOnce(json(release, 200, { etag: 'W/"r1"' }));
+    await app.inject({ method: "GET", url: "/api/app-release" });
+    now += 3 * 3600_000 + 1;
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const res = await app.inject({ method: "GET", url: "/api/app-release" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json<{ tag: string }>().tag).toBe("v1.11.0");
+    const init = fetchMock.mock.calls[1]![1] as RequestInit;
+    expect((init.headers as Record<string, string>)["If-None-Match"]).toBe('W/"r1"');
+    now += 2 * 3600_000;
+    await app.inject({ method: "GET", url: "/api/app-release" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("serves the stale release on an error, a 403 or a 429", async () => {
+    fetchMock.mockResolvedValueOnce(json(release));
+    await app.inject({ method: "GET", url: "/api/app-release" });
+    for (const failure of [
+      () => Promise.reject(new Error("down")),
+      () => Promise.resolve(new Response("limit", { status: 403 })),
+      () => Promise.resolve(new Response("limit", { status: 429 })),
+    ]) {
+      now += 4 * 3600_000;
+      fetchMock.mockImplementationOnce(failure);
+      const res = await app.inject({ method: "GET", url: "/api/app-release" });
+      expect(res.statusCode).toBe(200);
+      expect(res.json<{ tag: string }>().tag).toBe("v1.11.0");
+    }
+  });
+
+  it("answers 404 when no release exists and 502 when nothing is known", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+    expect((await app.inject({ method: "GET", url: "/api/app-release" })).statusCode).toBe(404);
+
+    await app.close();
+    app = await build();
+    fetchMock.mockRejectedValueOnce(new Error("down"));
+    expect((await app.inject({ method: "GET", url: "/api/app-release" })).statusCode).toBe(502);
+  });
+
+  it("drops an APK link that does not point at the project's releases", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({
+        ...release,
+        assets: [{ name: "x.apk", browser_download_url: "https://evil.example/x.apk", digest: null }],
+      }),
+    );
+    const res = await app.inject({ method: "GET", url: "/api/app-release" });
+    expect(res.json<{ apkUrl: string | null; apkDigest: string | null }>()).toMatchObject({ apkUrl: null, apkDigest: null });
+  });
+
+  it("ignores a release whose tag is not a plain version", async () => {
+    fetchMock.mockResolvedValueOnce(json({ ...release, tag_name: "../../etc" }));
+    expect((await app.inject({ method: "GET", url: "/api/app-release" })).statusCode).toBe(502);
+  });
+
+  it("rate limits per user", async () => {
+    await app.close();
+    app = await build({ releaseRateLimit: { max: 2, timeWindow: "1 minute" } });
+    fetchMock.mockResolvedValue(json(release));
+    const codes: number[] = [];
+    for (let i = 0; i < 3; i++) codes.push((await app.inject({ method: "GET", url: "/api/app-release" })).statusCode);
+    expect(codes).toEqual([200, 200, 429]);
+  });
+});
+
+describe("buildUserAgent", () => {
+  it("names the app, version and contact", () => {
+    expect(buildUserAgent("1.2.3", "ops@example.test")).toBe(
+      "Liftr/1.2.3 (+https://github.com/LetsGaming/liftr; contact: ops@example.test)",
+    );
+  });
+
+  it("defaults the contact to the project URL", () => {
+    expect(buildUserAgent("1.2.3", undefined)).toBe(
+      "Liftr/1.2.3 (+https://github.com/LetsGaming/liftr; contact: https://github.com/LetsGaming/liftr)",
+    );
+  });
+
+  it("refuses a contact that could inject a header", () => {
+    for (const bad of ["a@b.test\r\nX-Evil: 1", "ops\u0000@x", "é@x.test", "x".repeat(300)]) {
+      expect(buildUserAgent("1.2.3", bad)).toContain("contact: https://github.com/LetsGaming/liftr)");
+    }
+  });
+});

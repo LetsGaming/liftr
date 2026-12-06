@@ -47,10 +47,11 @@ const fakeMap = {
   // RunMap.vue registers dragstart/zoomstart listeners on `ready` to guard its resize-triggered
   // re-fit against fighting a user who's already panned/zoomed by hand; see handleResize's doc.
   on: vi.fn(),
+  getCenter: vi.fn(() => ({ lat: 52.5, lng: 13.4 })),
 };
 
 mapMock.mockImplementation(() => fakeMap);
-tileLayerMock.mockImplementation(() => ({ addTo: vi.fn() }));
+tileLayerMock.mockImplementation(() => ({ addTo: vi.fn(), remove: vi.fn(), on: vi.fn(), redraw: vi.fn(), options: { t: "tok" } }));
 polylineMock.mockImplementation((_latlngs: unknown, _opts: unknown) => {
   const layer = makeLayer("polyline") as FakeLayer & { getBounds: () => unknown };
   layer.getBounds = () => ({});
@@ -72,6 +73,10 @@ vi.mock("leaflet", () => ({
     polyline: polylineMock,
     circleMarker: circleMarkerMock,
   },
+}));
+vi.mock("~client/lib/tileToken", () => ({
+  getTileToken: vi.fn(async () => "tok"),
+  tileUrlTemplate: (provider: string) => `/api/tiles/${provider}/{z}/{x}/{y}?t={t}`,
 }));
 vi.mock("leaflet/dist/leaflet.css", () => ({}));
 
@@ -99,7 +104,7 @@ beforeEach(() => {
 describe("RunMap", () => {
   it("mounts LeafletMapBase, which creates the map and OSM tile layer", async () => {
     mountWithProviders(RunMap, { props: { points: [] } });
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(mapMock).toHaveBeenCalledTimes(1);
     expect(tileLayerMock).toHaveBeenCalledTimes(1);

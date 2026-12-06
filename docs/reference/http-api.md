@@ -26,8 +26,9 @@ each entry is linked inline; when in doubt, open the linked file.
 
 Source: [`packages/server/src/auth.ts`](../../packages/server/src/auth.ts),
 wired up in `app.ts`'s `onRequest` hook for every request whose URL starts with `/api/`, except
-`/api/auth/{status,setup,login,register}` (how a token is obtained in the first place) and
-`/api/health`.
+`/api/auth/{status,setup,login,register}` (how a token is obtained in the first place),
+`/api/health` and the tile route `/api/tiles/:provider/:z/:x/:y`, which checks its own signed token
+(see [Map tiles](#map-tiles-and-release-check-externalproxyts)).
 
 - Session bearer token: `Authorization: Bearer <token>`, checked against the `sessions` table by
   its SHA-256 hash (only the hash is stored; see [SECURITY.md](../SECURITY.md#auth-model)).
@@ -213,6 +214,25 @@ Response `200`: `Array<{ id: string; occurredAt: Date; method: string; url: stri
 Which seed steps are missing. The server does not read the ingest package or the catalog file. It checks the database (rows of both sexes in `standards` and `run_standards`) and the seed marker files in the images folder, and adds the steps that the last bootstrap stored in `app_meta.seedPending` (comma list, rewritten at the end of every start, so it shows the state of the last start). Holds fixed labels only, no paths.
 
 Response `200`: `{ pendingSeedSteps: Array<"catalog" | "standards" | "equipment" | "runStandards" | "images" | "muscles">; catalog: "current" | "outdated" | "unknown"; recalculation: "done" | "pending" }`. No failure status of the recalculation is stored: `pending` covers "not run yet", "failed" and "waiting for the catalog update".
+
+## Map tiles and release check (`externalProxy.ts`)
+
+Source: [`packages/server/src/routes/externalProxy.ts`](../../packages/server/src/routes/externalProxy.ts). Why and under which provider terms: [ADR 0015](../adr/0015-tile-and-release-relay.md).
+
+### `GET /api/tiles/token`
+Bearer auth. A signed token for the tile route, valid for one hour, for the signed-in user. Rate limit 120 per minute per user.
+
+Response `200`: `{ token: string; expiresAt: number }` (`expiresAt` in ms since epoch).
+
+### `GET /api/tiles/:provider/:z/:x/:y?t=<token>`
+The only `/api/` route without a bearer header: an image tag cannot send one, so the token from `/api/tiles/token` goes in `t`. `provider` is `osm` (zoom 0 to 19) or `satellite` (zoom 0 to 18); `z`, `x`, `y` are plain integers with `x, y < 2^z`. Rate limit 600 per minute per user in the token.
+
+Response `200`: the tile (`image/png` or `image/jpeg`, `Cache-Control: private, max-age=<seconds up to one day>`). `400` for an unknown provider or a number out of range, `401` for a missing, malformed, expired or tampered token, `404` when the provider has no such tile, `429` over the limit, `502` when the provider fails and no copy is stored. A stored copy is served when the provider fails.
+
+### `GET /api/app-release`
+The latest release of the project, from GitHub, cached on the server for 3 hours (ETag revalidation, stale copy on any error, 403 or 429). Rate limit 20 per minute per user.
+
+Response `200`: `{ tag: string; notes: string; publishedAt: string | null; pageUrl: string; apkUrl: string | null; apkDigest: string | null }`. `apkUrl` points to the project's GitHub release download; `apkDigest` is `sha256:<hex>` when GitHub reports one. `404` `{ error: "no_release" }` when no release exists, `502` when nothing is known yet.
 
 ## Error shapes
 

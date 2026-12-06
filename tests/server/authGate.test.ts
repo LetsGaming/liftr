@@ -21,6 +21,8 @@ describe("auth gate", () => {
     app.get("/api/private", async () => ({ ok: true }));
     app.get("/api/private/:id", async () => ({ ok: true }));
     app.get("/api/health", async () => ({ ok: true }));
+    app.get("/api/tiles/token", async () => ({ ok: true }));
+    app.get("/api/tiles/:provider/:z/:x/:y", async () => ({ ok: true }));
     app.get("/*", async () => "static");
     await app.listen({ port: 0, host: "127.0.0.1" });
     port = (app.server.address() as { port: number }).port;
@@ -54,6 +56,12 @@ describe("auth gate", () => {
 
   it("lets a valid session through", async () => {
     expect(await status("/api/private", { authorization: `Bearer ${token}` })).toBe(200);
+  });
+
+  it("leaves only the tile route open, which checks its own signed token", async () => {
+    expect(await status("/api/tiles/osm/1/0/0")).toBe(200);
+    expect(await status("/api/tiles/token")).toBe(401);
+    expect(await status("/api/tiles/token", { authorization: `Bearer ${token}` })).toBe(200);
   });
 
   it.each(["/api/health", "/api/health?probe=1", "/index.html"])("serves %s without a session", async (path) => {

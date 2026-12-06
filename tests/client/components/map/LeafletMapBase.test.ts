@@ -15,12 +15,31 @@ const fakeMap = {
   setView: vi.fn().mockReturnThis(),
   invalidateSize: vi.fn(),
   remove: vi.fn(),
+  on: vi.fn(),
+  getCenter: vi.fn(() => ({ lat: 52.5, lng: 13.4 })),
+  attributionControl: { addAttribution: vi.fn(), removeAttribution: vi.fn() },
 };
 
-const { mapMock, tileLayerMock } = vi.hoisted(() => ({
+const { mapMock, tileLayerMock, getTokenMock } = vi.hoisted(() => ({
   mapMock: vi.fn(),
   tileLayerMock: vi.fn(),
+  getTokenMock: vi.fn(),
 }));
+
+vi.mock("~client/lib/tileToken", () => ({
+  getTileToken: getTokenMock,
+  tileUrlTemplate: (provider: string) => `/api/tiles/${provider}/{z}/{x}/{y}?t={t}`,
+}));
+
+function layer(extra: Record<string, unknown> = {}) {
+  return { addTo: vi.fn(), remove: vi.fn(), on: vi.fn(), redraw: vi.fn(), options: { t: "tok" }, ...extra };
+}
+
+/** The token request answers on a later microtask: let it settle. */
+async function settle() {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  await nextTick();
+}
 
 vi.mock("leaflet", () => ({
   default: {
@@ -67,7 +86,12 @@ beforeEach(() => {
   mapMock.mockReset();
   tileLayerMock.mockReset();
   mapMock.mockImplementation(() => fakeMap);
-  tileLayerMock.mockImplementation(() => ({ addTo: vi.fn() }));
+  tileLayerMock.mockImplementation(() => layer());
+  getTokenMock.mockReset().mockResolvedValue("tok");
+  fakeMap.on.mockClear();
+  fakeMap.attributionControl.addAttribution.mockClear();
+  fakeMap.attributionControl.removeAttribution.mockClear();
+  fakeMap.getCenter.mockReturnValue({ lat: 52.5, lng: 13.4 });
   fakeMap.setView.mockClear();
   fakeMap.invalidateSize.mockClear();
   fakeMap.remove.mockClear();
@@ -84,32 +108,109 @@ describe("LeafletMapBase", () => {
   it("no tile layer when maps are off", async () => {
     useThirdPartyRequests().mapTilesEnabled.value = false;
     const wrapper = mount(LeafletMapBase);
-    await Promise.resolve();
+    await settle();
 
     expect(mapMock).toHaveBeenCalledTimes(1);
     expect(tileLayerMock).not.toHaveBeenCalled();
+    expect(getTokenMock).not.toHaveBeenCalled();
     expect(wrapper.emitted("ready")).toEqual([[fakeMap]]);
+  });
+
+  it("explains the plain map with a note while tiles are off", async () => {
+    useThirdPartyRequests().mapTilesEnabled.value = false;
+    const wrapper = mount(LeafletMapBase);
+    await settle();
+    expect(wrapper.find(".leaflet-map-note").text()).toBe("Map tiles are off (Profile)");
+
+    useThirdPartyRequests().mapTilesEnabled.value = true;
+    await settle();
+    expect(wrapper.find(".leaflet-map-note").exists()).toBe(false);
+  });
+
+  it("shows no note on a map that turns it off", async () => {
+    useThirdPartyRequests().mapTilesEnabled.value = false;
+    const wrapper = mount(LeafletMapBase, { props: { tilesNote: false } });
+    await settle();
+    expect(wrapper.find(".leaflet-map-note").exists()).toBe(false);
+  });
+
+  it("loads tiles through the Liftr server with the token", async () => {
+    mount(LeafletMapBase);
+    await settle();
+
+    expect(getTokenMock).toHaveBeenCalledTimes(1);
+    const [url, options] = tileLayerMock.mock.calls[0]! as [string, Record<string, unknown>];
+    expect(url).toBe("/api/tiles/osm/{z}/{x}/{y}?t={t}");
+    expect(options.t).toBe("tok");
+    expect(options.attribution).toBe("© OpenStreetMap contributors");
+  });
+
+  it("keeps the map plain and tries again later when the server gives no token", async () => {
+    vi.useFakeTimers();
+    getTokenMock.mockResolvedValueOnce(null);
+    mount(LeafletMapBase);
+    await settle();
+    expect(tileLayerMock).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await settle();
+    expect(tileLayerMock).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("gets a new token at once after a failed tile, at most every 30 seconds", async () => {
+    const tiles = layer();
+    tileLayerMock.mockImplementation(() => tiles);
+    mount(LeafletMapBase);
+    await settle();
+    const onError = tiles.on.mock.calls.find((c) => c[0] === "tileerror")![1] as () => void;
+
+    getTokenMock.mockResolvedValue("tok-2");
+    onError();
+    onError();
+    await settle();
+
+    expect(getTokenMock).toHaveBeenLastCalledWith(true);
+    expect(getTokenMock.mock.calls.filter((c) => c[0] === true)).toHaveLength(1);
+    expect(tiles.options.t).toBe("tok-2");
+    expect(tiles.redraw).toHaveBeenCalledTimes(1);
+  });
+
+  it("credits Geobasis NRW inside North Rhine-Westphalia and EOX elsewhere on the satellite map", async () => {
+    mount(LeafletMapBase, { props: { basemap: "satellite" } });
+    await settle();
+    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(
+      "EOxCloudless / Copernicus Sentinel data 2017",
+    );
+
+    fakeMap.getCenter.mockReturnValue({ lat: 50.94, lng: 6.96 });
+    const moveend = fakeMap.on.mock.calls.find((c) => c[0] === "moveend")![1] as () => void;
+    moveend();
+    expect(fakeMap.attributionControl.removeAttribution).toHaveBeenCalledWith("EOxCloudless / Copernicus Sentinel data 2017");
+    expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(
+      "Geobasis NRW, EOxCloudless / Copernicus Sentinel data 2017",
+    );
   });
 
   it("adds and removes the tile layers at once when the switch changes", async () => {
     const remove = vi.fn();
-    tileLayerMock.mockImplementation(() => ({ addTo: vi.fn(), remove }));
+    tileLayerMock.mockImplementation(() => layer({ remove }));
     mount(LeafletMapBase);
-    await nextTick();
+    await settle();
     expect(tileLayerMock).toHaveBeenCalledTimes(1);
 
     useThirdPartyRequests().mapTilesEnabled.value = false;
-    await nextTick();
+    await settle();
     expect(remove).toHaveBeenCalledTimes(1);
 
     useThirdPartyRequests().mapTilesEnabled.value = true;
-    await nextTick();
+    await settle();
     expect(tileLayerMock).toHaveBeenCalledTimes(2);
   });
 
   it("creates a Leaflet map with an OSM tile layer immediately when not lazy", async () => {
     mount(LeafletMapBase);
-    await nextTick();
+    await settle();
 
     expect(mapMock).toHaveBeenCalledTimes(1);
     expect(mapMock.mock.calls[0]![1]).toEqual({ attributionControl: true, zoomControl: true });

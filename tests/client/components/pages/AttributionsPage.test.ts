@@ -11,7 +11,9 @@ describe("AttributionsPage", () => {
     expect(wrapper.text()).toContain("OpenStreetMap");
     expect(wrapper.text()).toContain("OpenPowerlifting");
     expect(wrapper.text()).toContain("OpenRouteService");
-    expect(wrapper.text()).toContain("Esri World Imagery");
-    expect(wrapper.findAll("li.surface-hybrid")).toHaveLength(8);
+    expect(wrapper.text()).toContain("EOxCloudless");
+    expect(wrapper.text()).toContain("Geobasis NRW");
+    expect(wrapper.text()).not.toContain("Esri");
+    expect(wrapper.findAll("li.surface-hybrid")).toHaveLength(9);
   });
 });

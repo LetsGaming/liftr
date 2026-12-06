@@ -75,11 +75,11 @@ system settings. The installed web app (option 1) records only while its screen 
 
 ### Checking for updates (Android only)
 
-The installed Android app checks `https://api.github.com/repos/LetsGaming/liftr/releases/latest`
-directly from the client, with no server involvement, both automatically on every launch and on
-demand via the **"Nach Updates suchen"** (Check for updates) button in the profile screen. This is
-a legitimate outbound request to a third party (GitHub's API), separate from anything your
-self-hosted server does. If a newer release is found, tapping through hands the APK download off
+The installed Android app asks your Liftr server for the latest release (`GET /api/app-release`),
+both automatically on every launch and on demand via the **"Nach Updates suchen"** (Check for
+updates) button in the profile screen. The server asks GitHub's API at most every 3 hours and
+shares the answer, so GitHub sees your server and not your phone. You can switch the check off in
+the profile (**"Nach App-Updates suchen"**). If a newer release is found, tapping through hands the APK download off
 to the system browser rather than downloading or installing it in-app; you still install the new
 APK the same way as above (Option 2's steps 1-3).
 

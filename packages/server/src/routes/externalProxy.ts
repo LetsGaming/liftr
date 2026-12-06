@@ -1,0 +1,291 @@
+import { z } from "zod";
+import type { LiftrDb } from "@liftr/db";
+import { tileInNrw, TILE_MAX_Z, TILE_PROVIDERS, NRW_MIN_Z, type TileProvider } from "@liftr/shared";
+import { createTileCache, type CachedTile } from "../lib/tileCache.js";
+import { createTileTokens } from "../lib/tileToken.js";
+import {
+  createCoalescer,
+  createLimiter,
+  fetchUpstream,
+  MAX_JSON_BYTES,
+  MAX_TILE_BYTES,
+  sniffImage,
+  UpstreamError,
+  type UpstreamBody,
+} from "../lib/upstreamFetch.js";
+import type { ZodFastifyInstance } from "../types.js";
+
+/** The one `/api/` route without a bearer header: its image tags carry a signed token instead.
+ *  Used by the auth gate and the no-store header hook. */
+export const TILE_ROUTE_URL = "/api/tiles/:provider/:z/:x/:y";
+
+const RELEASE_REPO = "LetsGaming/liftr";
+const RELEASE_TTL_MS = 3 * 3600_000;
+const DAY_MS = 24 * 3600_000;
+/** OSM asks for at least 7 days when a cache cannot read the headers; every provider gets it. */
+const MIN_TILE_TTL_MS = 7 * DAY_MS;
+const MAX_TILE_TTL_MS = 30 * DAY_MS;
+const EMPTY_TILE_BYTES = 1024;
+const DEFAULT_CACHE_BYTES = 500 * 1024 * 1024;
+
+export interface RateSetting {
+  max: number;
+  timeWindow: string;
+}
+
+export interface ExternalProxyOptions {
+  cacheDir: string;
+  userAgent: string;
+  cacheMaxBytes?: number;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  tileRateLimit?: RateSetting;
+  releaseRateLimit?: RateSetting;
+  maxUpstreamConcurrency?: number;
+  evictIntervalMs?: number;
+}
+
+const params = z.object({
+  provider: z.enum(TILE_PROVIDERS),
+  z: z.string().regex(/^(0|[1-9]\d?)$/),
+  x: z.string().regex(/^(0|[1-9]\d{0,6})$/),
+  y: z.string().regex(/^(0|[1-9]\d{0,6})$/),
+});
+
+const releaseResponse = z.object({
+  tag: z.string(),
+  notes: z.string(),
+  publishedAt: z.string().nullable(),
+  pageUrl: z.string(),
+  apkUrl: z.string().nullable(),
+  apkDigest: z.string().nullable(),
+});
+const errorBody = z.object({ error: z.string() });
+type Release = z.infer<typeof releaseResponse>;
+
+const githubRelease = z.object({
+  tag_name: z.string().regex(/^v?\d+\.\d+\.\d+$/),
+  body: z.string().nullish(),
+  published_at: z.string().nullish(),
+  assets: z
+    .array(
+      z.object({
+        name: z.string(),
+        browser_download_url: z.string(),
+        digest: z.string().nullish(),
+      }),
+    )
+    .default([]),
+});
+
+function parseRelease(raw: unknown): Release | null {
+  const parsed = githubRelease.safeParse(raw);
+  if (!parsed.success) return null;
+  const r = parsed.data;
+  const apk = r.assets.find(
+    (a) => a.name.endsWith(".apk") && a.browser_download_url.startsWith(`https://github.com/${RELEASE_REPO}/releases/download/`),
+  );
+  return {
+    tag: r.tag_name,
+    notes: (r.body ?? "").slice(0, 4000),
+    publishedAt: r.published_at ?? null,
+    pageUrl: `https://github.com/${RELEASE_REPO}/releases/tag/${r.tag_name}`,
+    apkUrl: apk?.browser_download_url ?? null,
+    apkDigest: apk?.digest && /^sha256:[0-9a-f]{64}$/.test(apk.digest) ? apk.digest : null,
+  };
+}
+
+/** Upstream URL of one tile. EOX serves `{z}/{row}/{col}` (y before x). The NRW service names
+ *  its matrices from zero at XYZ zoom 5 and orders `{col}/{row}` (x before y). */
+function osmUrl(z: number, x: number, y: number): string {
+  return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+}
+function eoxUrl(z: number, x: number, y: number): string {
+  return `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2017_3857/default/GoogleMapsCompatible/${z}/${y}/${x}.jpg`;
+}
+function nrwUrl(z: number, x: number, y: number): string {
+  const matrix = String(z - NRW_MIN_Z).padStart(2, "0");
+  return `https://www.wmts.nrw.de/geobasis/wmts_nw_dop/tiles/nw_dop/EPSG_3857_16/${matrix}/${x}/${y}`;
+}
+
+class TileNotFound extends Error {}
+class TileUnavailable extends Error {}
+
+export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb, opts: ExternalProxyOptions): void {
+  const now = opts.now ?? Date.now;
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const tokens = createTileTokens(db, now);
+  const cache = createTileCache({
+    dir: opts.cacheDir,
+    maxBytes: opts.cacheMaxBytes ?? DEFAULT_CACHE_BYTES,
+    now,
+    evictIntervalMs: opts.evictIntervalMs ?? 60_000,
+  });
+  const limit = createLimiter(opts.maxUpstreamConcurrency ?? 6);
+  const coalesceTile = createCoalescer<{ tile: CachedTile; stale: boolean }>();
+  const coalesceRelease = createCoalescer<void>();
+
+  const tileRate = opts.tileRateLimit ?? { max: 600, timeWindow: "1 minute" };
+  const releaseRate = opts.releaseRateLimit ?? { max: 20, timeWindow: "1 minute" };
+  const rateConfig = (r: RateSetting) => ({
+    rateLimit: { ...r, hook: "preHandler" as const, keyGenerator: (req: { userId: string }) => req.userId },
+  });
+
+  async function getImage(url: string, etag?: string): Promise<UpstreamBody> {
+    const got = await limit(() =>
+      fetchUpstream(url, {
+        fetchImpl,
+        userAgent: opts.userAgent,
+        accept: "image/png,image/jpeg",
+        etag,
+        maxBytes: MAX_TILE_BYTES,
+      }),
+    );
+    const sniffed = sniffImage(got.body);
+    if (!sniffed || sniffed !== got.contentType) throw new UpstreamError("rejected");
+    return got;
+  }
+
+  async function fetchTile(provider: TileProvider, z: number, x: number, y: number, etag: string | undefined) {
+    if (provider === "osm") return getImage(osmUrl(z, x, y), etag);
+    if (tileInNrw(z, x, y)) {
+      try {
+        const nrw = await getImage(nrwUrl(z, x, y));
+        // Outside the state the service answers with a tiny transparent tile.
+        if (nrw.contentType !== "image/png" || nrw.body.length >= EMPTY_TILE_BYTES) return nrw;
+      } catch (err) {
+        if (!(err instanceof UpstreamError && err.kind === "not_found")) throw err;
+      }
+    }
+    return getImage(eoxUrl(z, x, y));
+  }
+
+  function resolveTile(provider: TileProvider, z: number, x: number, y: number) {
+    return coalesceTile(`${provider}/${z}/${x}/${y}`, async () => {
+      const cached = await cache.get(provider, z, x, y).catch(() => null);
+      if (cached && cached.expiresAt > now()) return { tile: cached, stale: false };
+      try {
+        const got = await fetchTile(provider, z, x, y, provider === "osm" ? (cached?.etag ?? undefined) : undefined);
+        const ttl = Math.min(MAX_TILE_TTL_MS, Math.max(MIN_TILE_TTL_MS, (got.maxAgeSeconds ?? 0) * 1000));
+        const tile: CachedTile = {
+          body: got.body,
+          contentType: got.contentType,
+          etag: provider === "osm" ? got.etag : null,
+          expiresAt: now() + ttl,
+        };
+        await cache.put(provider, z, x, y, tile).catch(() => undefined);
+        return { tile, stale: false };
+      } catch (err) {
+        if (err instanceof UpstreamError && err.kind === "not_modified" && cached) {
+          const renewed = { ...cached, expiresAt: now() + MIN_TILE_TTL_MS };
+          await cache.put(provider, z, x, y, renewed).catch(() => undefined);
+          return { tile: renewed, stale: false };
+        }
+        if (err instanceof UpstreamError && err.kind === "not_found") throw new TileNotFound();
+        if (cached) return { tile: cached, stale: true };
+        throw new TileUnavailable();
+      }
+    });
+  }
+
+  app.get(
+    "/api/tiles/token",
+    {
+      config: rateConfig({ max: 120, timeWindow: "1 minute" }),
+      schema: { response: { 200: z.object({ token: z.string(), expiresAt: z.number() }) } },
+    },
+    async (req) => tokens.issue(req.userId),
+  );
+
+  app.get(
+    TILE_ROUTE_URL,
+    {
+      onRequest: async (req, reply) => {
+        const userId = await tokens.verify((req.query as { t?: unknown } | undefined)?.t);
+        if (!userId) return reply.code(401).send({ error: "unauthorized" });
+        req.userId = userId;
+      },
+      config: rateConfig(tileRate),
+      schema: { params, querystring: z.object({ t: z.string() }).loose() },
+    },
+    async (req, reply) => {
+      const provider = req.params.provider;
+      const z0 = Number(req.params.z);
+      const x = Number(req.params.x);
+      const y = Number(req.params.y);
+      if (z0 > TILE_MAX_Z[provider] || x >= 2 ** z0 || y >= 2 ** z0) {
+        return reply.code(400).send({ error: "invalid_request" });
+      }
+      try {
+        const { tile, stale } = await resolveTile(provider, z0, x, y);
+        const maxAge = stale ? 60 : Math.min(86_400, Math.max(0, Math.floor((tile.expiresAt - now()) / 1000)));
+        return reply
+          .header("Content-Type", tile.contentType)
+          .header("Cache-Control", `private, max-age=${maxAge}`)
+          .header("X-Content-Type-Options", "nosniff")
+          .send(tile.body);
+      } catch (err) {
+        if (err instanceof TileNotFound) return reply.code(404).send({ error: "not_found" });
+        return reply.code(502).send({ error: "upstream_unavailable" });
+      }
+    },
+  );
+
+  let release: { value: Release | null; etag: string | null; fetchedAt: number } | null = null;
+  let lastFailure = 0;
+  const FAILURE_BACKOFF_MS = 10 * 60_000;
+
+  async function refreshRelease(): Promise<void> {
+    try {
+      const got = await fetchUpstream(`https://api.github.com/repos/${RELEASE_REPO}/releases/latest`, {
+        fetchImpl,
+        userAgent: opts.userAgent,
+        accept: "application/vnd.github+json",
+        extraHeaders: { "X-GitHub-Api-Version": "2022-11-28" },
+        etag: release?.etag ?? undefined,
+        maxBytes: MAX_JSON_BYTES,
+      });
+      let json: unknown;
+      try {
+        json = JSON.parse(got.body.toString("utf8"));
+      } catch {
+        lastFailure = now();
+        return;
+      }
+      const value = parseRelease(json);
+      if (value) {
+        release = { value, etag: got.etag, fetchedAt: now() };
+        lastFailure = 0;
+      } else {
+        lastFailure = now();
+      }
+    } catch (err) {
+      if (err instanceof UpstreamError && err.kind === "not_modified" && release) {
+        release = { ...release, fetchedAt: now() };
+        lastFailure = 0;
+      } else if (err instanceof UpstreamError && err.kind === "not_found") {
+        release = { value: null, etag: null, fetchedAt: now() };
+      } else {
+        // GitHub is down, rate limited or refused: keep the last answer and ask again later.
+        lastFailure = now();
+      }
+    }
+  }
+
+  app.get(
+    "/api/app-release",
+    {
+      config: rateConfig(releaseRate),
+      schema: { response: { 200: releaseResponse, 404: errorBody, 502: errorBody } },
+    },
+    async (_req, reply) => {
+      const due = !release || now() - release.fetchedAt >= RELEASE_TTL_MS;
+      if (due && (lastFailure === 0 || now() - lastFailure >= FAILURE_BACKOFF_MS)) {
+        await coalesceRelease("release", refreshRelease);
+      }
+      if (!release) return reply.code(502).send({ error: "upstream_unavailable" });
+      if (!release.value) return reply.code(404).send({ error: "no_release" });
+      return release.value;
+    },
+  );
+}

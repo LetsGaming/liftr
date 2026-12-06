@@ -36,6 +36,12 @@ describe("service worker rules", () => {
     activate!({ waitUntil: (p) => (done = p) });
     await done;
 
-    expect(caches.delete.mock.calls).toEqual([["liftr-api"], ["liftr-catalog"]]);
+    expect(caches.delete.mock.calls).toEqual([
+      ["liftr-api"],
+      ["liftr-catalog"],
+      ["osm-tiles"],
+      ["esri-satellite-tiles"],
+      ["esri-labels-tiles"],
+    ]);
   });
 });

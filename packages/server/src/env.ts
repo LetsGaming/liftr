@@ -21,6 +21,11 @@ function commaList(value: string | undefined): string[] {
   return value?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
 }
 
+function parseCacheMb(value: string | undefined): number {
+  const n = Number(value);
+  return value !== undefined && value.trim() !== "" && Number.isFinite(n) && n >= 0 ? n : 500;
+}
+
 const trustedProxies = commaList(process.env.LIFTR_TRUST_PROXY);
 
 /** Minimal env config. Auth stays deliberately simple: present, not elaborate. */
@@ -49,6 +54,14 @@ export const env = {
   orsApiKey: process.env.LIFTR_ORS_API_KEY,
   orsBaseUrl: process.env.LIFTR_ORS_BASE_URL ?? "https://api.openrouteservice.org",
   orsProfile: process.env.LIFTR_ORS_PROFILE ?? "foot-walking",
+  /** Optional contact (an address or a URL) that goes into the User-Agent of the server's requests to
+   *  map tile providers and GitHub. Unset: the project URL. OpenStreetMap asks for a contactable
+   *  identity so it can reach an operator whose server causes trouble. */
+  operatorContact: process.env.LIFTR_OPERATOR_CONTACT,
+  /** Folder of the map tile cache. Default: next to the database, so it lives on the data volume. */
+  tileCacheDir: process.env.LIFTR_TILE_CACHE_DIR,
+  /** Size cap of the tile cache in megabytes. 0 turns the disk cache off. */
+  tileCacheMb: parseCacheMb(process.env.LIFTR_TILE_CACHE_MB),
   /** Off by default: full per-request pino logging is muted (errors/warnings, meaning 4xx/5xx
    *  responses, still log) so routine dev/seed runs don't bloat the log file with a line per
    *  request. Set

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { LiftrDb } from "@liftr/db";
 import { deleteSessionByTokenHash, findSessionByTokenHash, touchSession } from "./repositories/authRepository.js";
 import { hashSessionToken } from "./lib/sessionTokens.js";
+import { TILE_ROUTE_URL } from "./routes/externalProxy.js";
 
 /**
  * Every `/api/*` request carries a bearer token; this looks it up against `sessions` and, on a
@@ -42,6 +43,8 @@ const PUBLIC_API_ROUTES = new Set([
   "/api/auth/login",
   "/api/auth/register",
   "/api/health",
+  // Image tags cannot send a bearer header: the route checks its own signed token.
+  TILE_ROUTE_URL,
 ]);
 
 /** Gates every `/api/*` route except the public ones. It decides on the matched route pattern,

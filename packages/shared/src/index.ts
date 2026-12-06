@@ -33,3 +33,4 @@ export * from "./streak/day.js";
 export * from "./streak/streak.js";
 export * from "./sync/contract.js";
 export * from "./workout/setKind.js";
+export * from "./map/tileSources.js";

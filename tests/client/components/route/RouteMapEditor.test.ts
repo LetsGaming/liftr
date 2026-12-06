@@ -11,13 +11,14 @@ vi.mock("leaflet", () => {
     }),
     remove: vi.fn(),
     invalidateSize: vi.fn(),
+    getCenter: vi.fn(() => ({ lat: 52.5, lng: 13.4 })),
   };
   const fakeMarker = { on: vi.fn().mockReturnThis(), addTo: vi.fn().mockReturnThis(), getLatLng: vi.fn(() => ({ lat: 1, lng: 2 })) };
   const fakeLine = { addTo: vi.fn().mockReturnThis(), remove: vi.fn() };
   return {
     default: {
       map: vi.fn(() => fakeMap),
-      tileLayer: vi.fn(() => ({ addTo: vi.fn() })),
+      tileLayer: vi.fn(() => ({ addTo: vi.fn(), remove: vi.fn(), on: vi.fn(), redraw: vi.fn(), options: { t: "tok" } })),
       marker: vi.fn(() => fakeMarker),
       polyline: vi.fn(() => fakeLine),
       divIcon: vi.fn(() => ({})),
@@ -25,6 +26,10 @@ vi.mock("leaflet", () => {
     },
   };
 });
+vi.mock("~client/lib/tileToken", () => ({
+  getTileToken: vi.fn(async () => "tok"),
+  tileUrlTemplate: (provider: string) => `/api/tiles/${provider}/{z}/{x}/{y}?t={t}`,
+}));
 vi.mock("leaflet/dist/leaflet.css", () => ({}));
 
 class FakeResizeObserver {

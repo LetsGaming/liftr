@@ -251,9 +251,9 @@ profile:
   thirdParty:
     title: "Anfragen an Dritte"
     updateCheck: "Nach App-Updates suchen"
-    updateCheckHint: "Fragt GitHub nach der neuesten Version. GitHub sieht deine IP-Adresse und den User-Agent deines Geräts. Gilt nur für dieses Gerät."
+    updateCheckHint: "Fragt deinen Liftr-Server nach der neuesten Version, und der Server fragt GitHub. GitHub sieht nur die IP-Adresse deines Servers, nicht dein Gerät. Dein Server sieht deine IP-Adresse. Gilt für dieses Gerät und alle Konten darauf."
     mapTiles: "Kartenkacheln laden"
-    mapTilesHint: "Lädt Kartenbilder von OpenStreetMap und Esri (Satellit). Die Anbieter sehen deine IP-Adresse, den User-Agent und die Kachelnummern des Kartenausschnitts, also grob, wo auf der Welt du schaust. Ohne Kacheln zeigt die Karte nur die Route auf einfachem Hintergrund. Gilt nur für dieses Gerät."
+    mapTilesHint: "Lädt Kartenbilder über deinen Liftr-Server. Der Server holt sie von OpenStreetMap, für die Satellitenansicht von EOX und in Nordrhein-Westfalen von Geobasis NRW. Dein Server sieht deine IP-Adresse und welche Kacheln du öffnest. Die Anbieter sehen nur die IP-Adresse des Servers und die Kachelnummern, also grob, wo auf der Welt jemand schaut. Ohne Kacheln zeigt die Karte nur die Route auf einfachem Hintergrund. Gilt für dieses Gerät und alle Konten darauf."
   diagnostics:
     title: Diagnose
     syncLog: Sync-Protokoll
@@ -583,11 +583,16 @@ attributionsPage:
     desc: "Kartendaten für Laufrouten"
     license: "ODbL"
     credit: "© OpenStreetMap-Mitwirkende"
-  esri:
-    name: "Esri World Imagery"
-    desc: "Satellitenansicht für Laufrouten (Vantor/Vexcel-Luftbilder), mit Straßen- und Ortsnamen-Beschriftung (Esri Reference/World_Transportation)"
-    license: "© Esri"
-    credit: "Tiles © Esri (Vantor, Earthstar Geographics, and the GIS User Community) · Beschriftungen: Esri, HERE, Garmin, © OpenStreetMap-Mitwirkende"
+  eoxCloudless:
+    name: "EOxCloudless"
+    desc: "Satellitenansicht für Laufrouten (wolkenfreies Sentinel-2-Mosaik von 2017, Übersichtsbild mit etwa 10 m Auflösung)"
+    license: "CC BY 4.0"
+    credit: "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2017)"
+  geobasisNrw:
+    name: "Geobasis NRW"
+    desc: "Luftbilder für die Satellitenansicht innerhalb von Nordrhein-Westfalen"
+    license: "Datenlizenz Deutschland Zero 2.0"
+    credit: "© Geobasis NRW, https://www.govdata.de/dl-de/zero-2-0"
   openRouteService:
     name: "OpenRouteService"
     desc: "Routenberechnung für geplante Strecken"
@@ -924,6 +929,8 @@ shell:
     setupFailed: Einrichtung fehlgeschlagen.
     loginFailed: Benutzername oder Passwort falsch.
     joinFailed: Einladungscode ungültig oder Benutzername bereits vergeben.
+map:
+  tilesOff: "Kartenkacheln sind aus (Profil)"
 route:
   routeWizard:
     titlePlaceholder: Name der Strecke
