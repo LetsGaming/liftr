@@ -147,6 +147,8 @@ describe("ServerGate", () => {
     const notice = wrapper.get("[data-saved-insecure]").text();
     expect(notice).toContain("http://192.168.1.5:3001");
     expect(notice).toContain("Offene Einträge");
+    expect(notice).toContain("bleibt auf diesem Bildschirm");
+    expect(notice).toContain("Offline-Daten bleiben");
     expect(wrapper.find(".protected").exists()).toBe(false);
     expect(localStorage.getItem("liftr.serverUrl")).toBe("http://192.168.1.5:3001");
 

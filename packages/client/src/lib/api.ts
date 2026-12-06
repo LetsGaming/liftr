@@ -12,6 +12,7 @@
 import { beginEdit } from "./copyInvalidation";
 import { clearResponseCopies } from "./idb";
 import { isNative } from "./platform";
+import { assertSecureServer } from "./serverSecurity";
 
 const TOKEN_KEY = "liftr.token";
 const USER_ID_KEY = "liftr.userId";
@@ -125,6 +126,7 @@ export type RequestOptions = RequestInit & { timeoutMs?: number };
 
 async function request<T>(path: string, options?: RequestOptions): Promise<T> {
   const { timeoutMs = REQUEST_TIMEOUT_MS, ...init }: RequestOptions = options ?? {};
+  assertSecureServer(apiBase());
   const token = getToken();
   const edit = beginEdit(init.method ?? "GET", path);
   const controller = new AbortController();

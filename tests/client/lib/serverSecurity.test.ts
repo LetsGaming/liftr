@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
-import { CLEARTEXT_HOSTS, isInsecureUrl } from "~client/lib/serverSecurity";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CLEARTEXT_HOSTS, isInsecurePage, isInsecureUrl } from "~client/lib/serverSecurity";
 
 const androidMain = resolve(__dirname, "../../../packages/client/android/app/src/main");
 const read = (path: string) => readFileSync(resolve(androidMain, path), "utf8");
@@ -16,6 +16,20 @@ describe("isInsecureUrl", () => {
     "accepts %s",
     (url) => expect(isInsecureUrl(url)).toBe(false),
   );
+});
+
+describe("isInsecurePage", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // The browser also counts [::1] and *.localhost as secure, whatever the scheme says.
+  it.each([
+    [true, false],
+    [false, true],
+  ])("follows the browser's secure context (%s)", (secure, insecure) => {
+    vi.stubGlobal("window", { isSecureContext: secure, location: { href: "http://[::1]:3001/" } });
+
+    expect(isInsecurePage()).toBe(insecure);
+  });
 });
 
 describe("Android configuration", () => {
@@ -33,5 +47,19 @@ describe("Android configuration", () => {
     expect(manifest).toContain('android:allowBackup="false"');
     expect(manifest).toContain('android:networkSecurityConfig="@xml/network_security_config"');
     expect(manifest).not.toContain("usesCleartextTraffic");
+  });
+
+  // Android 12 and newer can copy app data to a new phone also without backups.
+  it("excludes every storage domain from cloud backups and phone-to-phone copies", () => {
+    expect(read("AndroidManifest.xml")).toContain('android:dataExtractionRules="@xml/data_extraction_rules"');
+    const xml = read("res/xml/data_extraction_rules.xml");
+    const domains = ["root", "file", "database", "sharedpref", "external"];
+    for (const section of ["cloud-backup", "device-transfer"]) {
+      const body = xml.split(`<${section}>`)[1]?.split(`</${section}>`)[0] ?? "";
+      expect(body).not.toContain("<include");
+      for (const domain of [...domains, ...domains.filter((d) => d !== "external").map((d) => `device_${d}`)]) {
+        expect(body).toContain(`<exclude domain="${domain}" path="." />`);
+      }
+    }
   });
 });

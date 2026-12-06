@@ -114,11 +114,13 @@ cross the network unencrypted without it.
   allows cleartext only to `localhost` and `127.0.0.1`, and the app refuses another `http://` server
   address. Certificates are checked against Android's system authorities only, so self-signed and
   user-added authorities do not work.
-- **Web app**: it warns on an `http://` page, on the login screens and in the profile. It does not
-  block: the server cannot know whether a proxy in front of it ends TLS.
-- **Backups**: the app sets `android:allowBackup="false"`, so its data (session token, unsent
-  entries) is not in cloud backups. Android's documentation says that on devices from some
-  manufacturers this does not stop a direct device-to-device transfer.
+- **Web app**: where the browser reports no secure context (plain `http://` to another machine), it
+  warns on the login screens and at the top of the profile page. It does not block: the server cannot
+  know whether a proxy in front of it ends TLS.
+- **Backups**: the app sets `android:allowBackup="false"`, and its
+  [data extraction rules](../packages/client/android/app/src/main/res/xml/data_extraction_rules.xml)
+  exclude all of its data (session token, unsent entries) from cloud backups and from device-to-device
+  transfers on Android 12 and newer. No transfer between real phones was tested.
 
 ## CORS
 

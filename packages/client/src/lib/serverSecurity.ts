@@ -14,7 +14,14 @@ export function isInsecureUrl(url: string): boolean {
   }
 }
 
-/** For the web app, whose page address is the server. The app's own page address is not. */
+/** For the web app, whose page address is the server. The app's own page address is not. The
+ *  browser decides, because it also trusts [::1] and *.localhost over http. */
 export function isInsecurePage(): boolean {
-  return !isNative() && isInsecureUrl(window.location.href);
+  return !isNative() && window.isSecureContext === false;
+}
+
+/** Call before every request of the app to its server, so that nothing reaches an insecure saved
+ *  address. Fails like an unreachable server. */
+export function assertSecureServer(base: string): void {
+  if (isNative() && isInsecureUrl(base)) throw new TypeError("the server address is not https");
 }

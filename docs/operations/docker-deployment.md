@@ -36,6 +36,14 @@ LIFTR_HOST_BIND=0.0.0.0
 
 The port itself speaks plain HTTP, so do not give its address to phones or browsers.
 
+With a proxy on another machine, the connection from the proxy to Liftr is not encrypted: passwords
+and session tokens cross that network as plain text. Use it only on a network that you trust, and
+let only the proxy's address reach the port. A `ufw` rule on the Docker host does not do this,
+because [Docker publishes ports past it](https://docs.docker.com/engine/network/packet-filtering-firewalls/).
+Use a rule in Docker's [`DOCKER-USER` chain](https://docs.docker.com/engine/network/firewall-iptables/)
+or a firewall in front of the machine, and check from a third machine that the port does not answer.
+Then `LIFTR_TRUST_PROXY` is safe to set.
+
 Older versions published on all interfaces. If you relied on that (LAN access without a proxy, or a
 proxy on another machine), set this when you update.
 
@@ -47,12 +55,14 @@ with your own name and certificate paths:
 ```nginx
 server {
     listen 80;
+    listen [::]:80;
     server_name liftr.example.com;
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl;
+    listen [::]:443 ssl;
     server_name liftr.example.com;
 
     ssl_certificate     /etc/letsencrypt/live/liftr.example.com/fullchain.pem;
@@ -96,7 +106,8 @@ app through the proxy, and read `remoteAddress` in `docker compose logs liftr`. 
 `LIFTR_LOG_VERBOSE` again. The proxy must send `X-Forwarded-For`.
 
 The server believes that header from every address you list. Set it only if clients can reach
-Liftr through the proxy alone, not with `LIFTR_HOST_BIND=0.0.0.0`. Otherwise a client can claim any
+Liftr through the proxy alone: with `LIFTR_HOST_BIND=0.0.0.0`, only after a firewall limits the port
+to the proxy ([who can connect](#who-can-connect)). Otherwise a client can claim any
 address and avoid the per-address limit.
 
 ## 2. Start it

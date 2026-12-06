@@ -2,7 +2,7 @@ import { ref } from "vue";
 import { getServerUrl, getServerVersion, setServerUrl, setServerVersion } from "../lib/api";
 import { clearSession } from "../lib/ownerScope";
 import { isNative } from "../lib/platform";
-import { isInsecureUrl } from "../lib/serverSecurity";
+import { assertSecureServer, isInsecureUrl } from "../lib/serverSecurity";
 import { t } from "../i18n";
 import { resolveCurrentVersion } from "./useAppUpdate";
 
@@ -37,6 +37,7 @@ export async function checkServerIdentity(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), VERIFY_TIMEOUT_MS);
   try {
+    assertSecureServer(url);
     const res = await fetch(`${url}/api/health`, { signal: controller.signal });
     if (!res.ok) return { ok: false, error: t("serverConnection.identity.badResponse") };
     const body: unknown = await res.json().catch(() => null);

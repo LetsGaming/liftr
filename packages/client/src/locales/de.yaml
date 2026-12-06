@@ -856,7 +856,7 @@ shell:
     placeholder: liftr.example.com
     connecting: "Verbinde…"
     connect: Verbinden
-    savedHttp: "Liftr braucht jetzt HTTPS und verbindet sich nicht mehr mit deiner gespeicherten Adresse {url}. Richte HTTPS für deinen Server ein und gib die https://-Adresse ein. Nicht gesendete Einträge bleiben auf diesem Gerät. Öffne nach der Anmeldung im Profil \"Offene Einträge\" und sende sie an die neue Adresse."
+    savedHttp: "Liftr braucht jetzt HTTPS und verbindet sich nicht mehr mit deiner gespeicherten Adresse {url}. Richte HTTPS für deinen Server ein und gib die https://-Adresse ein. Die App bleibt auf diesem Bildschirm, bis diese Adresse funktioniert. Deine Offline-Daten bleiben auf diesem Gerät, auch nicht gesendete Einträge. Öffne nach der Anmeldung im Profil \"Offene Einträge\" und sende sie an die neue Adresse."
   insecureConnection: "Diese Verbindung ist nicht verschlüsselt (http). Andere im Netzwerk können dein Passwort und deine Daten mitlesen, und die Offline-Nutzung funktioniert nicht. Richte HTTPS für deinen Server ein. Die https://-Adresse sieht keine Daten, die dieser Browser noch nicht gesendet hat. Sende sie vor dem Wechsel."
   syncIndicator:
     failedTitle: "Synchronisierung fehlgeschlagen: {error}"

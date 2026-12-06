@@ -405,6 +405,7 @@ async function saveWeight() {
 <template>
   <BasePage :title="t('profile.title')">
     <div class="profile-content">
+    <p v-if="insecurePage" class="insecure-warning" role="alert" data-insecure>{{ t("shell.insecureConnection") }}</p>
     <p style="color: var(--dim)">{{ t("profile.subtitle") }}</p>
 
     <h2 class="group-header">{{ t("profile.groups.training") }}</h2>
@@ -672,7 +673,6 @@ async function saveWeight() {
 
     <section id="account-app-card" class="card card--quiet surface-hybrid">
       <CollapsibleCard v-model:open="accountAppCardOpen" :title="t('profile.accountApp.title')">
-        <p v-if="insecurePage" class="error" role="alert" data-insecure>{{ t("shell.insecureConnection") }}</p>
         <template v-if="isNativePlatform">
           <h3 class="eyebrow sub-eyebrow">{{ t("profile.accountApp.server.title") }}</h3>
           <template v-if="!editingServer">
@@ -893,6 +893,14 @@ input.server-address-input {
 }
 .server-actions .btn-primary {
   flex: 1;
+}
+.insecure-warning {
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: var(--r-md);
+  padding: var(--sp3);
+  margin: 0 0 var(--sp3);
+  font-size: 13px;
 }
 .error {
   color: var(--danger);

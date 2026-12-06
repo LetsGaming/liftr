@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @vitest-environment-options { "url": "http://192.168.1.5:3001/" }
 import { flushPromises } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 
 const { isNativeMock } = vi.hoisted(() => ({ isNativeMock: vi.fn() }));
@@ -10,7 +10,12 @@ vi.mock("~client/lib/platform", () => ({ isNative: isNativeMock, isAndroid: () =
 import AuthGate from "~client/components/shell/AuthGate.vue";
 import { api } from "~client/lib/api";
 
-afterEach(() => vi.restoreAllMocks());
+// jsdom has no secure contexts, so the browser's answer for this page is set by hand.
+beforeEach(() => vi.stubGlobal("isSecureContext", false));
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("AuthGate on an http page", () => {
   it("warns before the password is sent and still allows the login", async () => {

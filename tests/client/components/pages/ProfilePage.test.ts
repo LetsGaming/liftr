@@ -1,5 +1,5 @@
 import { flushPromises, type VueWrapper } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reactive } from "vue";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 
@@ -589,6 +589,28 @@ describe("ProfilePage", () => {
     await flushAsync();
 
     expect(authService.revokeOtherSessions).toHaveBeenCalledOnce();
+  });
+});
+
+describe("ProfilePage on an http page", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the warning without opening anything", async () => {
+    vi.stubGlobal("isSecureContext", false);
+    const wrapper = mountWithProviders(ProfilePage, { attachTo: document.body });
+    await flushPromises();
+
+    const warning = wrapper.get("[data-insecure]");
+    expect(warning.isVisible()).toBe(true);
+    expect(warning.element.closest("section")).toBeNull();
+    expect(warning.text()).toContain("HTTPS");
+    wrapper.unmount();
+  });
+
+  it("does not warn in a secure context", () => {
+    vi.stubGlobal("isSecureContext", true);
+
+    expect(mountWithProviders(ProfilePage).find("[data-insecure]").exists()).toBe(false);
   });
 });
 

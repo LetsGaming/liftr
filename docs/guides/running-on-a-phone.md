@@ -53,15 +53,16 @@ changed (see the signing guide below).
 ### Moving from an `http://` address
 
 - **Android app**: after the update, an app with a saved `http://` address asks for the `https://`
-  address. Entries that were not sent stay on the phone. Log in, open **Unsent changes** in your
+  address and stays on that screen until HTTPS works. Offline data is kept, and entries that were not
+  sent stay on the phone. Log in, open **Unsent changes** in your
   profile and send them to the new address. The next Health Connect check can import a watch workout
   again that you deleted.
 - **Web app**: a browser keeps data separately for each address. Before you switch, open the old
   `http://` address with a connection and send everything under **Unsent changes**. The `https://`
   address cannot see it.
 
-The app's data is not part of Android cloud backups. On a new phone, log in again, and send unsent
-entries from the old one first.
+The Android app asks Android to leave its data out of backups and out of the copy to a new phone.
+On a new phone, log in again, and send unsent entries from the old one first.
 
 ### Live runs with the screen off
 

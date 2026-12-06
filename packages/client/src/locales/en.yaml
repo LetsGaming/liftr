@@ -852,7 +852,7 @@ shell:
     placeholder: liftr.example.com
     connecting: "Connecting…"
     connect: Connect
-    savedHttp: "Liftr now needs HTTPS and no longer connects to your saved address {url}. Set up HTTPS for your server and enter the https:// address. Your unsent entries stay on this phone. After you log in, open \"Unsent changes\" in your profile and send them to the new address."
+    savedHttp: "Liftr now needs HTTPS and no longer connects to your saved address {url}. Set up HTTPS for your server and enter the https:// address. The app stays on this screen until that address works. Your offline data and unsent entries stay on this phone. After you log in, open \"Unsent changes\" in your profile and send them to the new address."
   insecureConnection: "This connection is not encrypted (http). Others on the network can read your password and data, and offline use does not work. Set up HTTPS for your server. The https:// address cannot see data that this browser has not sent yet, so send it before you switch."
   syncIndicator:
     failedTitle: "Sync failed: {error}"

@@ -1,4 +1,5 @@
 import { api, apiBase, getToken } from "../lib/api";
+import { assertSecureServer } from "../lib/serverSecurity";
 import { beginEdit } from "../lib/copyInvalidation";
 import { getWithCopy } from "../lib/offlineCopy";
 
@@ -55,6 +56,7 @@ export function getRunDetail(id: string): Promise<RunDetail> {
  *  wrapper (JSON-only), so it builds the request directly, same auth-header convention as
  *  every other call. */
 export async function importRunFile(file: File, fields: Record<string, string> = {}): Promise<RunSummary> {
+  assertSecureServer(apiBase());
   const token = getToken();
   const form = new FormData();
   // The server reads only the fields that come before the file.
