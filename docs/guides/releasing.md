@@ -118,3 +118,22 @@ The workflow does not publish a Docker image. Operators build from the tagged so
 - Install the APK on a phone and open Profil, Version. It shows the new version, and the update
   check of an older install offers it.
 - Tell operators to follow [the upgrade steps in the runbook](../operations/runbook.md#upgrade).
+
+## 9. Bump a pinned action
+
+Every `uses:` line in `.github/workflows/` names a full 40-character commit and the version in a
+trailing comment, for example `actions/checkout@<sha> # v7.0.1`. A tag can move. A commit cannot.
+Each job also lists its own `permissions:`, and the top level of each workflow is `contents: read`.
+
+To move an action to a newer release:
+
+1. Find the commit of the new tag. For an annotated tag, the first call returns a `tag` object and
+   you must read its `object.sha` with the second call.
+   ```bash
+   gh api repos/<owner>/<repo>/git/ref/tags/<tag> --jq '.object.type + " " + .object.sha'
+   gh api repos/<owner>/<repo>/git/tags/<sha> --jq .object.sha
+   ```
+2. Replace the SHA and the comment in every workflow that uses the action. Search with
+   `grep -rn "<owner>/<repo>@" .github/workflows`.
+3. Read the release notes of the action for changed inputs or permissions.
+4. Rehearse with "Run workflow" on `Release` (see step 4) before you tag.

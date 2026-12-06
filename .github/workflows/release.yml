@@ -10,9 +10,10 @@ on:
       - "v*.*.*"
   workflow_dispatch:
 
+# Read-only by default. Each job below asks for what it needs. A called workflow cannot hold more
+# than its caller grants, so `test` passes ci.yml the same contents: read that ci.yml declares.
 permissions:
-  contents: write # only actually needed by the create-release job (uploading a release asset)
-  checks: read # only needed by check-ci, to look up whether this commit already passed CI
+  contents: read
 
 jobs:
   # Tagging a commit that was JUST pushed to main (the normal `bump-version.mjs --push` flow)
@@ -27,6 +28,8 @@ jobs:
   # this job never ends up waiting on itself.
   check-ci:
     runs-on: ubuntu-latest
+    permissions:
+      checks: read # looks up whether this commit already passed CI
     outputs:
       already-passed: ${{ steps.check.outputs.already-passed }}
     steps:
@@ -72,6 +75,8 @@ jobs:
   test:
     needs: check-ci
     if: needs.check-ci.outputs.already-passed != 'true'
+    permissions:
+      contents: read
     uses: ./.github/workflows/ci.yml
     with:
       skip-android: true
@@ -85,8 +90,10 @@ jobs:
       (needs.test.result == 'success' || needs.test.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Create .env as the deployment guide says
         run: cp .env.example .env
@@ -115,12 +122,14 @@ jobs:
       (needs.test.result == 'success' || needs.test.result == 'skipped') &&
       needs.docker-build.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # creates the GitHub Release and attaches the APK
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
           cache: pnpm
@@ -128,7 +137,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: "21" # matches AGP 8.13 / compileSdk 36's requirements (packages/client/android)
@@ -198,7 +207,7 @@ jobs:
           mv "$apk" "$renamed"
           echo "path=$renamed" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: liftr-${{ steps.version.outputs.name }}.apk
           path: ${{ steps.apk.outputs.path }}
@@ -213,7 +222,7 @@ jobs:
 
       - name: Attach APK to the GitHub Release
         if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: ${{ steps.apk.outputs.path }}
           body_path: ${{ runner.temp }}/release-notes.md
