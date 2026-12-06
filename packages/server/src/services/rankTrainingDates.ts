@@ -3,11 +3,16 @@
  * like newer ones. Such a row already holds the decay of the day it was computed. A band with a peak
  * can stay as it is, because decay on read never goes below the peak's curve twice (`decayedBand`).
  * A band without a peak decays from itself, so that decay is taken out here. Only rows without a
- * date are touched, so running it again changes nothing.
+ * date are touched, so running it again changes nothing. A row with no history to date it from gets
+ * its compute day, so that it is not looked at again at every start. The whole run is one
+ * transaction: a failure changes nothing and throws, and the caller logs that the next start tries
+ * again.
+ *
+ * A row is dated by the sets that count toward the rank, as a rebuild does (`countedSets`).
  */
 import type { LiftrDb } from "@liftr/db";
 import { idleDays, undecayBand, type RankedActivityType } from "@liftr/shared";
-import { findLoggedSetsForExercise, findRankRowsWithoutTrainingDate, setRankTraining } from "../repositories/rankRepository.js";
+import { findLastCountedSetAt, findRankRowsWithoutTrainingDate, setRankTraining } from "../repositories/rankRepository.js";
 import { findRunRankRowsWithoutTrainingDate, setRunRankTraining } from "../repositories/runRankRepository.js";
 import { runTargetSpeedFor, strengthTargetFor } from "./currentRankService.js";
 import { storedPeakBand, trainingDateOf, type RankBandPosition } from "./rankAlgorithm.js";
@@ -26,12 +31,16 @@ export function backfillRankTrainingDates(db: LiftrDb): void {
   db.transaction(
     (tx) => {
       for (const row of findRankRowsWithoutTrainingDate(tx).sync()) {
-        const sets = findLoggedSetsForExercise(tx, row.userId, row.exerciseId).all();
-        const lastTrainedAt = trainingDateOf(
-          row,
-          sets.map((s) => ({ at: s.loggedAt })),
-        );
-        if (!lastTrainedAt) continue;
+        const lastTrainedAt =
+          findLastCountedSetAt(tx, row.userId, row.exerciseId, row.computedAt) ??
+          findLastCountedSetAt(tx, row.userId, row.exerciseId);
+        if (!lastTrainedAt) {
+          setRankTraining(tx, row.userId, row.exerciseId, {
+            ...row,
+            lastTrainedAt: row.computedAt,
+          }).run();
+          continue;
+        }
         const band = undecayed(row, lastTrainedAt);
         setRankTraining(tx, row.userId, row.exerciseId, {
           ...band,
@@ -45,7 +54,13 @@ export function backfillRankTrainingDates(db: LiftrDb): void {
         const activityType = row.activityType as RankedActivityType;
         const { runs } = loadBucket(tx, row.userId, row.category, activityType);
         const lastTrainedAt = trainingDateOf(row, runs);
-        if (!lastTrainedAt) continue;
+        if (!lastTrainedAt) {
+          setRunRankTraining(tx, row.userId, row.category, activityType, {
+            ...row,
+            lastTrainedAt: row.computedAt,
+          }).run();
+          continue;
+        }
         const band = undecayed(row, lastTrainedAt);
         setRunRankTraining(tx, row.userId, row.category, activityType, {
           ...band,

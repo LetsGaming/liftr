@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vueI18n from "@intlify/unplugin-vue-i18n/vite";
 import vue from "@vitejs/plugin-vue";
@@ -7,6 +9,12 @@ import { defineConfig } from "vitest/config";
 // (see tests/README.md). Node-only packages (server, ingest) have no public "exports" map for
 // deep imports, so `~server`/`~client`/`~ingest` alias straight into their src/. @liftr/shared
 // and @liftr/db are real workspace packages instead, imported by their package name as usual.
+// Importing the server app opens the database at LIFTR_DB_PATH, migrates it and saves backups next to
+// it. Every run gets its own folder, which tests/globalSetup.ts removes afterwards.
+const testDbDir = path.join(tmpdir(), `liftr-vitest-${process.pid}`);
+const testDbPath = path.join(testDbDir, "liftr.db");
+process.env.LIFTR_VITEST_DB_DIR = testDbDir;
+
 export default defineConfig({
   // tests/client/helpers/mountWithProviders.ts imports ~client/i18n, which imports
   // packages/client/src/locales/*.yaml. Without this plugin that import is unresolvable and
@@ -104,6 +112,8 @@ export default defineConfig({
   // stub it via their own mocks instead.
   define: { __APP_VERSION__: JSON.stringify("0.0.0-test") },
   test: {
+    env: { LIFTR_DB_PATH: testDbPath },
+    globalSetup: ["tests/globalSetup.ts"],
     include: ["tests/**/*.{test,spec}.ts"],
     environment: "node",
     // Node 25 and later enable Web Storage by default. Its globals stop jsdom's localStorage from

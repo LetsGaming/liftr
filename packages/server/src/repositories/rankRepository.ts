@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { exercises, prs, rankEvents, ranks, sets, standards, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import type { DbClient } from "./dbClient.js";
 
@@ -45,6 +45,50 @@ export function findLoggedSetsForExercise(db: DbClient, userId: string, exercise
     .innerJoin(workoutExercises, eq(sets.workoutExerciseId, workoutExercises.id))
     .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
     .where(and(eq(workoutExercises.exerciseId, exerciseId), eq(sets.isWarmup, false), eq(sets.userId, userId)));
+}
+
+/**
+ * The latest `loggedAt` among the sets that count toward the rank (`countedSets` in rankService.ts) as
+ * two aggregate queries: a set of a finished workout, or a set of an open one that a finished
+ * workout ends after. `notAfter` leaves out sets logged later.
+ */
+export function findLastCountedSetAt(db: DbClient, userId: string, exerciseId: string, notAfter?: Date): Date | null {
+  const where = (...extra: (ReturnType<typeof and> | undefined)[]) =>
+    and(
+      eq(sets.userId, userId),
+      eq(workoutExercises.exerciseId, exerciseId),
+      eq(sets.isWarmup, false),
+      notAfter ? lte(sets.loggedAt, notAfter) : undefined,
+      ...extra,
+    );
+  const latest = (condition: ReturnType<typeof and>) =>
+    db
+      .select({ at: sql<number | null>`max(${sets.loggedAt})` })
+      .from(sets)
+      .innerJoin(workoutExercises, eq(sets.workoutExerciseId, workoutExercises.id))
+      .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
+      .where(condition)
+      .get();
+
+  const finished = latest(where(isNotNull(workouts.endedAt)));
+  const lastEnd = db
+    .select({ ended: sql<number | null>`max(${workouts.endedAt})` })
+    .from(sets)
+    .innerJoin(workoutExercises, eq(sets.workoutExerciseId, workoutExercises.id))
+    .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
+    .where(
+      and(
+        eq(sets.userId, userId),
+        eq(workoutExercises.exerciseId, exerciseId),
+        eq(sets.isWarmup, false),
+        isNotNull(workouts.endedAt),
+      ),
+    )
+    .get()?.ended;
+  const attached =
+    lastEnd == null ? null : (latest(where(isNull(workouts.endedAt), lte(sets.loggedAt, new Date(lastEnd))))?.at ?? null);
+  const times = [finished?.at, attached].filter((t): t is number => t != null);
+  return times.length > 0 ? new Date(Math.max(...times)) : null;
 }
 
 export function findRankByExerciseId(db: DbClient, userId: string, exerciseId: string) {

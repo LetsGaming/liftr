@@ -238,7 +238,12 @@ export function recomputeRankInTransaction(
         }
       : null;
 
-  const { lastTrainedAt, newTraining, previousCurrentBand } = previousState(previousRank, entries);
+  // Dated by the sets that count, as in a rebuild. Sets of a workout that is still open count only
+  // once a finished workout follows them, so a recompute does not date a row ahead of the next
+  // rebuild. Without a finished workout, all sets date it.
+  const counted = new Set(countedSets(findLoggedSetsForExercise(tx, userId, exerciseId).all()).map((s) => s.id));
+  const dating = entries.filter((e) => counted.has(e.id));
+  const { lastTrainedAt, newTraining, previousCurrentBand } = previousState(previousRank, dating.length > 0 ? dating : entries);
 
   // `rankedUp` is a *peak* advancing, not the displayed current band changing.
   //
@@ -324,6 +329,11 @@ function sessionsInOrder(loggedSets: LoggedSet[]) {
     .map(([, session]) => session);
   for (const set of unfinished) sessions.find((s) => s.at >= set.loggedAt)?.sets.push(set);
   return sessions;
+}
+
+/** The sets that count toward rank, peak and records: what `rebuildExercise` replays. */
+export function countedSets(loggedSets: LoggedSet[]): LoggedSet[] {
+  return sessionsInOrder(loggedSets).flatMap((session) => session.sets);
 }
 
 /**

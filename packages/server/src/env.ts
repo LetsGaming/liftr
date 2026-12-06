@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { resolveDbPath } from "@liftr/db";
 
 // Anchored to this file's own location (packages/server/src or .../dist, both 3 levels below
 // the repo root), not process.cwd(): a cwd-relative "../../data/liftr.db" only resolved
@@ -26,7 +27,7 @@ const trustedProxies = commaList(process.env.LIFTR_TRUST_PROXY);
 export const env = {
   port: Number(process.env.PORT ?? 3001),
   version: serverVersion,
-  dbPath: process.env.LIFTR_DB_PATH ?? path.join(repoRoot, "data/liftr.db"),
+  dbPath: resolveDbPath(repoRoot).path,
   imagesDir: process.env.LIFTR_IMAGES_DIR ?? path.join(repoRoot, "data/images"),
   clientDistDir: process.env.LIFTR_CLIENT_DIST ?? path.join(repoRoot, "packages/client/dist"),
   /** Comma-separated allow-list, e.g. "https://liftr.example.com,capacitor://localhost". Unset

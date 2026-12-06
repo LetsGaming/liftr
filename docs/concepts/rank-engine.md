@@ -251,6 +251,16 @@ reader of a band derives the shown one from these (`bandOn` in
 overall ranks and the finish verdict. Readers that need only the tier, such as XP, use the stored
 row. A copy that the client keeps for offline use shows the values of the day it was loaded.
 
+The shown band is the lower of the stored band and the decay curve of the peak. For a caught-up row
+(stored band = peak) that is the curve. For a climbing row (stored band below the peak) the stored
+band holds until the curve falls below it, so a climb is never raised by a read and idle time after
+a climb costs nothing until the curve catches up. Without a peak the band decays from itself.
+
+`lastTrainedAt` is the latest set or run that counts toward the rank, the same sets that a rebuild
+replays. Sets of a workout that is still open or was cancelled count only if a finished workout
+follows them. A recompute, a rebuild and the start-up dating (`findLastCountedSetAt`) use this one
+definition.
+
 A row from before `lastTrainedAt` holds the decay of the day it was computed. The server dates such
 rows when it starts (`services/rankTrainingDates.ts`), and decay on read does not apply that part a
 second time.

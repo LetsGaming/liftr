@@ -341,3 +341,53 @@ describe("rows without a stored training date", () => {
     expect(position(await readRank())).toBeLessThan(position(peak));
   });
 });
+
+describe("which sets date a row", () => {
+  const trainedAt = async () => (await storedRank()).lastTrainedAt;
+
+  async function mixedHistory() {
+    await train();
+    passDays(2);
+    await logWorkout(90, { finished: false });
+    passDays(1);
+    await train();
+    passDays(4);
+    await logWorkout(90, { finished: false });
+  }
+
+  it("a recompute, a rebuild and the start-up dating agree", async () => {
+    await mixedHistory();
+    const recomputed = await trainedAt();
+    await rebuildExercise(db, OWNER_USER_ID, exerciseId);
+    const rebuilt = await trainedAt();
+    await db.update(ranks).set({ lastTrainedAt: null, computedAt: new Date() });
+    backfillRankTrainingDates(db);
+
+    expect(recomputed).toEqual(rebuilt);
+    expect(await trainedAt()).toEqual(rebuilt);
+  });
+
+  it("sets of an open workout after the last finished one do not date the row", async () => {
+    await train();
+    const finishedAt = new Date();
+    passDays(5);
+    await logWorkout(90, { finished: false });
+    await recomputeRankForExercise(db, OWNER_USER_ID, exerciseId);
+
+    expect(await trainedAt()).toEqual(finishedAt);
+  });
+
+  it("a row without any history is dated once and left alone after that", async () => {
+    await train();
+    await db.delete(sets);
+    await db.update(ranks).set({ lastTrainedAt: null });
+
+    backfillRankTrainingDates(db);
+    const dated = await trainedAt();
+    expect(dated).toEqual((await storedRank()).computedAt);
+
+    passDays(30);
+    backfillRankTrainingDates(db);
+    expect(await trainedAt()).toEqual(dated);
+  });
+});

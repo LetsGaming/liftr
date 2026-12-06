@@ -25,6 +25,9 @@ export interface ResolvedDbPath {
 export function resolveDbPath(repoRoot: string): ResolvedDbPath {
   const explicit = process.env.LIFTR_DB_PATH;
   if (explicit) return { path: explicit, usedDefault: false };
+  // The test runner sets a temporary path (vitest.config.ts). Falling back would run migrations and
+  // write backups on the real database.
+  if (process.env.VITEST) throw new Error("LIFTR_DB_PATH is unset under the test runner: a test must never open data/liftr.db");
   return { path: path.join(repoRoot, "data/liftr.db"), usedDefault: true };
 }
 

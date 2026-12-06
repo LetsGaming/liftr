@@ -277,7 +277,7 @@ export async function buildApp() {
   try {
     backfillRankTrainingDates(db);
   } catch (err) {
-    app.log.error({ err }, "dating stored ranks failed");
+    app.log.error({ err }, "dating stored ranks failed, so they show no decay until the next start dates them");
   }
 
   // Self-heals `run_standards`: an install that predates walk/hike becoming rankable activities
