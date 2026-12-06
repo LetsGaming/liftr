@@ -137,10 +137,8 @@ async function skip() {
   if (saving.value) return;
   saving.value = true;
   try {
-    await settingsStore.saveProfile({});
-  } catch {
-    // Offline or a failing server must not trap the user here: the next app start offers setup again.
-    toast(t("shell.onboardingGuide.skipOffline"));
+    // Offline or a failing server must not trap the user here: the store remembers the skip locally.
+    if (!(await settingsStore.skipOnboarding())) toast(t("shell.onboardingGuide.skipOffline"));
   } finally {
     sheetRef.value?.dismiss();
     saving.value = false;

@@ -261,6 +261,23 @@ describe("WorkoutDetailPage", () => {
     expect(backSpy).not.toHaveBeenCalled();
   });
 
+  it("a failed reload of rank data after a successful delete still goes back, with no delete error", async () => {
+    getWorkoutMock.mockResolvedValue(workoutFixture());
+    deleteWorkoutMock.mockResolvedValue(undefined);
+    useToast().toasts.splice(0);
+    const { wrapper, router } = await mountAtWorkout("w-1");
+    const backSpy = vi.spyOn(router, "back");
+    const { useRanksStore } = await import("~client/stores/ranksStore");
+    vi.spyOn(useRanksStore(), "load").mockRejectedValue(new Error("network"));
+
+    await wrapper.find(".delete-btn").trigger("click");
+    await wrapper.find(".delete-btn").trigger("click");
+    await flushPromises();
+
+    expect(backSpy).toHaveBeenCalledOnce();
+    expect(useToast().toasts).toHaveLength(0);
+  });
+
   it("renders the primary/secondary trained muscles from the catalog's own muscle data", async () => {
     getWorkoutMock.mockResolvedValue(
       workoutFixture({

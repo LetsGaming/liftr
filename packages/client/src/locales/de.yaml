@@ -620,6 +620,8 @@ overview:
     readyTitle: Bereit für heute?
     start: Starten
     switchRoutine: "Andere Routine wählen →"
+    routinesLoading: "Routinen werden geladen…"
+    routinesFailed: Deine Routinen konnten nicht geladen werden.
     noRoutineTitle: Noch keine Routine
     noRoutineHint: "Ohne Routine kein Rang: eine Routine legt fest, welche Übungen du wiederholt trainierst."
     createFirstRoutine: "Erste Routine anlegen →"
@@ -629,7 +631,7 @@ overview:
     streakLabel: Tage Serie
     levelLabel: Level
     levelValue: "Lv. {level}"
-    workoutsThisWeek: Workouts diese Woche
+    workoutsThisWeek: Workouts in 7 Tagen
     overallRank: "Gesamt­rang"
   rankInfo:
     toggleLabel: Was bedeutet mein Rang?
@@ -637,6 +639,8 @@ overview:
     body: " fasst deine Ränge über alle trainierten Übungen zu einem einzigen Wert zusammen. Jede Stufe hat mehrere Divisionen (z. B. „III“ bis „I“), die bis zur nächsten Beförderung runterzählen; "
   tiles:
     volumeTitle: "Volumen (8 Wochen)"
+    loading: "Lädt…"
+    loadFailed: Konnte nicht geladen werden.
     volumeEmpty: "Ab dem zweiten Trainingstag zeichnet sich hier deine Volumenkurve ab."
     nextRankTitle: Nächster Rang
     nextRankMiddle: bis zum nächsten Rang in
@@ -659,9 +663,8 @@ overview:
     loadingMore: "Lädt…"
     loadMore: Mehr laden
   week:
-    current: Diese Woche
-    last: Letzte Woche
-    ago: "Vor {n} Wochen"
+    current: Letzte 7 Tage
+    range: "Tage {from} bis {to}"
   erholungszoneCard:
     title: Erholungszone
     legendWarm: Weniger erholt
@@ -904,7 +907,7 @@ shell:
   syncIndicator:
     failedTitle: "Synchronisierung fehlgeschlagen: {error}"
   onboardingGuide:
-    skipOffline: Einrichtung übersprungen. Du kannst sie später im Profil nachholen.
+    skipOffline: Einrichtung übersprungen. Deine Angaben kannst du später im Profil ergänzen.
     stepLabel:
       welcome: Start
       about: Über dich

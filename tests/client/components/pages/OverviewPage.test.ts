@@ -111,6 +111,76 @@ describe("OverviewPage", () => {
     expect(wrapper.find(".status-strip").text()).toContain("25");
   });
 
+  it("shows placeholders, not zero or the empty text, while the weekly volume loads", () => {
+    Object.assign(historyState, { loaded: true, items: [historyItem()], weeklyLoaded: false, weeklyError: false });
+    const wrapper = mountWithProviders(OverviewPage);
+
+    expect(wrapper.find(".status-strip").text()).toContain("-");
+    expect(wrapper.find("[data-testid='volume-loading']").exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("Ab dem zweiten Trainingstag");
+  });
+
+  it("shows an error note with retry on the volume tile when the weekly volume failed", async () => {
+    Object.assign(historyState, { loaded: true, items: [historyItem()], weeklyLoaded: false, weeklyError: true });
+    const wrapper = mountWithProviders(OverviewPage);
+
+    expect(wrapper.find("[data-testid='volume-error']").exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("Ab dem zweiten Trainingstag");
+    historyState.loadWeeklyVolume.mockClear();
+    await wrapper.find("[data-testid='volume-error'] button").trigger("click");
+    expect(historyState.loadWeeklyVolume).toHaveBeenCalledOnce();
+  });
+
+  it("shows the empty text only after the weekly volume loaded with all zero", () => {
+    Object.assign(historyState, { loaded: true, items: [historyItem()], weeklyLoaded: true });
+    const wrapper = mountWithProviders(OverviewPage);
+
+    expect(wrapper.text()).toContain("Ab dem zweiten Trainingstag");
+    expect(wrapper.find(".status-strip").text()).toContain("0");
+  });
+
+  it("labels the rolling buckets as the last 7 days", () => {
+    const weeks = Array.from({ length: 8 }, () => ({ volumeKg: 100, workoutCount: 1 }));
+    Object.assign(historyState, { loaded: true, items: [historyItem()], weeklyLoaded: true, weeklyVolume: weeks });
+    const wrapper = mountWithProviders(OverviewPage);
+
+    expect(wrapper.find(".volume-caption").text()).toContain("Letzte 7 Tage");
+    expect(wrapper.find(".status-strip").text()).toContain("Workouts in 7 Tagen");
+  });
+
+  it("does not say there is no routine while the routines load, or after they failed to load", async () => {
+    Object.assign(historyState, { loaded: true, items: [historyItem()] });
+    Object.assign(routineState, { routines: [], loaded: false, error: false });
+    let wrapper = mountWithProviders(OverviewPage);
+    expect(wrapper.find(".launchpad").text()).not.toContain("Noch keine Routine");
+    expect(wrapper.find("[data-testid='launchpad-loading']").exists()).toBe(true);
+
+    Object.assign(routineState, { error: true });
+    wrapper = mountWithProviders(OverviewPage);
+    expect(wrapper.find(".launchpad").text()).not.toContain("Noch keine Routine");
+    routineState.load.mockClear();
+    await wrapper.find("[data-testid='launchpad-error'] button").trigger("click");
+    expect(routineState.load).toHaveBeenCalledOnce();
+
+    Object.assign(routineState, { loaded: true, error: false });
+    wrapper = mountWithProviders(OverviewPage);
+    expect(wrapper.find(".launchpad").text()).toContain("Noch keine Routine");
+  });
+
+  it("does not show the next-rank and bodyweight empty texts before those loads finished", () => {
+    Object.assign(historyState, { loaded: true, items: [historyItem()] });
+    const wrapper = mountWithProviders(OverviewPage);
+
+    expect(wrapper.text()).not.toContain("Dein erster Rang entsteht");
+    expect(wrapper.text()).not.toContain("Trag dein Körpergewicht");
+
+    Object.assign(ranksState, { loaded: true });
+    Object.assign(bodyweightState, { loaded: true });
+    const loaded = mountWithProviders(OverviewPage);
+    expect(loaded.text()).toContain("Dein erster Rang entsteht");
+    expect(loaded.text()).toContain("Trag dein Körpergewicht");
+  });
+
   it("retries a failed weekly volume load from the load-error banner", async () => {
     Object.assign(historyState, { weeklyError: true });
     const wrapper = mountWithProviders(OverviewPage);
@@ -180,6 +250,7 @@ describe("OverviewPage", () => {
 
   it("launchpad: prompts to create a routine when none exist and nothing is active", () => {
     Object.assign(historyState, { loaded: true, items: [historyItem()] });
+    Object.assign(routineState, { loaded: true });
     const wrapper = mountWithProviders(OverviewPage);
 
     expect(wrapper.text()).toContain("Noch keine Routine");

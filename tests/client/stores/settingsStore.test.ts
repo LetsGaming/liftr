@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,6 +27,7 @@ const profile: Profile = { sex: "male", birthYear: 1995, experienceLevel: "inter
 const gymSetup: GymSetup = { barWeights: { barbell: 20 }, plates: [{ weightKg: 20, count: 4 }] };
 
 beforeEach(() => {
+  localStorage.clear();
   setActivePinia(createPinia());
   getProfileMock.mockReset();
   getOwnedEquipmentMock.mockReset();
@@ -33,6 +35,79 @@ beforeEach(() => {
   saveProfileMock.mockReset();
   saveOwnedEquipmentMock.mockReset();
   saveGymSetupMock.mockReset();
+});
+
+describe("settingsStore skipOnboarding", () => {
+  it("saves an empty profile and sets no local flag when online", async () => {
+    saveProfileMock.mockResolvedValue({});
+    const store = useSettingsStore();
+    store.$patch({ profileLoaded: true, profile: null });
+
+    expect(await store.skipOnboarding()).toBe(true);
+
+    expect(store.needsOnboarding).toBe(false);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("offline: remembers the skip locally, and a restart does not ask again", async () => {
+    saveProfileMock.mockRejectedValue(new Error("offline"));
+    const first = useSettingsStore();
+    first.$patch({ profileLoaded: true, profile: null });
+
+    expect(await first.skipOnboarding()).toBe(false);
+    expect(first.needsOnboarding).toBe(false);
+
+    setActivePinia(createPinia()); // restart
+    getProfileMock.mockResolvedValue(null);
+    getOwnedEquipmentMock.mockResolvedValue([]);
+    getGymSetupMock.mockResolvedValue(null);
+    const restarted = useSettingsStore();
+    await restarted.load();
+
+    expect(restarted.profileLoaded).toBe(true);
+    expect(restarted.needsOnboarding).toBe(false);
+  });
+
+  it("saves the empty profile once the server is reachable again, and drops the local flag", async () => {
+    saveProfileMock.mockRejectedValueOnce(new Error("offline"));
+    const first = useSettingsStore();
+    first.$patch({ profileLoaded: true, profile: null });
+    await first.skipOnboarding();
+
+    setActivePinia(createPinia());
+    getProfileMock.mockResolvedValue(null);
+    getOwnedEquipmentMock.mockResolvedValue([]);
+    getGymSetupMock.mockResolvedValue(null);
+    saveProfileMock.mockResolvedValue({});
+    const restarted = useSettingsStore();
+    await restarted.load();
+
+    expect(saveProfileMock).toHaveBeenLastCalledWith({});
+    expect(restarted.profile).toEqual({});
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("keeps the flag of one account from skipping onboarding for another", async () => {
+    const { setToken, setUserId } = await import("~client/lib/api");
+    setToken("t1");
+    setUserId("user-a");
+    saveProfileMock.mockRejectedValue(new Error("offline"));
+    const a = useSettingsStore();
+    a.$patch({ profileLoaded: true, profile: null });
+    await a.skipOnboarding();
+
+    setActivePinia(createPinia());
+    setUserId("user-b");
+    getProfileMock.mockResolvedValue(null);
+    getOwnedEquipmentMock.mockResolvedValue([]);
+    getGymSetupMock.mockResolvedValue(null);
+    saveProfileMock.mockRejectedValue(new Error("offline"));
+    const b = useSettingsStore();
+    await b.load();
+
+    expect(b.needsOnboarding).toBe(true);
+    setToken("");
+  });
 });
 
 describe("settingsStore", () => {

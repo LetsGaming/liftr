@@ -74,6 +74,7 @@ function findChipByText(wrapper: Wrapper, selector: string, text: string) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   saveProfileMock.mockReset().mockResolvedValue({});
   saveOwnedEquipmentMock.mockReset().mockResolvedValue({ equipment: [] });
   saveGymSetupMock.mockReset().mockResolvedValue({});
@@ -206,7 +207,7 @@ describe("OnboardingGuide: failed writes", () => {
     await flushPromises();
 
     expect(dismiss).toHaveBeenCalledOnce();
-    expect(useToast().toasts.map((x) => x.text)).toEqual(["Einrichtung übersprungen. Du kannst sie später im Profil nachholen."]);
+    expect(useToast().toasts.map((x) => x.text)).toEqual(["Einrichtung übersprungen. Deine Angaben kannst du später im Profil ergänzen."]);
   });
 
   it("finish() keeps the sheet open and shows a toast when saving fails", async () => {

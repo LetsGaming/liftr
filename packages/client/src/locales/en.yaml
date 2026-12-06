@@ -616,6 +616,8 @@ overview:
     readyTitle: Ready for today?
     start: Start
     switchRoutine: "Choose a different routine →"
+    routinesLoading: "Loading routines…"
+    routinesFailed: Your routines couldn't be loaded.
     noRoutineTitle: No routine yet
     noRoutineHint: "No routine, no rank: a routine defines which exercises you train repeatedly."
     createFirstRoutine: "Create your first routine →"
@@ -625,7 +627,7 @@ overview:
     streakLabel: Day streak
     levelLabel: Level
     levelValue: "Lv. {level}"
-    workoutsThisWeek: Workouts this week
+    workoutsThisWeek: Workouts in 7 days
     overallRank: "Overall rank"
   rankInfo:
     toggleLabel: What does my rank mean?
@@ -633,6 +635,8 @@ overview:
     body: " rolls up your ranks across every exercise you train into a single value. Each tier has several divisions (e.g. “III” down to “I”) counting down to the next promotion; "
   tiles:
     volumeTitle: "Volume (8 weeks)"
+    loading: "Loading…"
+    loadFailed: Couldn't be loaded.
     volumeEmpty: "Your volume trend appears here starting from your second workout."
     nextRankTitle: Next rank
     nextRankMiddle: to your next rank in
@@ -655,9 +659,8 @@ overview:
     loadingMore: "Loading…"
     loadMore: Load more
   week:
-    current: This week
-    last: Last week
-    ago: "{n} weeks ago"
+    current: Last 7 days
+    range: "Days {from} to {to}"
   erholungszoneCard:
     title: Recovery zone
     legendWarm: Less recovered
@@ -900,7 +903,7 @@ shell:
   syncIndicator:
     failedTitle: "Sync failed: {error}"
   onboardingGuide:
-    skipOffline: Setup skipped. You can finish it later in your profile.
+    skipOffline: Setup skipped. You can add your details later in your profile.
     stepLabel:
       welcome: Start
       about: About you

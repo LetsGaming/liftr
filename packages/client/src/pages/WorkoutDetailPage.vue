@@ -58,13 +58,15 @@ const deleteConfirm = useConfirmTap(async () => {
   deleting.value = true;
   try {
     await history.deleteWorkout(workoutId.value);
-    await Promise.all([ranksStore.load(), xpStore.load()]);
-    router.back();
   } catch {
     toast(t("common.deleteFailed"));
+    return;
   } finally {
     deleting.value = false;
   }
+  // The workout is gone: a failed reload must not read as a failed delete.
+  await Promise.all([ranksStore.load(), xpStore.load()]).catch(() => {});
+  router.back();
 });
 
 onMounted(async () => {

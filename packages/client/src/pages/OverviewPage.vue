@@ -7,9 +7,9 @@
  *      the most recently used routine. All three start call sites (here, RoutineList.vue's
  *      routine card, ErholungszoneCard) route through there rather than calling
  *      useStartRoutine() directly, so a lifter always sees what they're about to do first.
- *   2. Status strip: streak / level / this-week's workout count.
- *   3. Progress tiles: weekly volume (from already-loaded history), top ranks, bodyweight
- *      trend.
+ *   2. Status strip: streak / level / workout count of the last 7 days.
+ *   3. Progress tiles: weekly volume (server aggregate over rolling 7-day windows), top ranks,
+ *      bodyweight trend.
  *   4. Recent activity: a feed of past workouts and runs; rows open the past-item detail modal.
  */
 import { IonRefresher, IonRefresherContent } from "@ionic/vue";
@@ -199,7 +199,7 @@ const maxWeeklyVolume = computed(() => Math.max(1, ...weeklyVolume.value));
 const selectedWeekIndex = ref(7);
 function weekLabel(i: number) {
   const weeksAgo = 7 - i;
-  return weeksAgo === 0 ? t("overview.week.current") : weeksAgo === 1 ? t("overview.week.last") : t("overview.week.ago", { n: weeksAgo });
+  return weeksAgo === 0 ? t("overview.week.current") : t("overview.week.range", { from: 7 * weeksAgo + 1, to: 7 * weeksAgo + 7 });
 }
 
 /** Without this, first launch renders six simultaneous empty states: four dashes, two "noch
@@ -289,6 +289,15 @@ function retryFailed() {
             </Button>
             <router-link v-if="routineStore.routines.length > 1" to="/workout" class="lp-swap">{{ t("overview.launchpad.switchRoutine") }}</router-link>
           </template>
+          <template v-else-if="routineStore.error">
+            <div data-testid="launchpad-error" class="lp-state">
+              <p class="lp-hint">{{ t("overview.launchpad.routinesFailed") }}</p>
+              <Button variant="secondary" block @click="routineStore.load()">{{ t("overview.loadError.retry") }}</Button>
+            </div>
+          </template>
+          <template v-else-if="!routineStore.loaded">
+            <p data-testid="launchpad-loading" class="lp-hint" role="status">{{ t("overview.launchpad.routinesLoading") }}</p>
+          </template>
           <template v-else>
             <div class="eyebrow lp-eyebrow">{{ t("overview.launchpad.noRoutineTitle") }}</div>
             <p class="lp-hint">{{ t("overview.launchpad.noRoutineHint") }}</p>
@@ -306,7 +315,7 @@ function retryFailed() {
               <template #label><AppIcon name="flame" /> {{ t("overview.stats.streakLabel") }}</template>
             </StatTile>
             <StatTile accent="blue" :value="xp.loaded ? t('overview.stats.levelValue', { level: xp.level }) : '-'" :label="t('overview.stats.levelLabel')" />
-            <StatTile :value="thisWeek.count" :label="t('overview.stats.workoutsThisWeek')" />
+            <StatTile :value="history.weeklyLoaded ? thisWeek.count : '-'" :label="t('overview.stats.workoutsThisWeek')" />
             <StatTile reward :value="overallRankLabel" :label="t('overview.stats.overallRank')" />
           </section>
 
@@ -319,7 +328,14 @@ function retryFailed() {
           <section class="progress-tiles">
             <div class="tile surface-hybrid">
               <div class="eyebrow tile-head">{{ t("overview.tiles.volumeTitle") }}</div>
-              <template v-if="weeklyVolume.some((v) => v > 0)">
+              <div v-if="!history.weeklyLoaded && history.weeklyError" data-testid="volume-error" class="tile-error">
+                <EmptyNote align="start" class="tile-empty">{{ t("overview.tiles.loadFailed") }}</EmptyNote>
+                <Button variant="secondary" @click="history.loadWeeklyVolume()">{{ t("overview.loadError.retry") }}</Button>
+              </div>
+              <EmptyNote v-else-if="!history.weeklyLoaded" data-testid="volume-loading" role="status" align="start" class="tile-empty">
+                {{ t("overview.tiles.loading") }}
+              </EmptyNote>
+              <template v-else-if="weeklyVolume.some((v) => v > 0)">
                 <div class="volume-bars">
                   <button
                     v-for="(v, i) in weeklyVolume"
@@ -348,12 +364,22 @@ function retryFailed() {
                 <b class="tnum">{{ Math.round(100 - topRanks[0]!.lp) }} LP</b> {{ t("overview.tiles.nextRankMiddle") }}
                 <b>{{ exerciseName(topRanks[0]!.slug, topRanks[0]!.name) }}</b>
               </EmptyNote>
+              <div v-else-if="!ranksStore.loaded && ranksStore.error" data-testid="rank-error" class="tile-error">
+                <EmptyNote align="start" class="tile-empty">{{ t("overview.tiles.loadFailed") }}</EmptyNote>
+                <Button variant="secondary" @click="ranksStore.load()">{{ t("overview.loadError.retry") }}</Button>
+              </div>
+              <EmptyNote v-else-if="!ranksStore.loaded" role="status" align="start" class="tile-empty">{{ t("overview.tiles.loading") }}</EmptyNote>
               <EmptyNote v-else align="start" class="tile-empty">{{ t("overview.tiles.nextRankEmpty") }}</EmptyNote>
             </div>
 
             <div class="tile surface-hybrid">
               <div class="eyebrow tile-head">{{ t("overview.tiles.bodyweightTitle") }}</div>
               <BodyweightTrend v-if="bodyweight.entries.length >= 2" :entries="bodyweight.entries" />
+              <div v-else-if="!bodyweight.loaded && bodyweight.error" data-testid="bodyweight-error" class="tile-error">
+                <EmptyNote align="start" class="tile-empty">{{ t("overview.tiles.loadFailed") }}</EmptyNote>
+                <Button variant="secondary" @click="bodyweight.load()">{{ t("overview.loadError.retry") }}</Button>
+              </div>
+              <EmptyNote v-else-if="!bodyweight.loaded" role="status" align="start" class="tile-empty">{{ t("overview.tiles.loading") }}</EmptyNote>
               <EmptyNote v-else align="start" class="tile-empty">
                 {{ t("overview.tiles.bodyweightEmpty") }}
               </EmptyNote>
@@ -756,5 +782,16 @@ function retryFailed() {
 /* Same --blue-hi-on-white contrast failure as .lp-eyebrow above (~2.66:1), same fix. */
 [data-theme="light"] .xp-sub {
   color: var(--nebula-ink);
+}
+.tile-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp2);
+}
+.lp-state {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp2);
 }
 </style>

@@ -49,13 +49,15 @@ const deleteConfirm = useConfirmTap(async () => {
   deleting.value = true;
   try {
     await runsStore.deleteRun(runId.value);
-    await Promise.all([runRankStore.loadRanks(), runRankStore.loadPrs()]);
-    router.back();
   } catch {
     toast(t("common.deleteFailed"));
+    return;
   } finally {
     deleting.value = false;
   }
+  // The run is gone: a failed reload must not read as a failed delete.
+  await Promise.all([runRankStore.loadRanks(), runRankStore.loadPrs()]).catch(() => {});
+  router.back();
 });
 
 // Rank/PR chip: manual runs are excluded explicitly (no run_points means no independent

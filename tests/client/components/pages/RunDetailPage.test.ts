@@ -317,6 +317,22 @@ describe("RunDetailPage", () => {
     expect(backSpy).not.toHaveBeenCalled();
   });
 
+  it("a failed reload of rank data after a successful delete still goes back, with no delete error", async () => {
+    loadDetailMock.mockResolvedValue(makeDetail());
+    deleteRunMock.mockResolvedValue(undefined);
+    useToast().toasts.splice(0);
+    const { wrapper, router } = await mountAtRun("run-1");
+    const backSpy = vi.spyOn(router, "back");
+    vi.mocked(runRankStore.loadRanks).mockRejectedValueOnce(new Error("network"));
+
+    await wrapper.find(".delete-btn").trigger("click");
+    await wrapper.find(".delete-btn").trigger("click");
+    await flushPromises();
+
+    expect(backSpy).toHaveBeenCalledOnce();
+    expect(useToast().toasts).toHaveLength(0);
+  });
+
   it("shows a 'save as route' action only for a GPS run, and opens the wizard seeded from its points", async () => {
     const points = Array.from({ length: 45 }, (_, i) => ({
       idx: i,
