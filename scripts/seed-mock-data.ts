@@ -46,7 +46,7 @@ import { DEV_OWNER_PASSWORD } from "./lib/devOwner.mjs";
 
 import { setUserPassword } from "../packages/server/src/repositories/authRepository.js";
 import { hashPassword } from "../packages/server/src/lib/passwords.js";
-import { writeJsonSetting } from "../packages/server/src/repositories/settingsRepository.js";
+import { SETTING_KEYS, writeSetting } from "../packages/server/src/repositories/settingsRepository.js";
 import { upsertBodyweightLog } from "../packages/server/src/repositories/bodyweightRepository.js";
 import { insertCustomExercise } from "../packages/server/src/repositories/exerciseRepository.js";
 import { insertRoutine, insertRoutineExercises, type RoutineExerciseInput } from "../packages/server/src/repositories/routineRepository.js";
@@ -56,7 +56,7 @@ import { insertPlannedRoute, insertPlannedRoutePoints } from "../packages/server
 import { applySyncBatch, type SyncItem } from "../packages/server/src/services/syncService.js";
 import { rebuildAllHistory } from "../packages/server/src/services/historyRebuildService.js";
 import { recomputeRunRank } from "../packages/server/src/services/runRankService.js";
-import type { GymSetup } from "../packages/server/src/routes/settings.js";
+import type { GymSetup } from "@liftr/shared";
 import {
   cardioActivity,
   computeRunPlausibility,
@@ -108,7 +108,7 @@ async function ensureCatalog(db: LiftrDb) {
 }
 
 async function seedProfile(db: LiftrDb) {
-  await writeJsonSetting(db, USER_ID, "profile", {
+  await writeSetting(db, USER_ID, SETTING_KEYS.profile, {
     sex: "male",
     birthYear: 1994,
     experienceLevel: "intermediate",
@@ -120,7 +120,7 @@ async function seedProfile(db: LiftrDb) {
   // back-squat/overhead-press need "rack", pullup/chinup need "pullup-bar", dip needs "dip-bars".
   // Omitting any of these makes "Nur machbare Übungen" hide exercises the seeded user actually
   // has real logged history for (see UX-11).
-  await writeJsonSetting(db, USER_ID, "ownedEquipment", [
+  await writeSetting(db, USER_ID, SETTING_KEYS.ownedEquipment, [
     "barbell",
     "dumbbell",
     "bodyweight",
@@ -143,7 +143,7 @@ async function seedProfile(db: LiftrDb) {
       { weightKg: 1.25, count: 2 },
     ],
   };
-  await writeJsonSetting(db, USER_ID, "gymSetup", gymSetup);
+  await writeSetting(db, USER_ID, SETTING_KEYS.gymSetup, gymSetup);
 
   // A gently rising trend over the last month, logged every ~3 days (not daily: realistic).
   const start = 80.5;

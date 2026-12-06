@@ -26,9 +26,8 @@ import {
   findMusclesBySlugs,
   findPrimaryExerciseMusclesForMuscles,
 } from "../repositories/routineSuggestionRepository.js";
-import { readJsonSetting } from "../repositories/settingsRepository.js";
+import { readSetting, SETTING_KEYS } from "../repositories/settingsRepository.js";
 import { getCurrentBodyweightKg, getUserSex } from "./rankService.js";
-import type { Profile } from "../routes/settings.js";
 
 function toSubstituteCandidate(row: {
   exercise: { id: string; movementPattern: string; requiredEquipment: string; isCustom: boolean };
@@ -84,8 +83,8 @@ export interface SuggestedExercise {
  *  user to review/edit before actually saving, same as any other draft in that flow. */
 export async function suggestExercisesForMuscles(db: LiftrDb, userId: string, input: SuggestExercisesInput): Promise<SuggestedExercise[]> {
   const [storedEquipment, storedProfile] = await Promise.all([
-    input.ownedEquipment ? null : readJsonSetting<string[]>(db, userId, "ownedEquipment"),
-    input.experienceLevel ? null : readJsonSetting<Profile>(db, userId, "profile"),
+    input.ownedEquipment ? null : readSetting(db, userId, SETTING_KEYS.ownedEquipment),
+    input.experienceLevel ? null : readSetting(db, userId, SETTING_KEYS.profile),
   ]);
   const ownedEquipment = input.ownedEquipment ?? storedEquipment;
   const experienceLevel: ExperienceLevel = input.experienceLevel ?? storedProfile?.experienceLevel ?? "beginner";
@@ -218,6 +217,6 @@ export async function recommendForChosenExercises(
   exerciseIds: string[],
   experienceLevel?: ExperienceLevel,
 ): Promise<SuggestedExercise[]> {
-  const resolvedLevel = experienceLevel ?? (await readJsonSetting<Profile>(db, userId, "profile"))?.experienceLevel ?? "beginner";
+  const resolvedLevel = experienceLevel ?? (await readSetting(db, userId, SETTING_KEYS.profile))?.experienceLevel ?? "beginner";
   return recommendForExercises(db, userId, exerciseIds, resolvedLevel);
 }

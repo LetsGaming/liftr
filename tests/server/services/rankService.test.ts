@@ -2,7 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { bodyweightLogs, OWNER_USER_ID, prs, ranks, rankEvents, sets, standards, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import { ordinal, type Tier } from "@liftr/shared";
-import { writeJsonSetting } from "~server/repositories/settingsRepository.js";
+import { writeSetting } from "~server/repositories/settingsRepository.js";
 import { bandOn } from "~server/services/rankAlgorithm.js";
 import { computeRankEventsByWeekday, getCurrentBodyweightKg, getUserSex, recomputeRankForExercise } from "~server/services/rankService.js";
 import { createTestDb, insertTestExercise } from "../helpers/testDb.js";
@@ -131,7 +131,7 @@ describe("recomputeRankForExercise", () => {
     // recovery-gain throttle correctly does not engage even though this is a same-day recompute;
     // only a genuine backlog (current sitting below the OLD peak) should throttle the climb (see
     // the dedicated decay/recovery tests below for that case).
-    await writeJsonSetting(db, OWNER_USER_ID, "profile", { sex: "female" });
+    await writeSetting(db, OWNER_USER_ID, "profile", { sex: "female" });
     const femaleResult = await recomputeRankForExercise(db, OWNER_USER_ID, ex.id);
     const femaleRow = await db.query.ranks.findFirst({ where: eq(ranks.exerciseId, ex.id) });
     expect(femaleRow!.peakTier).toBe("athlete");
@@ -603,7 +603,7 @@ describe("getUserSex", () => {
   });
 
   it("reads the stored profile's sex once set", async () => {
-    await writeJsonSetting(db, OWNER_USER_ID, "profile", { sex: "female" });
+    await writeSetting(db, OWNER_USER_ID, "profile", { sex: "female" });
     expect(await getUserSex(db, OWNER_USER_ID)).toBe("female");
   });
 });

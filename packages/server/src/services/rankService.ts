@@ -50,14 +50,13 @@ import {
   insertRankEvent,
   upsertRank,
 } from "../repositories/rankRepository.js";
-import { readJsonSetting } from "../repositories/settingsRepository.js";
-import type { Profile } from "../routes/settings.js";
+import { readSetting, SETTING_KEYS } from "../repositories/settingsRepository.js";
 
 /** No bodyweight-tracking UI exists yet: fall back to a configurable default. */
 const FALLBACK_BODYWEIGHT_KG = 75;
 
 function fallbackBodyweightKg(db: DbClient, userId: string): number {
-  const defaultKg = readJsonSetting<number>(db, userId, "defaultBodyweightKg");
+  const defaultKg = readSetting(db, userId, SETTING_KEYS.defaultBodyweightKg);
   return defaultKg != null ? Number(defaultKg) : FALLBACK_BODYWEIGHT_KG;
 }
 
@@ -83,7 +82,7 @@ function bodyweightKgByDay(db: DbClient, userId: string): (day: Date) => number 
  * silently guessing.
  */
 export function getUserSex(db: DbClient, userId: string): "male" | "female" {
-  const profile = readJsonSetting<Profile>(db, userId, "profile");
+  const profile = readSetting(db, userId, SETTING_KEYS.profile);
   return profile?.sex ?? "male";
 }
 

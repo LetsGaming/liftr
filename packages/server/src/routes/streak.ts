@@ -2,9 +2,8 @@ import { z } from "zod";
 import { computeStreak, creditedDay, localDateSchema, utcDateString } from "@liftr/shared";
 import type { AppDb } from "../db.js";
 import { findAllStreakDates } from "../repositories/streakRepository.js";
-import { readJsonSetting } from "../repositories/settingsRepository.js";
+import { readSetting, SETTING_KEYS } from "../repositories/settingsRepository.js";
 import type { ZodFastifyInstance } from "../types.js";
-import type { Profile } from "./settings.js";
 
 const streakQuery = z.object({ date: localDateSchema });
 const streakResponse = z.object({ streak: z.number(), tokensRemaining: z.number() });
@@ -16,7 +15,7 @@ export function registerStreakRoutes(app: ZodFastifyInstance, db: AppDb) {
   app.get("/api/streak", { schema: { querystring: streakQuery, response: { 200: streakResponse } } }, async (req) => {
     const [dates, profile] = await Promise.all([
       findAllStreakDates(db, req.userId),
-      readJsonSetting<Profile>(db, req.userId, "profile"),
+      readSetting(db, req.userId, SETTING_KEYS.profile),
     ]);
     const now = new Date();
     const stated = req.query.date;

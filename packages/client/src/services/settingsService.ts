@@ -1,15 +1,8 @@
-import { localDateString } from "@liftr/shared";
+import { localDateString, type BarWeights, type ExperienceLevel, type GymSetup, type PlateInventoryEntry, type Profile } from "@liftr/shared";
 import { api } from "../lib/api";
 import { getWithCopy, writeThroughCopy } from "../lib/offlineCopy";
 
-export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
-
-export interface Profile {
-  sex?: "male" | "female";
-  birthYear?: number;
-  experienceLevel?: ExperienceLevel;
-  workoutsPerWeek?: number;
-}
+export type { BarWeights, ExperienceLevel, GymSetup, PlateInventoryEntry, Profile };
 
 export interface ProfileInput extends Profile {
   /** Write-only: also upserts today's bodyweightLogs entry server-side: see server's routes/settings.ts. */
@@ -37,27 +30,6 @@ export async function getOwnedEquipment(): Promise<string[] | null> {
 
 export function saveOwnedEquipment(equipment: string[]): Promise<{ equipment: string[] }> {
   return writeThroughCopy(EQUIPMENT_PATH, () => api.put<{ equipment: string[] }>(EQUIPMENT_PATH, { equipment }));
-}
-
-export interface PlateInventoryEntry {
-  weightKg: number;
-  count: number;
-}
-
-/** One empty-bar weight per bar-family equipment type: a barbell, EZ-bar, trap-bar, and an
- *  adjustable-dumbbell handle each have a different typical empty weight. All optional:
- *  SetEntry.vue falls back to @liftr/shared's DEFAULT_BAR_WEIGHT_KG for whichever type isn't
- *  configured. */
-export interface BarWeights {
-  barbell?: number;
-  "ez-bar"?: number;
-  "trap-bar"?: number;
-  dumbbell?: number;
-}
-
-export interface GymSetup {
-  barWeights: BarWeights;
-  plates: PlateInventoryEntry[];
 }
 
 export function getGymSetup(): Promise<GymSetup | null> {

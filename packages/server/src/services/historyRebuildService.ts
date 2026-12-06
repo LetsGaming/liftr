@@ -50,7 +50,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { backupInChild } from "../lib/backupInChild.js";
 import type { DbClient } from "../repositories/dbClient.js";
 import { findAllStreakDates } from "../repositories/streakRepository.js";
-import { readJsonSetting } from "../repositories/settingsRepository.js";
+import { readSetting, SETTING_KEYS } from "../repositories/settingsRepository.js";
 import { getUserSex, rebuildExerciseInTransaction } from "./rankService.js";
 import { loadBucket, rebuildRunBucketInTransaction } from "./runRankService.js";
 
@@ -367,7 +367,7 @@ export function recalculateConsistencyBonuses(tx: DbClient, userId: string): num
       .all()
       .map((row) => row.date),
   );
-  const perWeek = readJsonSetting<{ workoutsPerWeek?: number }>(tx, userId, "profile")?.workoutsPerWeek;
+  const perWeek = readSetting(tx, userId, SETTING_KEYS.profile)?.workoutsPerWeek;
   const finished = tx
     .select({ id: workouts.id, endedAt: workouts.endedAt, bonus: workouts.consistencyBonusXp })
     .from(workouts)

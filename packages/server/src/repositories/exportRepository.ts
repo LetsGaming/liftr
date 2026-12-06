@@ -23,6 +23,7 @@ import {
   workouts,
   type LiftrDb,
 } from "@liftr/db";
+import { EXPORTABLE_SETTING_KEYS } from "@liftr/shared";
 import { and, asc, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
@@ -402,10 +403,8 @@ export function exportStreaks(db: LiftrDb, userId: string) {
     .all();
 }
 
-/** Only these keys leave the server. A settings key not listed here is never exported, so a
- *  future key that holds something private stays out until someone decides it may go. */
-const EXPORTABLE_SETTING_KEYS = ["profile", "ownedEquipment", "gymSetup"] as const;
-
+/** Only the keys that SETTING_DEFINITIONS marks exportable leave the server, so a future key that
+ *  holds something private stays out until someone decides it may go. */
 export function exportSettings(db: LiftrDb, userId: string): Record<string, unknown> {
   const rows = db
     .select({ key: settings.key, value: settings.value })

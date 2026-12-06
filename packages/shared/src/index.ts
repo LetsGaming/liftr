@@ -29,6 +29,7 @@ export * from "./rank/tiers.js";
 export * from "./rank/defaultStandards.js";
 export * from "./rank/runStandards.js";
 export * from "./share/layout.js";
+export * from "./settings/settings.js";
 export * from "./streak/day.js";
 export * from "./streak/streak.js";
 export * from "./sync/contract.js";

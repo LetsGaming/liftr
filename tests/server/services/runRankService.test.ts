@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { OWNER_USER_ID, runPrs, runStandards, syncCardioStandards, type LiftrDb } from "@liftr/db";
 import { buildCardioStandards } from "@liftr/shared";
-import { writeJsonSetting } from "~server/repositories/settingsRepository.js";
+import { writeSetting } from "~server/repositories/settingsRepository.js";
 import { insertRun, insertRunPoints, type NewRun } from "~server/repositories/runRepository.js";
 import { findRunRankByBucket, findAllRunRanks } from "~server/repositories/runRankRepository.js";
 import { recomputeAllCardioRanks, recomputeRunRank } from "~server/services/runRankService.js";
@@ -226,7 +226,7 @@ describe("recomputeRunRank", () => {
     const maleResult = await recomputeRunRank(db, OWNER_USER_ID, "5k", "run");
     expect(maleResult!.tier).toBe("apprentice"); // below the male athlete threshold of 50
 
-    await writeJsonSetting(db, OWNER_USER_ID, "profile", { sex: "female" });
+    await writeSetting(db, OWNER_USER_ID, "profile", { sex: "female" });
     const femaleResult = await recomputeRunRank(db, OWNER_USER_ID, "5k", "run");
     expect(femaleResult!.tier).toBe("athlete"); // 3.333 clears the female athlete threshold of 3.0
   });

@@ -25,9 +25,8 @@ import { findAllRanks } from "../repositories/rankRepository.js";
 import { findAllSetsForXp } from "../repositories/xpRepository.js";
 import { creditStreak, findAllStreakDates } from "../repositories/streakRepository.js";
 import { findRoutineById } from "../repositories/routineRepository.js";
-import { readJsonSetting } from "../repositories/settingsRepository.js";
+import { readSetting, SETTING_KEYS } from "../repositories/settingsRepository.js";
 import { advanceMesocycleInTransaction } from "./mesocycleService.js";
-import type { Profile } from "../routes/settings.js";
 import {
   findPreviousFinishedWorkout,
   findPrimaryMuscleSlugsForWorkout,
@@ -276,7 +275,7 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
   // route) as "today" so a delayed/replayed sync flush computes the same streak the user actually
   // earned on the day they finished, not whatever day the batch happens to reach the server.
   const streakDates = findAllStreakDates(tx, userId);
-  const profile = readJsonSetting<Profile>(tx, userId, "profile");
+  const profile = readSetting(tx, userId, SETTING_KEYS.profile);
   const streakDays = computeStreak(streakDates, new Date(`${dateStr}T12:00:00Z`), profile?.workoutsPerWeek).streak;
   const consistencyBonusXp = computeConsistencyBonus(streakDays);
 
