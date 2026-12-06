@@ -135,6 +135,8 @@ export async function startDevSession({ id, verbose, fresh, loggedout }, log, { 
     LIFTR_DB_PATH: dbPath,
     LIFTR_IMAGES_DIR: sharedImagesDir,
   };
+  // CI-only switch: an inherited value would seed without equipment data and poison the seed cache.
+  delete env.LIFTR_SEED_OFFLINE;
   // Muted by default (see app.ts): a dev/seed session otherwise logs a line per request for
   // every asset/API call the dashboard makes, bloating logDir for no real benefit. --verbose
   // restores full request logging when actually debugging server behavior.

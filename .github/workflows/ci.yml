@@ -11,6 +11,16 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
+# Only runs started by this workflow's own push and pull_request triggers cancel the superseded run.
+# When release.yml calls this file, github.workflow is "Release": the group is then unique per run and
+# nothing is cancelled.
+concurrency:
+  group: ${{ github.workflow == 'CI' && format('ci-{0}', github.ref) || format('ci-called-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.workflow == 'CI' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest

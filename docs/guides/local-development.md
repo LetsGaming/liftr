@@ -300,7 +300,7 @@ uploaded, to see the prompt that offers to save it.
 
 `.github/workflows/ci.yml` runs on every push to main or master and on every pull request. The
 `check` job runs, in order: `pnpm typecheck` (all packages, the tests and `scripts/`, through
-`scripts/tsconfig.json`), `pnpm lint`, `pnpm i18n:check`, `pnpm test`, the build of every package,
+`scripts/tsconfig.json`), `pnpm i18n:check`, `pnpm lint`, `pnpm test`, the build of every package,
 a seed of a temporary database and a boot of the compiled server. The seed runs
 `scripts/seed-mock-data.ts` with `LIFTR_SEED_OFFLINE=1`, so it needs no network. The
 `android-debug` job syncs the web assets, runs `./gradlew assembleDebug testDebugUnitTest` and so
