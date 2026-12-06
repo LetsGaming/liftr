@@ -137,3 +137,18 @@ To move an action to a newer release:
    `grep -rn "<owner>/<repo>@" .github/workflows`.
 3. Read the release notes of the action for changed inputs or permissions.
 4. Rehearse with "Run workflow" on `Release` (see step 4) before you tag.
+
+## 10. Dependency policy and held versions
+
+Checked on 2026-12-06. pnpm applies its release age rule when it resolves a version, so a package
+younger than the configured age is not installed. Never add an exclusion to get around it. Run
+`pnpm outdated` and `pnpm audit` before each release. A held major version below has a reason and an
+unblock condition; remove the entry when the hold ends.
+
+| Package | Held at | Latest | Why | Unblocked when |
+| --- | --- | --- | --- | --- |
+| `typescript` | 5.9.x | 7.x | `typescript-eslint` 8.74 (`@typescript-eslint/parser` and `eslint-plugin`) declare the peer range `typescript >=4.8.4 <6.1.0`. TypeScript 7 is the native port: the `typescript` package ships `tsc` only, and `vue-tsc` and the Vue language tooling need the JavaScript compiler API. | `typescript-eslint` and `vue-tsc` support TypeScript 7, and `pnpm typecheck`, `pnpm lint` and `pnpm build` pass with it. |
+| `jsdom` | 30.x | 31.x | 31 needs Node 22.22.2 or later 22, 24.15 or later 24, or Node 26 and later. The repo allows Node `>=22.22.2`, so a contributor on 24.14 would get a broken test environment. CI uses Node 26. | The `engines` floor in `package.json` rises to a Node version that jsdom 31 supports. |
+
+`vitest` is on 5.x. Version 5 clears mock call history before each test (`clearMocks` defaults to
+`true`), and `environmentMatchGlobs` is gone: `vitest.config.ts` uses a `node` and a `jsdom` project instead.

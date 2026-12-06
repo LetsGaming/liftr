@@ -46,8 +46,8 @@ import {
 
 describe("idb", () => {
   // Runs first so it's the call that actually triggers getDb()'s openDB(): every function under
-  // test shares one memoized connection, so this also anchors the "opened only once" assertion
-  // at the bottom of this file.
+  // test shares one memoized connection, so the memoization test at the bottom of this file
+  // expects no further openDB() call (call history is cleared before each test).
   it("opens the 'liftr' database at version 1 and creates both object stores on upgrade", async () => {
     await enqueueOutboxItem({ clientId: "c1", type: "log_set", payload: { reps: 5 } as never, queuedAt: 1 });
 
@@ -140,7 +140,8 @@ describe("idb", () => {
     expect(txDeleteMock).toHaveBeenCalledWith("activeWorkout", "current");
   });
 
-  it("memoizes the db connection: every operation above shares a single openDB() call", () => {
-    expect(openDBMock).toHaveBeenCalledTimes(1);
+  it("memoizes the db connection: later operations do not call openDB() again", async () => {
+    await clearActiveWorkout("");
+    expect(openDBMock).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vueI18n from "@intlify/unplugin-vue-i18n/vite";
 import vue from "@vitejs/plugin-vue";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 // All packages' tests live under tests/<package>/..., mirroring packages/<package>/src/...
 // (see tests/README.md). Node-only packages (server, ingest) have no public "exports" map for
@@ -14,6 +14,8 @@ import { defineConfig } from "vitest/config";
 const testDbDir = path.join(tmpdir(), `liftr-vitest-${process.pid}`);
 const testDbPath = path.join(testDbDir, "liftr.db");
 process.env.LIFTR_VITEST_DB_DIR = testDbDir;
+
+const jsdomDirs = ["tests/client/components/**/*.{test,spec}.ts", "tests/client/pages/**/*.{test,spec}.ts", "tests/client/health/**/*.{test,spec}.ts"];
 
 export default defineConfig({
   // tests/client/helpers/mountWithProviders.ts imports ~client/i18n, which imports
@@ -119,16 +121,15 @@ export default defineConfig({
     testTimeout: 15_000,
     globalSetup: ["tests/globalSetup.ts"],
     setupFiles: ["tests/setupTestDatabaseGuard.ts"],
-    include: ["tests/**/*.{test,spec}.ts"],
     environment: "node",
     // Node 25 and later enable Web Storage by default. Its globals stop jsdom's localStorage from
     // being installed in the test environment.
-    poolOptions: { forks: { execArgv: ["--no-experimental-webstorage"] } },
-    environmentMatchGlobs: [
-      ["tests/client/components/**", "jsdom"],
-      ["tests/client/pages/**", "jsdom"],
-      // healthConnect.test.ts uses localStorage directly (lastCheck persistence).
-      ["tests/client/health/**", "jsdom"],
+    execArgv: ["--no-experimental-webstorage"],
+    // Each file runs in the environment of its project. A `// @vitest-environment` docblock in a file
+    // still wins over the project. healthConnect.test.ts uses localStorage directly (lastCheck persistence).
+    projects: [
+      { test: { name: "node", include: ["tests/**/*.{test,spec}.ts"], exclude: [...jsdomDirs, ...configDefaults.exclude] } },
+      { test: { name: "jsdom", include: [...jsdomDirs], environment: "jsdom" } },
     ],
   },
 });

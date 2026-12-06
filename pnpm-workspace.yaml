@@ -4,14 +4,9 @@ overrides:
   # Security advisories. Parents still ask for the vulnerable version.
   fast-uri: "^3.1.9"
   "tar@<8": "^8.1.0"
-  "tinypool@<2.1.2": "^2.1.2"
   "minimatch@>=10 <11.0.8": "^11.0.10"
   "glob@>=11 <14.0.6": "^14.0.6"
   "@esbuild-kit/core-utils>esbuild": "^0.25.0"
-  # vitest 3 accepts Vite 5, which has open advisories.
-  "vitest>vite": "^7.3.8"
-  "vite-node>vite": "^7.3.8"
-  "@vitest/mocker>vite": "^7.3.8"
 allowBuilds:
   better-sqlite3: true
   esbuild: true
