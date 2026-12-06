@@ -93,7 +93,7 @@ function formatValue(kind: string, value: number): string {
   // 126.66666666666667), which rendered here unrounded as "126.66666666666667 kg". Round to a
   // whole kg, matching the convention already used for e1rm everywhere else it's displayed
   // (ExerciseInfoPanel.vue's `Math.round(bestE1rm)`, ProgressChart.vue's `Math.round(...)`).
-  return `${Math.round(value)} kg`;
+  return `${formatNumber(value)} kg`;
 }
 </script>
 

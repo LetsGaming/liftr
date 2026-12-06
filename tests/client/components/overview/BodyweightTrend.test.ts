@@ -16,7 +16,7 @@ describe("BodyweightTrend", () => {
     });
 
     expect(wrapper.find(".bw-trend").exists()).toBe(true);
-    expect(wrapper.text()).toContain("80.0 kg");
+    expect(wrapper.text()).toContain("80,0 kg");
     expect(wrapper.text()).toContain("stabil");
     expect(wrapper.text()).toContain("0 Tage");
     // a single point can't draw a polyline

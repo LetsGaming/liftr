@@ -5,7 +5,7 @@
  * exists yet, since it's still useful to exercise the loop on a fresh install before you've
  * built anything.
  */
-import { formatNumber } from "../lib/format";
+import { formatDecimal, formatNumber } from "../lib/format";
 import BasePage from "../components/patterns/BasePage.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -355,8 +355,8 @@ const nextExercisePreview = computed(() => {
   const next = store.exercises[store.currentExerciseIndex + 1];
   if (!next) return undefined;
   const firstSet = next.sets[0];
-  const w = firstSet?.weightKg != null ? Math.round(firstSet.weightKg * 100) / 100 : null;
-  const summary = firstSet ? `${w != null ? `${w} kg × ` : ""}${firstSet.reps}` : null;
+  const w = firstSet?.weightKg != null ? firstSet.weightKg : null;
+  const summary = firstSet ? `${w != null ? `${formatDecimal(w)} kg × ` : ""}${firstSet.reps}` : null;
   return { name: next.name, summary };
 });
 
@@ -518,8 +518,8 @@ const WORKOUT_RUNS_TABS = computed(() => [
           </p>
           <ul v-if="!routineUpdated" class="beat-list">
             <li v-for="(b, i) in routineBeats" :key="i">
-              {{ b.name }}: {{ b.loggedWeightKg != null ? `${b.loggedWeightKg} kg × ` : "" }}{{ b.loggedReps }} {{ t("workout.insteadOf") }}
-              {{ b.targetWeightKg != null ? `${b.targetWeightKg} kg × ` : "" }}{{ b.targetReps }}
+              {{ b.name }}: {{ b.loggedWeightKg != null ? `${formatDecimal(b.loggedWeightKg)} kg × ` : "" }}{{ b.loggedReps }} {{ t("workout.insteadOf") }}
+              {{ b.targetWeightKg != null ? `${formatDecimal(b.targetWeightKg)} kg × ` : "" }}{{ b.targetReps }}
             </li>
           </ul>
           <p v-if="routineUpdated" class="beat-done"><AppIcon name="check" /> {{ t("workout.beatRoutineUpdated") }}</p>
@@ -674,7 +674,7 @@ const WORKOUT_RUNS_TABS = computed(() => [
         <p class="last-ref" :class="{ 'last-ref-hidden': store.currentSet?.prevWeightKg == null && !store.currentSet?.prevReps }">
           {{ t("workout.lastTime") }}
           <b>
-            <template v-if="store.currentSet?.prevWeightKg != null">{{ Math.round(store.currentSet.prevWeightKg * 100) / 100 }} kg × </template>
+            <template v-if="store.currentSet?.prevWeightKg != null">{{ formatDecimal(store.currentSet.prevWeightKg) }} kg × </template>
             {{ store.currentSet?.prevReps }} {{ t("workout.repsAbbr") }}
           </b>
         </p>
@@ -717,10 +717,10 @@ const WORKOUT_RUNS_TABS = computed(() => [
             <span v-else class="sn"><AppIcon name="check" /></span>
             <span>
               <template v-if="s.logged">
-                <template v-if="s.weightKg != null">{{ Math.round(s.weightKg * 100) / 100 }} kg · </template>{{ s.reps }} {{ t("workout.repsAbbr") }}
+                <template v-if="s.weightKg != null">{{ formatDecimal(s.weightKg) }} kg · </template>{{ s.reps }} {{ t("workout.repsAbbr") }}
               </template>
               <template v-else-if="s.kind !== 'normal'">
-                <template v-if="s.weightKg != null">{{ Math.round(s.weightKg * 100) / 100 }} kg · </template>{{ s.reps }} {{ t("workout.repsAbbr") }} ({{ kindLabel(s.kind) }})
+                <template v-if="s.weightKg != null">{{ formatDecimal(s.weightKg) }} kg · </template>{{ s.reps }} {{ t("workout.repsAbbr") }} ({{ kindLabel(s.kind) }})
               </template>
               <template v-else>{{ t("workout.setOpen") }}</template>
             </span>

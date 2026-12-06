@@ -180,7 +180,7 @@ describe("RunDetailPage", () => {
     loadDetailMock.mockResolvedValue(makeDetail());
     const { wrapper } = await mountAtRun();
 
-    expect(wrapper.text()).toContain("5.23 km");
+    expect(wrapper.text()).toContain("5,23 km");
     expect(wrapper.text()).toContain("27 min"); // round(1620/60)
     expect(wrapper.text()).toContain("5:10/km"); // round(310) -> 5:10
     expect(wrapper.text()).toContain("152 bpm"); // Math.round(152.4)

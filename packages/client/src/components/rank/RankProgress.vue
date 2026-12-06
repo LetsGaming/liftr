@@ -10,6 +10,7 @@
  * mid-session); on the Ränge grid and in the finish sequence it animates whenever the
  * underlying data actually updates.
  */
+import { formatDecimal } from "../../lib/format";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { MAX_ORDINAL, ordinal, type Division, type Tier } from "@liftr/shared";
@@ -111,7 +112,7 @@ const nextChips = computed<string[]>(() => {
   // a dead end. A real next target still renders normally below.
   if (props.nextTargetReps == null) return [t("rank.progress.topOfStandards")];
   const reps = t("rank.progress.repsSuffix", { n: wholeReps(props.nextTargetReps) });
-  return props.nextTargetWeightKg != null ? [`${props.nextTargetWeightKg} kg`, reps] : [reps];
+  return props.nextTargetWeightKg != null ? [`${formatDecimal(props.nextTargetWeightKg)} kg`, reps] : [reps];
 });
 
 /** hero variant only: the same next-target data as `nextChips` above, but as separate labeled
@@ -131,7 +132,7 @@ const heroFields = computed<HeroField[]>(() => {
   if (props.nextTargetReps == null) return [{ label: targetLabel, value: t("rank.progress.topOfStandards"), filled: false }];
   const fields: HeroField[] = [];
   if (props.nextTargetWeightKg != null)
-    fields.push({ label: t("rank.progress.heroWeightFieldLabel"), value: String(props.nextTargetWeightKg), filled: false });
+    fields.push({ label: t("rank.progress.heroWeightFieldLabel"), value: formatDecimal(props.nextTargetWeightKg), filled: false });
   fields.push({ label: t("rank.progress.heroRepsFieldLabel"), value: String(wholeReps(props.nextTargetReps)), filled: true });
   return fields;
 });

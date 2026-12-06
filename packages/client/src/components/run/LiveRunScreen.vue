@@ -18,7 +18,7 @@ import { liveRunScreenClosed, liveRunScreenOpened } from "../../composables/useL
 import { useRunsStore } from "../../stores/runsStore";
 import { runUploadErrorMessage } from "../../lib/errorMessages";
 import { useToast } from "../../composables/useToast";
-import { formatClockLong, formatDistanceKm, formatPace } from "../../lib/format";
+import { formatClockLong, formatDateTimeStyle, formatDistanceKm, formatPace } from "../../lib/format";
 import type { PlannedRoute } from "../../services/plannedRouteService";
 import type { RunSummary } from "../../services/runService";
 
@@ -29,7 +29,7 @@ const props = defineProps<{
   restoreOnly?: boolean;
 }>();
 const emit = defineEmits<{ finished: [run: RunSummary]; close: [] }>();
-const { t, locale } = useI18n();
+const { t } = useI18n();
 
 const runsStore = useRunsStore();
 const { toast } = useToast();
@@ -42,7 +42,7 @@ const title = computed(() => {
 });
 const startedAt = computed(() =>
   live.session.value
-    ? new Date(live.session.value.startedAtMs).toLocaleString(locale.value, { dateStyle: "short", timeStyle: "short" })
+    ? formatDateTimeStyle(live.session.value.startedAtMs, "short", "short")
     : "",
 );
 

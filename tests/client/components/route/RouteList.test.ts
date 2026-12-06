@@ -132,8 +132,8 @@ describe("RouteList", () => {
     const cards = wrapper.findAll(".card");
     expect(cards).toHaveLength(2);
     expect(cards[0]!.find(".card-name").text()).toBe("Tempelhof-Runde");
-    expect(cards[0]!.find(".card-meta").text()).toBe("6.40 km · 34 hm");
-    expect(cards[1]!.find(".card-meta").text()).toBe("1.00 km ≈ · Höhe unbekannt");
+    expect(cards[0]!.find(".card-meta").text()).toBe("6,40 km · 34 hm");
+    expect(cards[1]!.find(".card-meta").text()).toBe("1,00 km ≈ · Höhe unbekannt");
   });
 
   it("opens the route detail screen on card click, not on Starten/menu clicks", async () => {

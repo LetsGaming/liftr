@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatFixed } from "../../lib/format";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../base/AppIcon.vue";
@@ -119,7 +120,7 @@ function editFromMenu(route: PlannedRoute) {
         <RouteThumbnail :points="route.polyline" :approximate="route.geometrySource === 'straight'" />
 
         <template #meta>
-          {{ (route.distanceM / 1000).toFixed(2) }} km{{ route.geometrySource === "straight" ? " ≈" : "" }} ·
+          {{ formatFixed(route.distanceM / 1000, 2) }} km{{ route.geometrySource === "straight" ? " ≈" : "" }} ·
           {{ route.elevationGainM != null ? Math.round(route.elevationGainM) + " hm" : t("routeOverviewPage.elevationUnknown") }}
         </template>
 

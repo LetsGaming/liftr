@@ -3,6 +3,7 @@
  * Offers to take up an unsaved live run again, after an app restart or a closed run screen. The
  * run screen is loaded on demand, so that this prompt keeps the map out of the first bundle.
  */
+import { formatDateTimeStyle } from "../../lib/format";
 import { computed, defineAsyncComponent, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
@@ -19,7 +20,7 @@ const LiveRunScreen = defineAsyncComponent(() =>
   }),
 );
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const router = useRouter();
 const { unsaved, refresh } = useLiveRunRecovery();
 
@@ -31,7 +32,7 @@ const prompt = computed(() => (unsaved.value?.session.clientId === postponed.val
 const message = computed(() => {
   if (!prompt.value) return "";
   if (prompt.value.recording) return t("run.recovery.recording");
-  const date = new Date(prompt.value.session.startedAtMs).toLocaleString(locale.value, { dateStyle: "short", timeStyle: "short" });
+  const date = formatDateTimeStyle(prompt.value.session.startedAtMs, "short", "short");
   return t("run.recovery.unsaved", { date });
 });
 

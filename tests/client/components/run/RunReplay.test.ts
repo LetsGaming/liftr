@@ -140,7 +140,7 @@ describe("RunReplay", () => {
     expect(speedReadout.find(".tnum").text()).toBe("–"); // playhead at 0 -> no segment yet
 
     await wrapper.find(".scrubber").setValue("50");
-    expect(speedReadout.find(".tnum").text()).toMatch(/^\d+\.\d km\/h$/);
+    expect(speedReadout.find(".tnum").text()).toMatch(/^\d+,\d km\/h$/);
   });
 
   it("clicking a speed button marks it active", async () => {

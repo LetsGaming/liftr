@@ -20,6 +20,7 @@
  * preview (`RouteMapEditor`'s own fallback rendering, previously only used when ORS was
  * unavailable). The one exception is seeding a brand-new route from an already-recorded run.
  */
+import { formatFixed } from "../../lib/format";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { generateLoopWaypoints, pathDistanceM } from "@liftr/shared";
@@ -344,7 +345,7 @@ async function save() {
     <footer class="wizard-foot">
       <div class="wizard-foot-row">
         <div class="stats">
-          <span>{{ (distanceM / 1000).toFixed(2) }} km{{ geometrySource === "straight" ? " ≈" : "" }}</span>
+          <span>{{ formatFixed(distanceM / 1000, 2) }} km{{ geometrySource === "straight" ? " ≈" : "" }}</span>
           <span>{{ elevationGainM != null ? Math.round(elevationGainM) + " hm" : t("routeOverviewPage.elevationUnknown") }}</span>
           <span :class="{ 'stat-warn': userWaypointCount >= maxUserWaypoints - 5 }">
             {{

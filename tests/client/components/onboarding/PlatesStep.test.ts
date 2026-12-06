@@ -30,7 +30,7 @@ describe("PlatesStep", () => {
     expect(rows[0]!.find(".tnum").text()).toContain("20");
     expect(wrapper.text()).toContain("Scheiben pro Größe");
 
-    const sizes = ["25", "20", "15", "10", "5", "2.5", "1.25", "1"];
+    const sizes = ["25", "20", "15", "10", "5", "2,5", "1,25", "1"];
     for (const size of sizes) {
       expect(wrapper.text()).toContain(`${size} kg`);
     }
@@ -113,7 +113,7 @@ describe("PlatesStep", () => {
     const rows = wrapper.findAll(".plate-row");
     expect(rows).toHaveLength(1); // bar row only; no plate-count section for dumbbell-only
     expect(rows[0]!.text()).toContain("Kurzhantel-Griff");
-    expect(rows[0]!.find(".tnum").text()).toContain("2.5");
+    expect(rows[0]!.find(".tnum").text()).toContain("2,5");
     expect(wrapper.text()).not.toContain("Scheiben pro Größe");
 
     await wrapper.find('button[aria-label="Mehr Kurzhantel-Griff"]').trigger("click");

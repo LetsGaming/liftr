@@ -16,7 +16,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useConfirmTap } from "../composables/useConfirmTap";
 import { useExerciseName } from "../composables/useExerciseName";
 import { useToast } from "../composables/useToast";
-import { formatDateLong, formatDurationMinutes, formatNumber } from "../lib/format";
+import { formatDateLong, formatDecimal, formatDurationMinutes, formatNumber } from "../lib/format";
 import { canvasToBlob, drawWorkoutCard, shareOrDownloadBlob } from "../lib/shareCard";
 import AppIcon from "../components/base/AppIcon.vue";
 import BasePage from "../components/patterns/BasePage.vue";
@@ -184,7 +184,7 @@ async function share() {
                   :title="s.isPr ? t('workoutDetailPage.prTitle') : s.isWarmup ? t('workoutDetailPage.warmupTitle') : undefined"
                 >
                   <template v-if="s.isWarmup" #leading><span class="warmup-badge" aria-hidden="true">W</span></template>
-                  <template v-if="s.weightKg != null">{{ s.reps }}×{{ Math.round(s.weightKg * 100) / 100 }}kg</template>
+                  <template v-if="s.weightKg != null">{{ s.reps }}×{{ formatDecimal(s.weightKg) }}kg</template>
                   <template v-else>{{ s.reps }}</template>
                   <span v-if="s.isPr" aria-hidden="true"> <AppIcon name="trophy" /></span>
                 </Chip>

@@ -7,6 +7,7 @@
  * list) and what "starting" means (a choice between live GPS tracking and manual entry, instead
  * of one unconditional start).
  */
+import { formatFixed } from "../lib/format";
 import { localDateString } from "@liftr/shared";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -50,7 +51,7 @@ const { manualDate, manualDistanceKm, manualMinutes, manualError, submitting: lo
 function openManualForm() {
   const r = plannedRoute.value;
   showManualForm.value = true;
-  manualDistanceKm.value = r ? (r.distanceM / 1000).toFixed(2).replace(".", ",") : "";
+  manualDistanceKm.value = r ? formatFixed(r.distanceM / 1000, 2, false) : "";
   manualDate.value = localDateString();
   manualMinutes.value = "";
   manualError.value = null;
@@ -85,7 +86,7 @@ function onLiveRunFinished() {
         <template v-if="plannedRoute">
           <div class="ro-route-stats">
             <span>
-              {{ (plannedRoute.distanceM / 1000).toFixed(2) }} km{{ plannedRoute.geometrySource === "straight" ? t("runsPage.routeBanner.approxSuffix") : "" }}
+              {{ formatFixed(plannedRoute.distanceM / 1000, 2) }} km{{ plannedRoute.geometrySource === "straight" ? t("runsPage.routeBanner.approxSuffix") : "" }}
             </span>
             <span>{{ plannedRoute.elevationGainM != null ? t("routeOverviewPage.elevation", { m: Math.round(plannedRoute.elevationGainM) }) : t("routeOverviewPage.elevationUnknown") }}</span>
             <span>{{ t("routeOverviewPage.waypoints", { n: plannedRoute.waypoints.length }) }}</span>

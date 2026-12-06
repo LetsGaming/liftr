@@ -19,9 +19,30 @@ export function formatNumber(value: number, options: Intl.NumberFormatOptions = 
   return value.toLocaleString(intlTag(), options);
 }
 
+/** Number with up to `maxFractionDigits` decimals and no trailing zeros, e.g. 82.5 -> "82,5" (de).
+ *  For weights and similar values that are whole most of the time. */
+export function formatDecimal(value: number, maxFractionDigits = 2): string {
+  return formatNumber(value, { maximumFractionDigits: maxFractionDigits });
+}
+
+/** Number with exactly `digits` decimals, e.g. 5.2 -> "5,20" (de). `grouping: false` leaves out the
+ *  thousands separator, for text a person edits in an input field. */
+export function formatFixed(value: number, digits: number, grouping = true): string {
+  return formatNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: grouping });
+}
+
 /** Date and time in the active language's default numeric form. */
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString(intlTag());
+}
+
+/** Timestamp (ms) with Intl date and time styles in the active language, e.g. "short"/"short". */
+export function formatDateTimeStyle(
+  ms: number,
+  dateStyle: "short" | "medium",
+  timeStyle: "short",
+): string {
+  return new Date(ms).toLocaleString(intlTag(), { dateStyle, timeStyle });
 }
 
 /** Day and short month, e.g. "16. Sept." (de) or "16 Sept" (en). */
@@ -75,7 +96,7 @@ export function formatDurationMinutes(seconds: number): string {
 /** Speed (km/h) to one decimal, or an em dash when unknown. */
 export function formatSpeedKmh(kmh: number | null): string {
   if (kmh == null) return "–";
-  return `${kmh.toFixed(1)} km/h`;
+  return `${formatFixed(kmh, 1)} km/h`;
 }
 
 /** Short numeric date in the active language, e.g. "16.09.2026" (de) or "16/09/2026" (en). Was reimplemented separately in
@@ -91,5 +112,5 @@ export function formatDateShort(iso: string): string {
  *  screen. */
 export function formatDistanceKm(meters: number | null, decimals = 2): string {
   if (meters == null) return "–";
-  return `${(meters / 1000).toFixed(decimals)} km`;
+  return `${formatFixed(meters / 1000, decimals)} km`;
 }

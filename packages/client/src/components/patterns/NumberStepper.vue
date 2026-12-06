@@ -13,6 +13,7 @@
  * Named `NumberStepper` (not `Stepper`) per the project's multi-word-component-name convention,
  * to avoid colliding with the current/future HTML `<stepper>`-shaped custom elements.
  */
+import { formatDecimal, formatNumber } from "../../lib/format";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { parseNumberInput } from "../../lib/parseNumberInput";
@@ -37,7 +38,7 @@ const props = withDefaults(
   { size: "sm" },
 );
 
-const display = (value: number) => props.formatValue?.(value) ?? String(value);
+const display = (value: number) => props.formatValue?.(value) ?? formatDecimal(value);
 const emit = defineEmits<{ adjust: [delta: 1 | -1]; set: [value: number] }>();
 
 // The label prop is caller-supplied and already translated (e.g. SetEntry.vue passes
@@ -118,7 +119,7 @@ const editing = ref(false);
 const editValue = ref("");
 function startEdit() {
   if (props.size !== "lg") return;
-  editValue.value = String(props.modelValue);
+  editValue.value = formatNumber(props.modelValue, { maximumFractionDigits: 2, useGrouping: false });
   editing.value = true;
 }
 function commitEdit() {

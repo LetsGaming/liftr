@@ -202,7 +202,7 @@ describe("WorkoutDetailPage", () => {
     expect(chips[1]!.text()).toBe("8×60kg");
     expect(chips[1]!.classes()).not.toContain("warmup");
 
-    expect(chips[2]!.text()).toContain("6×62.5kg");
+    expect(chips[2]!.text()).toContain("6×62,5kg");
     expect(chips[2]!.classes()).toContain("pr");
     expect(chips[2]!.attributes("title")).toBe("Persönlicher Rekord");
   });

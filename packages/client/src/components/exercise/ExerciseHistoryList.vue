@@ -7,7 +7,7 @@
  */
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { formatDateLong } from "../../lib/format";
+import { formatDateLong, formatDecimal } from "../../lib/format";
 import EmptyNote from "../base/EmptyNote.vue";
 
 interface HistorySet {
@@ -54,7 +54,7 @@ const groups = computed<DayGroup[]>(() => {
       <ul class="set-rows">
         <li v-for="(s, i) in g.sets" :key="i" class="set-row surface-hybrid" :class="{ warmup: s.isWarmup }">
           <span class="set-value tnum">
-            <template v-if="s.weightKg != null">{{ Math.round(s.weightKg * 100) / 100 }} kg × {{ s.reps }}</template>
+            <template v-if="s.weightKg != null">{{ formatDecimal(s.weightKg) }} kg × {{ s.reps }}</template>
             <template v-else>{{ s.reps }} {{ t("exerciseUi.historyList.repsAbbr") }}</template>
           </span>
           <span v-if="s.isWarmup" class="warmup-marker">{{ t("exerciseUi.historyList.warmupMarker") }}</span>

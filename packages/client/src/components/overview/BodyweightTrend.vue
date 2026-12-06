@@ -3,6 +3,7 @@
  * Bodyweight trend tile. Inline SVG sparkline of the raw log plus an EMA-smoothed trend label
  * from @liftr/shared: no charting library, same rule as ProgressChart.vue.
  */
+import { formatFixed } from "../../lib/format";
 import { computeBodyweightTrend, type BodyweightTrendDirection } from "@liftr/shared";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
@@ -39,7 +40,7 @@ const { points } = useSparklinePoints(
 <template>
   <div v-if="trend" class="bw-trend">
     <div class="tile tnum">
-      {{ trend.emaKg.toFixed(1) }} kg <span class="dot">·</span> {{ t(TREND_LABEL_KEY[trend.trend]) }}
+      {{ formatFixed(trend.emaKg, 1) }} kg <span class="dot">·</span> {{ t(TREND_LABEL_KEY[trend.trend]) }}
       <span class="dot">·</span> {{ t("overview.bodyweightTrend.daysSpan", { n: trend.daysSpan }) }}
     </div>
     <svg v-if="points" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none" class="spark">

@@ -6,6 +6,7 @@
  * always the mannequin, never a text/tag list: this copies the exact existing aggregation
  * pattern verbatim from RoutineList.vue/OverviewPage.vue rather than inventing a new one.
  */
+import { formatDecimal } from "../lib/format";
 import { computed, onMounted, reactive } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -60,13 +61,13 @@ function exerciseDisplayName(exerciseId: string, fallbackSlug: string, fallbackN
 function setSummary(targetSets: { reps: number; weightKg: number | null }[]): string {
   const first = targetSets[0];
   if (!first) return "";
-  const weightPart = first.weightKg != null ? t("routineOverviewPage.setSummaryWeightPart", { weight: first.weightKg }) : "";
+  const weightPart = first.weightKg != null ? t("routineOverviewPage.setSummaryWeightPart", { weight: formatDecimal(first.weightKg) }) : "";
   return t("routineOverviewPage.setSummary", { count: targetSets.length, weightPart, reps: first.reps });
 }
 
 /** Expanded-row detail: one line per planned set, e.g. "Satz 2: 80 kg × 8 Wdh." */
 function setLine(targetSet: { reps: number; weightKg: number | null }, index: number): string {
-  const weightPart = targetSet.weightKg != null ? t("routineOverviewPage.setLineWeightPart", { weight: targetSet.weightKg }) : "";
+  const weightPart = targetSet.weightKg != null ? t("routineOverviewPage.setLineWeightPart", { weight: formatDecimal(targetSet.weightKg) }) : "";
   return t("routineOverviewPage.setLine", { n: index + 1, weightPart, reps: targetSet.reps });
 }
 

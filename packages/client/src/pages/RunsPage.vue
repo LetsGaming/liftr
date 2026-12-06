@@ -3,6 +3,7 @@
 // are the page's primary content, same as saved routines are Workout's. Individual-run browsing
 // (history, replay, delete) lives on OverviewPage.vue's "Letzte Aktivität" now, not here. That's
 // where Workout's own finished-session history lives too, so neither tab duplicates it locally.
+import { formatFixed } from "../lib/format";
 import { localDateString } from "@liftr/shared";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -72,7 +73,7 @@ watch(activeRoute, (route) => {
   if (!route) return;
   showManualForm.value = true;
   manualName.value = route.name;
-  manualDistanceKm.value = (route.distanceM / 1000).toFixed(2).replace(".", ",");
+  manualDistanceKm.value = formatFixed(route.distanceM / 1000, 2, false);
   manualDate.value = localDateString();
   nextTick(() => minutesInputRef.value?.focus());
 });
@@ -148,7 +149,7 @@ const WORKOUT_RUNS_TABS = computed(() => [
 
     <div v-if="activeRoute" class="route-banner panel">
       <span>
-        {{ t("runsPage.routeBanner.prefix") }}{{ activeRoute.name }} · {{ (activeRoute.distanceM / 1000).toFixed(2).replace(".", ",") }} km{{
+        {{ t("runsPage.routeBanner.prefix") }}{{ activeRoute.name }} · {{ formatFixed(activeRoute.distanceM / 1000, 2) }} km{{
           activeRoute.geometrySource === "straight" ? t("runsPage.routeBanner.approxSuffix") : ""
         }}{{
           activeRoute.elevationGainM != null ? t("runsPage.routeBanner.elevationSuffix", { m: Math.round(activeRoute.elevationGainM) }) : ""

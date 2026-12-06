@@ -97,7 +97,7 @@ describe("RankProgress", () => {
 
     const chips = wrapper.findAll(".rp-chip");
     expect(chips).toHaveLength(2);
-    expect(chips[0]!.text()).toBe("82.5 kg");
+    expect(chips[0]!.text()).toBe("82,5 kg");
     expect(chips[0]!.classes()).toContain("outline");
     expect(chips[1]!.text()).toBe("6 Wdh.");
     expect(chips[1]!.classes()).toContain("fill");

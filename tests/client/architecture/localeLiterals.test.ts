@@ -41,4 +41,15 @@ describe("locale literals", () => {
       );
     expect(offenders).toEqual([]);
   });
+
+  it("no toFixed() on a displayed number outside format.ts", () => {
+    // SVG point coordinates are machine output, not text a person reads.
+    const machineOutput = new Set([path.join(srcRoot, "composables", "useSparklinePoints.ts")]);
+    const offenders = sources(srcRoot)
+      .filter((file) => file !== FORMAT_FILE && !machineOutput.has(file))
+      .flatMap((file) =>
+        [...readFileSync(file, "utf8").matchAll(/\.toFixed\(/g)].map((m) => `${path.relative(srcRoot, file)}: ${m[0]}`),
+      );
+    expect(offenders).toEqual([]);
+  });
 });

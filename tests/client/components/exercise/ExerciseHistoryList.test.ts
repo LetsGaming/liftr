@@ -26,7 +26,7 @@ describe("ExerciseHistoryList", () => {
       props: { sets: [makeSet({ weightKg: 82.5, reps: 5 })] },
     });
 
-    expect(wrapper.find(".set-value").text()).toBe("82.5 kg × 5");
+    expect(wrapper.find(".set-value").text()).toBe("82,5 kg × 5");
   });
 
   it("formats a bodyweight set (weightKg null) as reps only", () => {
@@ -42,7 +42,7 @@ describe("ExerciseHistoryList", () => {
       props: { sets: [makeSet({ weightKg: 60.126, reps: 5 })] },
     });
 
-    expect(wrapper.find(".set-value").text()).toBe("60.13 kg × 5");
+    expect(wrapper.find(".set-value").text()).toBe("60,13 kg × 5");
   });
 
   it("marks a warmup set with the warmup class and an 'Aufwärmen' marker", () => {

@@ -90,7 +90,7 @@ const bestStatLabel = computed(() => {
     const { e1rm } = estimateE1rm(s.weightKg, s.reps);
     if (e1rm > bestE1rm) bestE1rm = e1rm;
   }
-  return bestE1rm > 0 ? `${Math.round(bestE1rm)} kg` : "–";
+  return bestE1rm > 0 ? `${formatNumber(bestE1rm)} kg` : "–";
 });
 const lifetimeVolumeKg = computed(() => nonWarmupHistorySets.value.reduce((sum, s) => sum + (s.weightKg ?? 0) * s.reps, 0));
 const totalSetsLogged = computed(() => historySets.value.length);

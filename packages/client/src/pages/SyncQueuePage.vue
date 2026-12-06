@@ -3,6 +3,7 @@
  * Unsent offline changes (lib/syncQueue.ts). Nothing here deletes an entry, and records of another
  * scope move only after a confirm that names the target.
  */
+import { formatDateTimeStyle, formatDecimal } from "../lib/format";
 import { localDateString } from "@liftr/shared";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -17,7 +18,7 @@ import { shareOrDownloadBlob } from "../lib/shareCard";
 import { claimGroup, loadSyncQueue, type RecordGroup, type SyncQueue } from "../lib/syncQueue";
 import { isStuck, useSyncStore } from "../stores/syncStore";
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const sync = useSyncStore();
 const recovery = useLiveRunRecovery();
 
@@ -96,13 +97,13 @@ const confirm = (group: RecordGroup) => {
   }, "syncQueuePage.actionFailed");
 };
 
-const formatTime = (ms: number) => new Date(ms).toLocaleString(locale.value, { dateStyle: "medium", timeStyle: "short" });
+const formatTime = (ms: number) => formatDateTimeStyle(ms, "medium", "short");
 
 function itemTitle(item: OutboxItem): string {
   const title = t(`syncQueuePage.types.${item.type}`);
   if (item.type !== "log_set") return title;
   const { weightKg, reps } = item.payload;
-  return weightKg == null ? `${title}: ${t("syncQueuePage.reps", { n: reps })}` : `${title}: ${weightKg} kg × ${reps}`;
+  return weightKg == null ? `${title}: ${t("syncQueuePage.reps", { n: reps })}` : `${title}: ${formatDecimal(weightKg)} kg × ${reps}`;
 }
 
 function statusLine(item: OutboxItem): string {

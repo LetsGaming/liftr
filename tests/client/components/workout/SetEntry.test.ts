@@ -234,7 +234,7 @@ describe("SetEntry", () => {
       await wrapper.find(".plates-toggle").trigger("click");
 
       // (17-5)/2 = 6kg/side needed, but only 2 pairs of 2.5kg exist (5kg/side max) -> 15kg total, not exact.
-      expect(wrapper.find(".plates-out").text()).toBe("5 kg Stange + je Seite 2.5 + 2.5 kg");
+      expect(wrapper.find(".plates-out").text()).toBe("5 kg Stange + je Seite 2,5 + 2,5 kg");
       expect(wrapper.find(".plates-warning").exists()).toBe(true);
       expect(wrapper.find(".plates-warning").text()).toContain("15 kg stattdessen");
     });

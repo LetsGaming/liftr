@@ -141,7 +141,7 @@ describe("ProfilePage", () => {
 
     bodyweightState.latest = { weightKg: 82.4, date: "2026-09-01" };
     await wrapper.vm.$nextTick();
-    expect(wrapper.text()).toContain("82.4 kg");
+    expect(wrapper.text()).toContain("82,4 kg");
     expect(wrapper.text()).toContain("2026-09-01");
   });
 

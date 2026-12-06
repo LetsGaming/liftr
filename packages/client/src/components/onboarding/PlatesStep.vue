@@ -2,6 +2,7 @@
 /** Fixed common plate sizes rather than a free-form add/remove list: faster to fill in on a
  *  phone, and covers what actually ships in a home-gym plate set; @liftr/shared's
  *  calculatePlatesFromInventory only needs the counts. */
+import { formatDecimal } from "../../lib/format";
 import { useI18n } from "vue-i18n";
 import { BAR_TYPES, DEFAULT_BAR_WEIGHTS_KG, MAX_BAR_WEIGHT_KG, MIN_BAR_WEIGHT_KG, useOnboardingDraft, type BarType } from "./OnboardingDraft";
 
@@ -57,7 +58,7 @@ function adjust(weightKg: number, delta: number) {
           <span class="plate-size">{{ barLabel(type) }}</span>
           <div class="plate-stepper">
             <button type="button" :aria-label="t('profile.equipment.decreaseBar', { name: barLabel(type) })" @click="adjustBarWeight(type, -1)">−</button>
-            <span class="tnum">{{ barWeight(type) }} <small>kg</small></span>
+            <span class="tnum">{{ formatDecimal(barWeight(type)) }} <small>kg</small></span>
             <button type="button" :aria-label="t('profile.equipment.increaseBar', { name: barLabel(type) })" @click="adjustBarWeight(type, 1)">+</button>
           </div>
         </div>
@@ -68,7 +69,7 @@ function adjust(weightKg: number, delta: number) {
       <label>{{ t("profile.equipment.plateSizesLabel") }}</label>
       <div class="plate-rows">
         <div v-for="size in PLATE_SIZES_KG" :key="size" class="plate-row">
-          <span class="plate-size tnum">{{ size }} kg</span>
+          <span class="plate-size tnum">{{ formatDecimal(size) }} kg</span>
           <div class="plate-stepper">
             <button type="button" :aria-label="t('profile.equipment.decreasePlates', { size })" @click="adjust(size, -1)">−</button>
             <span class="tnum">{{ countFor(size) }}</span>

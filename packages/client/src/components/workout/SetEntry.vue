@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** The two big steppers: the core interaction of the whole app (plan 1.5). Built on the shared
  *  NumberStepper.vue (size="lg"), which this component's original markup/CSS became. */
+import { formatDecimal } from "../../lib/format";
 import { calculatePlates, calculatePlatesFromInventory, DEFAULT_BAR_WEIGHT_KG } from "@liftr/shared";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -56,12 +57,12 @@ const plates = computed(() => {
       </button>
       <div v-if="showPlates && plates" class="plates-out tnum">
         <template v-if="plates.perSide.length > 0">
-          {{ t("workoutUi.setEntry.platesBreakdown", { bar: plates.barWeightKg, perSide: plates.perSide.join(" + ") }) }}
+          {{ t("workoutUi.setEntry.platesBreakdown", { bar: formatDecimal(plates.barWeightKg), perSide: plates.perSide.map((n) => formatDecimal(n)).join(" + ") }) }}
         </template>
-        <template v-else> {{ t("workoutUi.setEntry.barOnly", { bar: plates.barWeightKg }) }} </template>
+        <template v-else> {{ t("workoutUi.setEntry.barOnly", { bar: formatDecimal(plates.barWeightKg) }) }} </template>
       </div>
       <div v-if="showPlates && plates && !plates.exact" class="plates-warning">
-        <AppIcon name="warning" /> {{ t("workoutUi.setEntry.platesInexact", { achieved: plates.achievedWeightKg }) }}
+        <AppIcon name="warning" /> {{ t("workoutUi.setEntry.platesInexact", { achieved: formatDecimal(plates.achievedWeightKg) }) }}
       </div>
     </NumberStepper>
     <NumberStepper
