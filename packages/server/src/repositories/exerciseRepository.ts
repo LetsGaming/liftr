@@ -1,6 +1,6 @@
 import { deriveRequirements } from "@liftr/shared";
 import { exerciseMuscles, exercises, muscles, type LiftrDb } from "@liftr/db";
-import { eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 
 export function findAllExercisesWithMuscles(db: LiftrDb) {
   return db.query.exercises.findMany({
@@ -17,6 +17,21 @@ export function findExerciseWithMusclesById(db: LiftrDb, id: string) {
     where: eq(exercises.id, id),
     with: { exerciseMuscles: { with: { muscle: true } } },
   });
+}
+
+export async function countCustomExercisesByUser(db: LiftrDb, userId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(exercises)
+    .where(and(eq(exercises.isCustom, true), eq(exercises.createdByUserId, userId)));
+  return row?.n ?? 0;
+}
+
+export async function findUnknownMuscleSlugs(db: LiftrDb, slugs: string[]): Promise<string[]> {
+  if (slugs.length === 0) return [];
+  const known = await db.select({ slug: muscles.slug }).from(muscles).where(inArray(muscles.slug, slugs));
+  const knownSet = new Set(known.map((m) => m.slug));
+  return slugs.filter((s) => !knownSet.has(s));
 }
 
 export interface CustomExerciseInput {

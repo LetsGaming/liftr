@@ -703,6 +703,8 @@ exerciseUi:
     secondaryMusclesLabel: "Other muscles (optional)"
     errorSaveFailed: "Save failed. Check whether that name is already taken."
     errorExists: "An exercise with that name already exists. Choose another name."
+    errorLimit: "You have reached the maximum number of custom exercises. Use an existing exercise instead."
+    errorRateLimited: "Too many new exercises in a short time. Try again later."
     cancel: Cancel
     save: Save exercise
   detail:

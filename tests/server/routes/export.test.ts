@@ -25,6 +25,12 @@ describe("GET /api/export.zip", () => {
     expect(res.rawPayload.subarray(0, 2).toString("latin1")).toBe("PK");
   });
 
+  it("forbids storing the export, which holds the member's own data", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/export.zip" });
+
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+
   it("names the download with today's date", async () => {
     const today = new Date().toISOString().slice(0, 10);
 

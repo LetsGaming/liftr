@@ -201,6 +201,19 @@ app.
   posture every other route's central error handler already had (see
   [http-api.md](reference/http-api.md#error-shapes)).
 
+## Shared custom exercises and caching
+
+- A custom exercise is a shared addition to the exercise list. Every user of the server sees its
+  name, movement pattern, equipment and muscle tags. It holds no other personal data, and the
+  creator id is never sent to a client. A custom exercise without a creator stays usable by all.
+  Do not type private data into an exercise name.
+- Creating one is limited: field lengths, 30 muscle entries, 200 custom exercises per user and 30
+  creations per hour per user (see [http-api.md](reference/http-api.md#limits-and-refusals-per-route)).
+- Every `/api/` answer carries `Cache-Control: no-store`, so no browser or shared cache keeps user
+  data. The one exception is a map tile (`200` only): `private, max-age=...`. The static catalog
+  images under `/images/` and the client files hold no user data and carry the static default
+  (`public, max-age=0`).
+
 ## Outbound requests
 
 Every request that Liftr sends to a third party is in this table. The same table is in the

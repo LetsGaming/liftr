@@ -707,6 +707,8 @@ exerciseUi:
     secondaryMusclesLabel: "Weitere Muskeln (optional)"
     errorSaveFailed: "Speichern fehlgeschlagen. Prüfe, ob der Name bereits vergeben ist."
     errorExists: "Eine Übung mit diesem Namen gibt es schon. Wähle einen anderen Namen."
+    errorLimit: "Du hast die Höchstzahl eigener Übungen erreicht. Nutze stattdessen eine vorhandene Übung."
+    errorRateLimited: "Zu viele neue Übungen in kurzer Zeit. Versuche es später noch einmal."
     cancel: Abbrechen
     save: Übung speichern
   detail:

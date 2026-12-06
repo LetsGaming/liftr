@@ -20,6 +20,7 @@ cut.
 
 ### Changed
 
+- A custom exercise now has limits: a name of at most 80 characters, at most 30 muscle tags, and 200 custom exercises for each person. A muscle tag that does not exist is refused. Custom exercises are shared with everyone on your server, so keep private data out of their names. The route suggestions also refuse more than 30 muscle names.
 - A weight that you type is now kept as you typed it and no longer jumps to the next plate step, so 82.5 stays 82.5 and 12 stays 12. The plus and minus buttons still step by 1.25 kg. A decimal comma and a decimal point both work, in every language.
 - A workout now starts at once, also on a slow or broken connection, and fills in the weights from your last session when they arrive. The app also loads less code at start.
 - Map tiles and the update check now go through your Liftr server, so the map providers and GitHub see the address of your server and not your phone. The server keeps tiles in a cache on its data volume (500 MB by default, `LIFTR_TILE_CACHE_MB`) and asks the providers with a User-Agent that names an optional contact (`LIFTR_OPERATOR_CONTACT`, set it to your e-mail address or site). Maps now need a connection to your server: the app no longer stores tiles on the device, and it deletes the ones that older versions stored.

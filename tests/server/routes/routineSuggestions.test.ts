@@ -167,3 +167,48 @@ describe("POST /api/routines/recommend", () => {
     expect(res.json()).toMatchObject({ error: "invalid_request" });
   });
 });
+
+describe("POST /api/routines/suggest muscleSlugs", () => {
+  it("answers 400 for more than 30 muscle slugs", async () => {
+    const { app, db } = await createTestApp();
+    registerRoutineSuggestionRoutes(app, db);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/routines/suggest",
+      payload: { muscleSlugs: Array.from({ length: 31 }, (_, i) => `m${i}`) },
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("answers 400 for 20000 muscle slugs", async () => {
+    const { app, db } = await createTestApp();
+    registerRoutineSuggestionRoutes(app, db);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/routines/suggest",
+      payload: { muscleSlugs: Array.from({ length: 20000 }, (_, i) => `m${i}`) },
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("treats a repeated slug as one", async () => {
+    const { app, db } = await createTestApp();
+    registerRoutineSuggestionRoutes(app, db);
+    const chest = await insertMuscle(db, "chest");
+    const bench = await insertTestExercise(db, { slug: "bench-press", movementPattern: "push" });
+    await db.insert(exerciseMuscles).values({ exerciseId: bench.id, muscleId: chest.id, role: "primary" });
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/routines/suggest",
+      payload: { muscleSlugs: Array.from({ length: 25 }, () => "chest") },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().exercises).toHaveLength(1);
+  });
+});

@@ -132,7 +132,9 @@ entirely. See [SECURITY.md](SECURITY.md#outbound-requests) and
   a routine from the not-started routine list, kept off the routine card itself so it doesn't add
   visual weight to the one-tap "start today's workout" path.
 - **Custom exercises**: add your own exercise (with muscle tags) alongside the curated catalog,
-  with correct name display and slug transliteration (including non-ASCII names).
+  with correct name display and slug transliteration (including non-ASCII names). A custom
+  exercise is shared: every user of the server sees it, so keep private data out of its name. Names
+  are limited to 80 characters, and one user can add 200 custom exercises.
 - **Strecken planen**: Wegpunkte auf einer Karte setzen; die App berechnet automatisch Distanz und
   Höhenmeter (via OpenRouteService, optional) und merkt sich die Strecke zum späteren Start. Mit
   „Schleife schließen“ ergänzt die App eine Rückweg-Kurve, die in der Richtung weiterläuft, in der

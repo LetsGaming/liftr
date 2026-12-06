@@ -7,3 +7,14 @@
  * (which would otherwise let a crafted slug walk outside `imagesRoot` when joined into a path).
  */
 export const EXERCISE_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+export const CUSTOM_EXERCISE_LIMITS = {
+  nameMax: 80,
+  slugMax: 80,
+  equipmentMax: 40,
+  movementPatternMax: 40,
+  muscleSlugMax: 40,
+  muscleSlugsMax: 30,
+  perUserMax: 200,
+  createsPerHour: 30,
+} as const;

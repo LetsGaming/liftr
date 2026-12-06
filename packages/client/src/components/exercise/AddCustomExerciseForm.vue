@@ -12,7 +12,7 @@
  */
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { EXERCISE_SLUG_PATTERN } from "@liftr/shared";
+import { CUSTOM_EXERCISE_LIMITS, EXERCISE_SLUG_PATTERN } from "@liftr/shared";
 import { ApiError } from "../../lib/api";
 import { equipmentLabel, EQUIPMENT_SLUGS } from "../../lib/equipmentIcons";
 import { muscleLabel, MUSCLE_SLUGS } from "../../lib/muscles";
@@ -73,6 +73,7 @@ const slug = computed(() =>
   transliterateGerman(displayName.value.trim())
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, CUSTOM_EXERCISE_LIMITS.slugMax)
     .replace(/^-+|-+$/g, ""),
 );
 
@@ -112,8 +113,16 @@ async function save() {
     await catalog.refresh();
     emit("created");
   } catch (err) {
-    const exists = err instanceof ApiError && err.code === "exercise_exists";
-    errorMsg.value = t(exists ? "exerciseUi.addCustomForm.errorExists" : "exerciseUi.addCustomForm.errorSaveFailed");
+    const code = err instanceof ApiError ? err.code : undefined;
+    errorMsg.value = t(
+      code === "exercise_exists"
+        ? "exerciseUi.addCustomForm.errorExists"
+        : code === "custom_exercise_limit"
+          ? "exerciseUi.addCustomForm.errorLimit"
+          : code === "rate_limited"
+            ? "exerciseUi.addCustomForm.errorRateLimited"
+            : "exerciseUi.addCustomForm.errorSaveFailed",
+    );
   } finally {
     saving.value = false;
   }
@@ -124,7 +133,7 @@ async function save() {
   <div class="add-exercise-form">
     <label class="field">
       <span class="field-label">{{ t("exerciseUi.addCustomForm.nameLabel") }}</span>
-      <Input v-model="displayName" type="text" :placeholder="t('exerciseUi.addCustomForm.namePlaceholder')" />
+      <Input v-model="displayName" type="text" :maxlength="CUSTOM_EXERCISE_LIMITS.nameMax" :placeholder="t('exerciseUi.addCustomForm.namePlaceholder')" />
       <span v-if="slug" class="slug-preview">{{ t("exerciseUi.addCustomForm.slugPreview", { slug }) }}</span>
     </label>
 

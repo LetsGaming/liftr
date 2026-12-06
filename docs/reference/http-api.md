@@ -268,6 +268,8 @@ in the linked route files); open the file when this table and the code disagree.
 | `POST /api/auth/setup`, `/register` | 10 per 15 minutes per client address | password 8 to 128 characters | `setup`: `403 invalid_setup_code`, `409 already_set_up` |
 | `POST /api/auth/login` | 60 per address, 10 per address and username, 50 per username, per 15 minutes | | `401 invalid_credentials` |
 | `PATCH /api/auth/me/password`, `/me/username` | 10 per 15 minutes | | `server_busy` when too many hashes run |
+| `POST /api/exercises` | 30 per hour | name 80, slug 80, equipment 40, movement pattern 40 characters; 30 muscle entries; 200 custom exercises per user | `400 unknown_muscle`, `409 custom_exercise_limit` |
+| `POST /api/routines/suggest` | none | 30 muscle slugs, each 40 characters; repeats count once | `400 invalid_request` |
 | `POST /api/sync` | 60 per minute | 200 items per batch | `400 invalid_request` over the cap |
 | `POST /api/runs/import` | 20 per minute | 10 MiB file, one file, 100000 track points | `413`, `400 parse_failed`, `429 server_busy` |
 | `POST /api/runs/healthconnect` | 20 per minute | 10 MiB body, 100000 points | `413 payload_too_large` |
@@ -351,12 +353,12 @@ Creates a custom (user-added) exercise.
 Request body:
 ```ts
 {
-  slug: string;              // must match EXERCISE_SLUG_PATTERN (@liftr/shared): lowercase, alphanumeric, hyphen-separated
-  name: string;               // min length 1
-  equipment?: string;
-  movementPattern: string;    // min length 1
+  slug: string;              // must match EXERCISE_SLUG_PATTERN (@liftr/shared): lowercase, alphanumeric, hyphen-separated; at most 80 characters
+  name: string;               // 1 to 80 characters
+  equipment?: string;         // at most 40 characters
+  movementPattern: string;    // 1 to 40 characters
   isBodyweight?: boolean;     // default false
-  muscleSlugs?: Array<{ slug: string; role: "primary" | "secondary" }>;
+  muscleSlugs?: Array<{ slug: string; role: "primary" | "secondary" }>;  // at most 30 entries, each slug at most 40 characters; a repeated slug counts once (the first wins)
 }
 ```
 
@@ -366,7 +368,16 @@ schema), with `isCustom: true`. Internal columns such as the creator id are not 
 Notable statuses: `400` for a slug that doesn't match the required pattern (rejects spaces/
 uppercase), or a missing `name`/`movementPattern`. `409 { error: "exercise_exists" }` when an
 exercise already has the slug. A slug is unique across the catalog and all users, so this covers
-a catalog slug too. The catalog entry is never changed or shadowed.
+a catalog slug too. The catalog entry is never changed or shadowed. A field over its limit gets
+`400 invalid_request`. A muscle slug that does not exist gets `400 { error: "unknown_muscle" }` and
+nothing is stored. A user who already holds 200 custom exercises gets
+`409 { error: "custom_exercise_limit" }`. More than 30 creations per hour per user get
+`429 { error: "rate_limited" }`. The limits live in `CUSTOM_EXERCISE_LIMITS`
+([`packages/shared/src/catalog/slug.ts`](../../packages/shared/src/catalog/slug.ts)).
+
+A custom exercise is a shared addition to the exercise list: every user of the server sees it
+(name and tags only), and one without a creator stays usable by all. There is no update or delete
+route for exercises.
 
 ---
 

@@ -1,10 +1,15 @@
 import { z } from "zod";
 import type { LiftrDb } from "@liftr/db";
+import { CUSTOM_EXERCISE_LIMITS } from "@liftr/shared";
 import { recommendForChosenExercises, suggestExercisesForMuscles } from "../services/routineSuggestionService.js";
 import type { ZodFastifyInstance } from "../types.js";
 
 const suggestInput = z.object({
-  muscleSlugs: z.array(z.string()).min(1),
+  muscleSlugs: z
+    .array(z.string().max(CUSTOM_EXERCISE_LIMITS.muscleSlugMax))
+    .min(1)
+    .max(CUSTOM_EXERCISE_LIMITS.muscleSlugsMax)
+    .transform((list) => [...new Set(list)]),
   /** How many exercises to suggest per requested muscle group before de-duping overlaps. */
   exercisesPerMuscle: z.number().int().min(1).max(5).default(2),
   ownedEquipment: z.array(z.string()).optional(),
