@@ -150,6 +150,8 @@ Liftr is licensed under [AGPL-3.0](LICENSE): self-host it freely, fork it, modif
 run a modified copy of Liftr as a service for other people, you must make your source available to
 them too.
 
+Third-party packages keep their own licences: `pnpm licenses list` prints every one. The FIT file parser is [fit-file-parser](https://github.com/jimmykane/fit-parser) (MIT) with its `buffer` dependency (MIT). Liftr used to ship `@garmin/fitsdk` and no longer does, because its licence does not allow redistribution under AGPL-3.0 as far as we can tell.
+
 ## Stack
 
 Vue 3 + Ionic/Capacitor (installable PWA) · Fastify + SQLite/Drizzle · TypeScript throughout, in a pnpm monorepo.

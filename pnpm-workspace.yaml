@@ -18,3 +18,5 @@ allowBuilds:
   vue-demi: true
 patchedDependencies:
   capacitor-health: patches/capacitor-health.patch
+minimumReleaseAgeExclude:
+  - fit-file-parser@6.2.11
