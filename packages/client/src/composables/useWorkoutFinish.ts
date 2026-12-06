@@ -287,6 +287,10 @@ export function useWorkoutFinish(
     void streakStore.load();
     void xpStore.load();
     void overallRankStore.load();
+    // The finished workout is in the server's history now: the overview and its weekly volume
+    // would otherwise miss it until the next visit.
+    void historyStore.load();
+    void historyStore.loadWeeklyVolume();
 
     // The server advances the mesocycle when it applies the finish.
     if (sourceRoutine?.mesocycle) void routineStore.load();

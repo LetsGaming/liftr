@@ -110,7 +110,11 @@ function makeStores(activeWorkoutOverrides: Partial<ActiveWorkoutFixture> = {}) 
   const streakStore = { load: vi.fn().mockResolvedValue(undefined) };
   const ranksStore = { applyVerdict: vi.fn() };
   const xpStore = { level: 3, progressPercent: 40, load: vi.fn().mockResolvedValue(undefined) };
-  const historyStore = { items: [] as { kind: string; at: string }[] };
+  const historyStore = {
+    items: [] as { kind: string; at: string }[],
+    load: vi.fn().mockResolvedValue(undefined),
+    loadWeeklyVolume: vi.fn().mockResolvedValue(undefined),
+  };
   const catalogStore = {
     byId: vi.fn((id: string): { id: string; slug: string } | undefined => ({ id, slug: `${id}-slug` })),
   };
@@ -268,6 +272,15 @@ describe("useWorkoutFinish: finishWorkout", () => {
 
     expect(result.sessionRankUps.value[0]!.exerciseName).toBe("Mein Curl");
     expect(result.sessionCaptions.value[0]!.exerciseName).toBe("Mein Curl");
+  });
+
+  it("reloads the history and the weekly volume after a finish", async () => {
+    const { stores, historyStore } = makeStores();
+
+    await useWorkoutFinish(stores, noMuscles, nameFn).finishWorkout();
+
+    expect(historyStore.load).toHaveBeenCalledOnce();
+    expect(historyStore.loadWeeklyVolume).toHaveBeenCalledOnce();
   });
 
   it("filters sessionRankUps to ranked-up/new-PR verdicts, mapping isPr and plausibility copy", async () => {

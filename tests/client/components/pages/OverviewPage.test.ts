@@ -14,8 +14,12 @@ const historyState = reactive({
   error: false,
   nextCursor: null as string | null,
   loadingMore: false,
+  weeklyVolume: [] as { volumeKg: number; workoutCount: number }[],
+  weeklyLoaded: false,
+  weeklyError: false,
   load: vi.fn(),
   loadMore: vi.fn(),
+  loadWeeklyVolume: vi.fn(),
 });
 const xpState = reactive({ level: 5, loaded: false, error: false, showXp: true, load: vi.fn() });
 const streakState = reactive({ streak: 0, loaded: false, error: false, load: vi.fn() });
@@ -60,7 +64,16 @@ vi.mock("~client/stores/readinessStore", () => ({ useReadinessStore: () => readi
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(historyState, { items: [], loaded: false, error: false, nextCursor: null, loadingMore: false });
+  Object.assign(historyState, {
+    items: [],
+    loaded: false,
+    error: false,
+    nextCursor: null,
+    loadingMore: false,
+    weeklyVolume: Array.from({ length: 8 }, () => ({ volumeKg: 0, workoutCount: 0 })),
+    weeklyLoaded: false,
+    weeklyError: false,
+  });
   Object.assign(xpState, { level: 5, loaded: false, error: false });
   Object.assign(streakState, { streak: 0, loaded: false, error: false });
   Object.assign(routineState, { routines: [], loaded: false, error: false });
@@ -83,6 +96,29 @@ describe("OverviewPage", () => {
       expect(store.load).toHaveBeenCalledOnce();
     }
     expect(activeWorkoutState.restore).toHaveBeenCalledOnce();
+    expect(historyState.loadWeeklyVolume).toHaveBeenCalledOnce();
+  });
+
+  it("draws the weekly volume bars and the week's workout count from the server aggregate, not from the loaded history items", () => {
+    const weeks = Array.from({ length: 8 }, () => ({ volumeKg: 0, workoutCount: 0 }));
+    weeks[7] = { volumeKg: 25_000, workoutCount: 25 };
+    weeks[5] = { volumeKg: 5_000, workoutCount: 3 };
+    Object.assign(historyState, { loaded: true, items: [historyItem()], weeklyLoaded: true, weeklyVolume: weeks });
+    const wrapper = mountWithProviders(OverviewPage);
+
+    expect(wrapper.findAll(".volume-bar")).toHaveLength(8);
+    expect(wrapper.find(".volume-caption").text()).toContain("25.000 kg");
+    expect(wrapper.find(".status-strip").text()).toContain("25");
+  });
+
+  it("retries a failed weekly volume load from the load-error banner", async () => {
+    Object.assign(historyState, { weeklyError: true });
+    const wrapper = mountWithProviders(OverviewPage);
+    historyState.loadWeeklyVolume.mockClear();
+
+    await wrapper.find(".load-error-banner button").trigger("click");
+
+    expect(historyState.loadWeeklyVolume).toHaveBeenCalledOnce();
   });
 
   it("shows the first-run tier ladder instead of the loaded dashboard when history has genuinely loaded empty", () => {

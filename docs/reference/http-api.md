@@ -405,6 +405,18 @@ Response `200`:
 }
 ```
 
+### `GET /api/history/weekly-volume`
+Volume of the signed-in user's finished workouts in eight rolling 7-day weeks that end now, so the overview does not depend on how many history items the client holds. A workout counts for the week in which it ended. Volume is weight times reps over all sets, with a missing weight counted as 0. Unfinished workouts and other users' workouts are not counted. Old clients do not call it.
+
+Response `200`:
+```ts
+{
+  weeks: Array<{ volumeKg: number; workoutCount: number }>; // always 8 entries, oldest first; the last entry is the last 7 days
+}
+```
+
+The client keeps an offline copy of this answer. It sits under `/api/history`, so every edit that drops the history copy drops this one too (see `packages/client/src/lib/copyInvalidation.ts`).
+
 ### `GET /api/exercises/:id/history`
 Per-exercise set history ("last time you did this" reference + chart series).
 

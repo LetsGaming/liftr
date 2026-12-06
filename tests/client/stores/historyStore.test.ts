@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~client/services/historyService", () => ({
   getHistoryPage: vi.fn(),
+  getWeeklyVolume: vi.fn(),
 }));
 
 vi.mock("~client/services/workoutService", () => ({
@@ -11,7 +12,7 @@ vi.mock("~client/services/workoutService", () => ({
 }));
 
 import { useHistoryStore } from "~client/stores/historyStore";
-import { getHistoryPage, type HistoryItem } from "~client/services/historyService";
+import { getHistoryPage, getWeeklyVolume, type HistoryItem } from "~client/services/historyService";
 import { deleteWorkout, getWorkout, type WorkoutDetail } from "~client/services/workoutService";
 
 const getHistoryPageMock = vi.mocked(getHistoryPage);
@@ -43,11 +44,46 @@ const workoutDetail: WorkoutDetail = {
   workoutExercises: [],
 };
 
+const getWeeklyVolumeMock = vi.mocked(getWeeklyVolume);
+
 beforeEach(() => {
   setActivePinia(createPinia());
+  getWeeklyVolumeMock.mockReset();
   getHistoryPageMock.mockReset();
   deleteWorkoutMock.mockReset();
   getWorkoutMock.mockReset();
+});
+
+describe("historyStore weekly volume", () => {
+  it("starts with eight empty weeks, not loaded", () => {
+    const store = useHistoryStore();
+
+    expect(store.weeklyVolume).toHaveLength(8);
+    expect(store.weeklyVolume.every((w) => w.volumeKg === 0 && w.workoutCount === 0)).toBe(true);
+    expect(store.weeklyLoaded).toBe(false);
+  });
+
+  it("loadWeeklyVolume() takes the server's weeks and flips loaded", async () => {
+    const weeks = Array.from({ length: 8 }, (_, i) => ({ volumeKg: i * 100, workoutCount: i }));
+    getWeeklyVolumeMock.mockResolvedValue({ weeks });
+    const store = useHistoryStore();
+
+    await store.loadWeeklyVolume();
+
+    expect(store.weeklyVolume).toEqual(weeks);
+    expect(store.weeklyLoaded).toBe(true);
+    expect(store.weeklyError).toBe(false);
+  });
+
+  it("loadWeeklyVolume() sets the error flag, and keeps loaded false, when the request fails", async () => {
+    getWeeklyVolumeMock.mockRejectedValue(new Error("network"));
+    const store = useHistoryStore();
+
+    await store.loadWeeklyVolume();
+
+    expect(store.weeklyError).toBe(true);
+    expect(store.weeklyLoaded).toBe(false);
+  });
 });
 
 describe("historyStore", () => {

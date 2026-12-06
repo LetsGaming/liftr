@@ -5,7 +5,7 @@
  */
 import { defineStore } from "pinia";
 import { withLoadState } from "../lib/loadState";
-import { getHistoryPage, type HistoryItem } from "../services/historyService";
+import { getHistoryPage, getWeeklyVolume, type HistoryItem, type WeeklyVolumeBucket } from "../services/historyService";
 import { deleteWorkout as deleteWorkoutOnServer, getWorkout, type WorkoutDetail } from "../services/workoutService";
 
 export type { HistoryItem };
@@ -18,6 +18,11 @@ export const useHistoryStore = defineStore("history", {
     error: false,
     nextCursor: null as string | null,
     loadingMore: false,
+    /** Server aggregate over all finished workouts of the last 8 rolling weeks, oldest first: the
+     *  loaded history page holds only the newest 20 items, so it cannot answer this. */
+    weeklyVolume: Array.from({ length: 8 }, () => ({ volumeKg: 0, workoutCount: 0 })) as WeeklyVolumeBucket[],
+    weeklyLoaded: false,
+    weeklyError: false,
     // per-id cache for the detail page: GET /api/workouts/:id existed and was never called
     // from anywhere in the client before this.
     detailCache: new Map<string, WorkoutDetail>(),
@@ -34,6 +39,14 @@ export const useHistoryStore = defineStore("history", {
         },
         setLoaded: (v) => (this.loaded = v),
         setError: (v) => (this.error = v),
+      });
+    },
+
+    async loadWeeklyVolume() {
+      await withLoadState(getWeeklyVolume, {
+        apply: ({ weeks }) => (this.weeklyVolume = weeks),
+        setLoaded: (v) => (this.weeklyLoaded = v),
+        setError: (v) => (this.weeklyError = v),
       });
     },
 

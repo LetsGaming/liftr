@@ -99,6 +99,7 @@ const visibleActivity = computed(() => filteredActivity.value.slice(0, activityS
 
 onMounted(() => {
   void history.load();
+  void history.loadWeeklyVolume();
   void routineStore.load();
   void activeWorkout.restore();
   void ranksStore.load();
@@ -129,7 +130,7 @@ function startFromReadiness() {
 }
 
 async function onRefresh(ev: CustomEvent) {
-  await Promise.all([history.load(), routineStore.load(), ranksStore.load()]);
+  await Promise.all([history.load(), history.loadWeeklyVolume(), routineStore.load(), ranksStore.load()]);
   (ev.target as HTMLIonRefresherElement).complete();
 }
 
@@ -181,30 +182,15 @@ const suggestedRoutineMuscles = computed(() =>
   aggregateMuscles((suggestedRoutine.value?.routineExercises ?? []).map((re) => catalog.byId(re.exerciseId)?.muscles ?? [])),
 );
 
-/** Workouts finished in the last 7 days, from whatever history is already loaded (no extra
- *  fetch): good enough for "are you keeping up this week", not a precise calendar-week stat. */
+/** Workouts finished in the last 7 days: the newest bucket of the server's weekly aggregate, so it
+ *  does not depend on how many history items are loaded. */
 const thisWeek = computed(() => {
-  const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const items = history.items.filter((i) => i.kind === "workout" && new Date(i.at).getTime() >= cutoff);
-  const volumeKg = items.reduce((sum, i) => sum + ((i.meta.volumeKg as number | undefined) ?? 0), 0);
-  return { count: items.length, volumeKg };
+  const week = history.weeklyVolume[history.weeklyVolume.length - 1];
+  return { count: week?.workoutCount ?? 0, volumeKg: week?.volumeKg ?? 0 };
 });
 
-/** Per-week volume bars from currently loaded history: a real trend once >20 workouts exist
- *  would need paginated fetch; this reads what's already on screen, which is enough to answer
- *  "is this week better or worse than the last few", not a precise multi-month chart. */
-const weeklyVolume = computed(() => {
-  const buckets = new Map<number, number>();
-  const now = Date.now();
-  for (const i of history.items) {
-    if (i.kind !== "workout") continue;
-    const weeksAgo = Math.floor((now - new Date(i.at).getTime()) / (7 * 24 * 60 * 60 * 1000));
-    if (weeksAgo < 0 || weeksAgo > 7) continue;
-    buckets.set(weeksAgo, (buckets.get(weeksAgo) ?? 0) + ((i.meta.volumeKg as number | undefined) ?? 0));
-  }
-  // oldest -> newest, 8 buckets (this week + previous 7)
-  return Array.from({ length: 8 }, (_, i) => buckets.get(7 - i) ?? 0);
-});
+/** Per-week volume bars, oldest -> newest (this week + previous 7), from the server aggregate. */
+const weeklyVolume = computed(() => history.weeklyVolume.map((w) => w.volumeKg));
 const maxWeeklyVolume = computed(() => Math.max(1, ...weeklyVolume.value));
 
 /** The bar chart had no way to tell what a given bar meant beyond "taller = more": no
@@ -245,7 +231,8 @@ const hasLoadError = computed(
     bodyweight.error ||
     readiness.error ||
     routineStore.error ||
-    history.error,
+    history.error ||
+    history.weeklyError,
 );
 
 function retryFailed() {
@@ -257,6 +244,7 @@ function retryFailed() {
   if (readiness.error) void readiness.load();
   if (routineStore.error) void routineStore.load();
   if (history.error) void history.load();
+  if (history.weeklyError) void history.loadWeeklyVolume();
 }
 
 </script>

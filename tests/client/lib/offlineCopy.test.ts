@@ -15,7 +15,7 @@ import { api, getToken, setServerUrl, setToken, setUserId } from "~client/lib/ap
 import { changeDisplayName, deleteMyAccount, getMe, logout } from "~client/services/authService";
 import { getBodyweightLogs, logBodyweight } from "~client/services/bodyweightService";
 import { createExercise, getExerciseHistory } from "~client/services/exerciseService";
-import { getHistoryPage } from "~client/services/historyService";
+import { getHistoryPage, getWeeklyVolume } from "~client/services/historyService";
 import { getOverallRank } from "~client/services/overallRankService";
 import {
   createPlannedRoute,
@@ -86,6 +86,7 @@ const READABLE_OFFLINE: [string, () => Promise<unknown>][] = [
   ["readiness", getReadiness],
   ["bodyweight", getBodyweightLogs],
   ["first history page", () => getHistoryPage()],
+  ["weekly volume", getWeeklyVolume],
   ["records", getPrs],
   ["rank events", getRankEvents],
   ["run ranks", () => getRunRanks("run")],
@@ -104,11 +105,11 @@ const ONLINE_ONLY: [string, () => Promise<unknown>][] = [
 ];
 
 
-const RUN_COPIES = ["runs", "run ranks", "run records", "run overall rank", "first history page", "XP", "streak"];
+const RUN_COPIES = ["runs", "run ranks", "run records", "run overall rank", "first history page", "weekly volume", "XP", "streak"];
 
 const EDITS: [string, () => Promise<unknown>, string[]][] = [
   ["creating a routine", () => createRoutine("Push", []), ["routines"]],
-  ["changing a routine", () => updateRoutine("r1", { name: "Pull" }), ["routines", "first history page"]],
+  ["changing a routine", () => updateRoutine("r1", { name: "Pull" }), ["routines", "first history page", "weekly volume"]],
   ["deleting a routine", () => deleteRoutine("r1"), ["routines"]],
   ["starting a mesocycle", () => startMesocycle("r1", 4), ["routines"]],
   ["ending a mesocycle", () => endMesocycle("r1"), ["routines"]],
@@ -124,7 +125,7 @@ const EDITS: [string, () => Promise<unknown>, string[]][] = [
   [
     "deleting a workout",
     () => deleteWorkout("w1"),
-    ["first history page", "exercise history", "ranks", "overall rank", "records", "rank events", "XP", "streak", "readiness"],
+    ["first history page", "weekly volume", "exercise history", "ranks", "overall rank", "records", "rank events", "XP", "streak", "readiness"],
   ],
 ];
 

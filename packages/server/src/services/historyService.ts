@@ -1,6 +1,6 @@
 import { roundXp, type Tier } from "@liftr/shared";
 import type { LiftrDb } from "@liftr/db";
-import { findFinishedWorkoutsPage, findRecentRunsPage } from "../repositories/historyRepository.js";
+import { findFinishedWorkoutsPage, findRecentRunsPage, findWorkoutVolumesSince } from "../repositories/historyRepository.js";
 import { findAllRanks } from "../repositories/rankRepository.js";
 import { findAllSetsForXp } from "../repositories/xpRepository.js";
 import { workoutSetXp } from "./xpService.js";
@@ -17,6 +17,29 @@ export interface HistoryItem {
 export interface HistoryPage {
   items: HistoryItem[];
   nextCursor: string | null;
+}
+
+export const WEEKLY_VOLUME_WEEKS = 8;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface WeeklyVolumeBucket {
+  volumeKg: number;
+  workoutCount: number;
+}
+
+/** Volume of finished workouts in rolling 7-day weeks that end now, oldest first: the last entry
+ *  is the last 7 days. A workout counts for the week of its end. */
+export async function getWeeklyVolume(db: LiftrDb, userId: string, now: Date = new Date()): Promise<WeeklyVolumeBucket[]> {
+  const rows = await findWorkoutVolumesSince(db, userId, new Date(now.getTime() - WEEKLY_VOLUME_WEEKS * WEEK_MS));
+  const weeks: WeeklyVolumeBucket[] = Array.from({ length: WEEKLY_VOLUME_WEEKS }, () => ({ volumeKg: 0, workoutCount: 0 }));
+  for (const row of rows) {
+    const weeksAgo = Math.floor((now.getTime() - row.endedAt.getTime()) / WEEK_MS);
+    const bucket = weeks[WEEKLY_VOLUME_WEEKS - 1 - Math.max(0, weeksAgo)];
+    if (!bucket || weeksAgo >= WEEKLY_VOLUME_WEEKS) continue;
+    bucket.volumeKg += row.volumeKg;
+    bucket.workoutCount += 1;
+  }
+  return weeks;
 }
 
 /**

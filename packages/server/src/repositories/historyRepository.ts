@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, lt } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
 import { runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 
 export function findFinishedWorkoutsPage(db: LiftrDb, userId: string, before: Date, limit: number) {
@@ -8,6 +8,22 @@ export function findFinishedWorkoutsPage(db: LiftrDb, userId: string, before: Da
     limit,
     with: { workoutExercises: { with: { sets: true, exercise: true } }, routine: true },
   });
+}
+
+/** One row per finished workout that ended at or after `since`, with its total volume (warm-ups
+ *  and a missing weight count as in the history feed: weight times reps, a missing weight as 0). */
+export async function findWorkoutVolumesSince(db: LiftrDb, userId: string, since: Date) {
+  const rows = await db
+    .select({
+      endedAt: workouts.endedAt,
+      volumeKg: sql<number>`coalesce(sum(coalesce(${sets.weightKg}, 0) * ${sets.reps}), 0)`,
+    })
+    .from(workouts)
+    .leftJoin(workoutExercises, eq(workoutExercises.workoutId, workouts.id))
+    .leftJoin(sets, eq(sets.workoutExerciseId, workoutExercises.id))
+    .where(and(eq(workouts.userId, userId), isNotNull(workouts.endedAt), gte(workouts.endedAt, since)))
+    .groupBy(workouts.id);
+  return rows.map((r) => ({ endedAt: r.endedAt!, volumeKg: Number(r.volumeKg) }));
 }
 
 export function findRecentRunsPage(db: LiftrDb, userId: string, before: Date, limit: number) {

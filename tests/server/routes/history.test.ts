@@ -3,7 +3,7 @@ import { OWNER_USER_ID, runs, sets, workoutExercises, workouts, type LiftrDb } f
 import type { FastifyInstance } from "fastify";
 import { registerHistoryRoutes } from "~server/routes/history.js";
 import { createTestApp } from "../helpers/testApp.js";
-import { insertTestExercise } from "../helpers/testDb.js";
+import { insertTestExercise, insertTestUser } from "../helpers/testDb.js";
 
 let app: FastifyInstance;
 let db: LiftrDb;
@@ -170,5 +170,73 @@ describe("GET /api/exercises/:id/history", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ sets: [] });
+  });
+});
+
+describe("GET /api/history/weekly-volume", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  async function addWorkout(userId: string, exerciseId: string, endedAt: Date, sets_: { weightKg: number | null; reps: number }[], clientId: string) {
+    const [workout] = await db
+      .insert(workouts)
+      .values({ userId, clientId, startedAt: new Date(endedAt.getTime() - 3_600_000), endedAt, pausedSeconds: 0 })
+      .returning();
+    const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId, orderIndex: 0 }).returning();
+    for (const [i, s] of sets_.entries()) {
+      await db.insert(sets).values({
+        userId,
+        workoutExerciseId: we!.id,
+        setIndex: i,
+        weightKg: s.weightKg,
+        reps: s.reps,
+        kind: "normal",
+        isWarmup: false,
+        loggedAt: endedAt,
+        clientId: `${clientId}-set-${i}`,
+      });
+    }
+  }
+
+  it("returns eight zero weeks for a user with no workouts", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/history/weekly-volume" });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().weeks).toEqual(Array.from({ length: 8 }, () => ({ volumeKg: 0, workoutCount: 0 })));
+  });
+
+  it("sums volume per rolling 7-day week, oldest first, across more than 20 workouts", async () => {
+    const exercise = await insertTestExercise(db);
+    const now = Date.now();
+    // 25 workouts this week (more than the 20 the history page holds): 25 * (50 * 10) = 12500 kg
+    for (let i = 0; i < 25; i++) {
+      await addWorkout(OWNER_USER_ID, exercise.id, new Date(now - (i + 1) * 60_000), [{ weightKg: 50, reps: 10 }], `cur-${i}`);
+    }
+    // One workout 3 weeks ago, with a bodyweight set (null weight counts as 0): 100 * 5 = 500 kg
+    await addWorkout(OWNER_USER_ID, exercise.id, new Date(now - 3 * 7 * DAY - DAY), [{ weightKg: 100, reps: 5 }, { weightKg: null, reps: 12 }], "old-0");
+    // Older than 8 weeks: ignored
+    await addWorkout(OWNER_USER_ID, exercise.id, new Date(now - 9 * 7 * DAY), [{ weightKg: 100, reps: 5 }], "ancient-0");
+
+    const { weeks } = (await app.inject({ method: "GET", url: "/api/history/weekly-volume" })).json();
+
+    expect(weeks).toHaveLength(8);
+    expect(weeks[7]).toEqual({ volumeKg: 12500, workoutCount: 25 });
+    expect(weeks[4]).toEqual({ volumeKg: 500, workoutCount: 1 });
+    expect(weeks.filter((w: { workoutCount: number }) => w.workoutCount > 0)).toHaveLength(2);
+  });
+
+  it("ignores unfinished workouts and other users' workouts", async () => {
+    const exercise = await insertTestExercise(db);
+    const other = await insertTestUser(db);
+    await addWorkout(other.id, exercise.id, new Date(Date.now() - 60_000), [{ weightKg: 80, reps: 10 }], "other-0");
+    const [open] = await db
+      .insert(workouts)
+      .values({ userId: OWNER_USER_ID, clientId: "open-0", startedAt: new Date(Date.now() - 60_000), pausedSeconds: 0 })
+      .returning();
+    const [we] = await db.insert(workoutExercises).values({ workoutId: open!.id, exerciseId: exercise.id, orderIndex: 0 }).returning();
+    await db.insert(sets).values({ userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 90, reps: 10, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "open-set" });
+
+    const { weeks } = (await app.inject({ method: "GET", url: "/api/history/weekly-volume" })).json();
+
+    expect(weeks[7]).toEqual({ volumeKg: 0, workoutCount: 0 });
   });
 });

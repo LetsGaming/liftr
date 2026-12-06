@@ -82,6 +82,7 @@ cut.
 - The routine and route lists now show a loading state while they load and an error with a retry button when loading fails, instead of the "you have no routines" message. Your saved routes load again on the next visit after a failed load.
 - A failed save or delete now shows a message instead of failing silently: profile, routines, routes, workouts and runs. Messages now also show above open dialogs. "Skip" in the setup guide now closes it when you are offline.
 - A custom exercise now shows its name instead of its internal id in the add-exercise search during a workout, on the finish screen and in the next-rank tile on the overview.
+- The weekly volume bars and the number of workouts this week on the overview now count all of your workouts of the last eight weeks, not only the 20 newest history entries. The overview also updates after you finish a workout.
 
 ## [1.10.0] - 2026-12-04
 

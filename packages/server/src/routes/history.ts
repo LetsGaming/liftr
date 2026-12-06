@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AppDb } from "../db.js";
 import { findSetHistoryForExercise } from "../repositories/historyRepository.js";
-import { getHistoryPage } from "../services/historyService.js";
+import { getHistoryPage, getWeeklyVolume } from "../services/historyService.js";
 import type { ZodFastifyInstance } from "../types.js";
 
 const historyQuery = z.object({
@@ -20,6 +20,10 @@ const historyItemResponse = z.object({
 const historyResponse = z.object({
   items: z.array(historyItemResponse),
   nextCursor: z.string().nullable(),
+});
+
+const weeklyVolumeResponse = z.object({
+  weeks: z.array(z.object({ volumeKg: z.number(), workoutCount: z.number() })),
 });
 
 const exerciseHistoryParams = z.object({ id: z.string() });
@@ -41,6 +45,10 @@ export function registerHistoryRoutes(app: ZodFastifyInstance, db: AppDb) {
       return getHistoryPage(db, req.userId, req.query.cursor, limit);
     },
   );
+
+  app.get("/api/history/weekly-volume", { schema: { response: { 200: weeklyVolumeResponse } } }, async (req) => ({
+    weeks: await getWeeklyVolume(db, req.userId),
+  }));
 
   // GET /api/exercises/:id/history: "last time" reference + chart series.
   app.get(
