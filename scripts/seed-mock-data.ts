@@ -54,6 +54,7 @@ import { insertMesocycle } from "../packages/server/src/repositories/mesocycleRe
 import { insertRun, insertRunPoints, updateRunPlausibilityMultiplier } from "../packages/server/src/repositories/runRepository.js";
 import { insertPlannedRoute, insertPlannedRoutePoints } from "../packages/server/src/repositories/plannedRouteRepository.js";
 import { applySyncBatch, type SyncItem } from "../packages/server/src/services/syncService.js";
+import { rebuildAllHistory } from "../packages/server/src/services/historyRebuildService.js";
 import { recomputeRunRank } from "../packages/server/src/services/runRankService.js";
 import type { GymSetup } from "../packages/server/src/routes/settings.js";
 import {
@@ -804,6 +805,18 @@ async function main() {
 
   console.log("[seed] owner password...");
   await setUserPassword(db, USER_ID, await hashPassword(DEV_OWNER_PASSWORD));
+
+  // The server's one-time recalculation would otherwise change this database at its first start.
+  console.log("[seed] recalculating stored history (same as the server's one-time run)...");
+  const rebuild = await rebuildAllHistory(db, {
+    dbPath: DB_PATH!,
+    log: {
+      info: (_details, message) => console.log(`  ${message}`),
+      warn: (details, message) => console.warn(`  ${message}`, details),
+      error: (details, message) => console.error(`  ${message}`, details),
+    },
+  });
+  if (rebuild.status !== "done") throw new Error(`seed: recalculation ended with ${rebuild.status}`);
 
   console.log("[seed] done.");
 

@@ -54,24 +54,62 @@ If the login still refuses after many failed tries, wait 15 minutes or run
 
 ## Recompute ranks
 
-Ranks and records are derived from your logged sets and runs. Recompute them after you change the
-standards (see [Re-ingest](#re-ingest)) or after a start that repaired missing seed data.
-
-[Back up](docker-deployment.md#back-up) first. Then run:
+Ranks, records and the consistency bonus of each workout are derived from your logged sets, runs and
+streak days. Recompute them after you change the standards (see [Re-ingest](#re-ingest)) or after a
+start that repaired missing seed data.
 
 ```bash
 docker compose exec liftr node packages/server/dist/recompute.js
 ```
 
-It prints how many strength and cardio ranks it updated and skipped. It covers every user.
+It runs the same recalculation as the [one-time run after an update](#one-time-recalculation-after-an-update),
+for every user. It saves a copy of the database first (`liftr-before-recalculation-<timestamp>.db`
+in `/data/backups`, kept), so each run adds one file. It prints the outcome and exits with a code
+other than 0 when anything failed.
 
 Know these effects before you run it:
 
-- Current ranks can change, and XP and level follow the tier of the current ranks, so they can
-  change too. A peak rank does not drop. Rank decay does not depend on a recompute.
-- It does not apply the plausibility check. A set or run that the app held back as implausible can
-  become a rank or a record.
-- It adds records, but removes none.
+- Ranks, peaks, rank events and records are derived again from the history that exists, so they can
+  go down as well as up. Run ranks and records of a run under 1287 m go.
+- Only finished workouts count. A set of a cancelled workout does not.
+- Rank decay is not stored. It is applied when a rank is read.
+- Stored distances and durations of runs do not change.
+
+## One-time recalculation after an update
+
+The update that carries the rule fixes of rules version 2 recalculates every user's stored ranks,
+records and consistency bonus XP once. Numbers change and some go down. It runs in the server
+process after the server listens, so the health check does not wait for it. It handles one exercise,
+run bucket or user in one transaction at a time and gives the event loop a turn in between, so
+requests keep working during it.
+
+What it does, in this order:
+
+1. Stops if `app_meta` holds `rulesVersion` = `2`. A new install without history only stores that
+   value.
+2. Takes a lease in `app_meta` (`rulesRebuildClaim`), so a second process does not run it too. The
+   lease expires after 5 minutes without progress, so a crashed run does not block the next start.
+3. Saves a copy of the database as `/data/backups/liftr-before-recalculation-<timestamp>.db`, opens
+   it and checks it. It changes no row when this fails. The server does not remove this copy.
+4. Derives ranks, peaks, rank events and records again for every exercise and run bucket that has
+   history or stored rows, for every user.
+5. Sets the consistency bonus of each finished workout from the streak as of its day.
+6. Stores `rulesVersion` = `2` only when every step succeeded.
+
+A failure is logged (`recalculating one part of the stored history failed`) and the server keeps
+running. The next start tries again. Stored distances and durations of runs, and the variety bonus,
+do not change.
+
+To see it, read the log:
+
+```bash
+docker compose logs liftr | grep -i "recalculat"
+```
+
+To see whether it finished, look for `recalculated stored ranks, records and consistency bonuses`. To
+undo it, restore the copy. Follow [Restore](docker-deployment.md#restore) with the file
+`liftr-before-recalculation-<timestamp>.db` instead of a dated backup. The old file has no
+`rulesVersion`, so the next start recalculates again.
 
 ## Re-ingest
 
@@ -80,7 +118,7 @@ What an update brings to an existing install by itself:
 | Data | What an update does by itself |
 |---|---|
 | Running, walking and hiking standards | The server applies them at each start and recomputes those ranks if they changed. |
-| Exercise catalog and strength standards | The first start of a new catalog version adds and changes them. Stored ranks are not recalculated. |
+| Exercise catalog and strength standards | The first start of a new catalog version adds and changes them. Stored ranks are not recalculated by this, but run `recompute.js` to apply them. |
 | Exercise images | Missing files are downloaded until the first complete download, and again when an update adds exercises. |
 | Muscle figures | Downloaded only until the first complete download. |
 
@@ -287,6 +325,7 @@ The server and the backup tool write to `/data/backups`:
 | `pre-migration-<timestamp>.db` | Before an update changes the database schema | Yes, it keeps at most 3 |
 | `liftr-before-upgrade-<timestamp>.db` | Before the upgrade of a database from before 1.3.0 | No |
 | `liftr-before-repair-<timestamp>.db` | Before a start repairs stored runs | No |
+| `liftr-before-recalculation-<timestamp>.db` | Before the one-time recalculation of ranks, records and bonus XP, and before each `recompute.js` run | No |
 | `liftr-<timestamp>.db` | A run of `backup.js` without a target | No |
 
 Timestamps in the names in this table are UTC. The backup blocks and the scheduled job name their

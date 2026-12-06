@@ -1,11 +1,14 @@
-import { buildApp } from "./app.js";
+import { buildApp, scheduleHistoryRebuild } from "./app.js";
 import { env } from "./env.js";
 
 const app = await buildApp();
 
 app
   .listen({ port: env.port, host: "0.0.0.0" })
-  .then(() => app.log.info(`liftr server listening on :${env.port}`))
+  .then(() => {
+    app.log.info(`liftr server listening on :${env.port}`);
+    scheduleHistoryRebuild(app);
+  })
   .catch((err) => {
     app.log.error(err);
     process.exit(1);

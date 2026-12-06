@@ -133,6 +133,21 @@ Points that differ from a normal recompute:
 - An exercise or bucket that has history but no standards keeps what is stored, except PRs whose set
   is gone.
 
+### One-time recalculation (rules version 2)
+
+`rebuildAllHistory` (`services/historyRebuildService.ts`) runs the rebuild above for every user, every
+exercise and every run bucket that has history or stored rows (ranks, peaks, rank events, PRs). It
+runs after the server listens, one exercise, bucket or user per transaction, once per install:
+`app_meta.rulesVersion` = `2` marks it done, and a lease row keeps two processes apart. A copy of the
+database is saved first, and a failure keeps the old version so the next start tries again. It also
+sets each finished workout's consistency bonus from the streak as of the day it counted for. The
+variety bonus and stored run distances stay as they are. `pnpm recompute` calls the same function.
+
+What it removes from stored history: a peak, event or record that no counted set backs (for example
+the false top rank of glute bridge and inverted row from the old standards), and the rank and records
+of a run under `MIN_RANKED_RUN_M`. A rank that only the history raises (for example through the
+bodyweight of the day) goes up. It stores no decay.
+
 ## Trust tiers: being honest about the numbers
 
 Every threshold carries a `trust` tier, and the UI is expected to never claim more precision than

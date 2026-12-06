@@ -18,6 +18,7 @@ import { reportError, type ErrorReporter } from "./lib/errorReporting.js";
 import { COMMON_PASSWORD_MESSAGE } from "./lib/commonPasswords.js";
 import { ConflictError, NotFoundError, ServerBusyError } from "./lib/errors.js";
 import { recomputeAllCardioRanks } from "./services/runRankService.js";
+import { rebuildAllHistory } from "./services/historyRebuildService.js";
 import { backfillRankTrainingDates } from "./services/rankTrainingDates.js";
 import { repairStoredRuns } from "./services/startupRepair.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -334,4 +335,14 @@ export async function buildApp() {
   }));
 
   return app;
+}
+
+/**
+ * Starts the one-time recalculation of stored history. Call it after the server listens, so that
+ * the health check does not wait for it. It never throws and is not awaited by the caller.
+ */
+export function scheduleHistoryRebuild(app: Pick<FastifyInstance, "log">): void {
+  rebuildAllHistory(db, { dbPath: env.dbPath, log: app.log }).catch((err) => {
+    app.log.error({ err }, "recalculating stored history failed");
+  });
 }
