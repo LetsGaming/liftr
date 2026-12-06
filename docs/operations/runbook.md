@@ -81,13 +81,15 @@ What an update brings to an existing install by itself:
 |---|---|
 | Running, walking and hiking standards | The server applies them at each start and recomputes those ranks if they changed. |
 | Exercise catalog and strength standards | The first start of a new catalog version adds and changes them. Stored ranks are not recalculated. |
-| Exercise images | Downloaded until the first complete download, and again when an update adds exercises. |
+| Exercise images | Missing files are downloaded until the first complete download, and again when an update adds exercises. |
 | Muscle figures | Downloaded only until the first complete download. |
 
 The catalog update never writes to a custom exercise, also not to one that has the same short name
 as a new catalog exercise: that catalog exercise is then left out. It never removes an exercise. An
 exercise that is no longer in the catalog stays as it is. If the update fails, the server starts with
-the old catalog, the log says `catalog update failed`, and the next start tries again.
+the old catalog, the log says `catalog update failed`, and the next start tries again. If wger did not
+answer, the update is applied without its equipment data, and later starts ask wger again until it
+answers.
 
 Always give one of the flags below. **Do not run the tool without a flag, with `--all` or with
 `--catalog`.** The catalog step changes the database and then fails, because it also writes language
@@ -102,8 +104,8 @@ docker compose exec liftr node packages/server/dist/recompute.js
 ```
 
 Warnings for `plank` and `side-plank` are normal: they have no standard. An exercise that the output
-reports as `not found` is a custom exercise with the short name of a catalog exercise, or the catalog
-update failed. Do not follow the hint to run `--catalog`.
+reports as `not found` is not installed, for example because the catalog update failed. A restart
+tries it again.
 
 Write the running standards again (a server start does this too):
 
@@ -111,7 +113,8 @@ Write the running standards again (a server start does this too):
 docker compose exec liftr node packages/ingest/dist/index.js --run-standards
 ```
 
-Download the exercise images or the muscle figures again. Both need internet access:
+Download missing exercise images, or all muscle figures again. Both need internet access. To replace an
+exercise image, first delete its file in `/data/images/<exercise>/`:
 
 ```bash
 docker compose exec liftr node packages/ingest/dist/index.js --images

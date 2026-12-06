@@ -5,7 +5,8 @@
  * and matchWgerIds.ts (and near-duplicated inline in ingestImages.ts): consolidated here.
  */
 export async function fetchWithTimeout(url: string, opts: RequestInit = {}, timeoutMs = 10_000): Promise<Response> {
-  return fetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs) });
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return fetch(url, { ...opts, signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout });
 }
 
 export async function fetchJson<T>(url: string, timeoutMs = 10_000): Promise<T> {

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -221,6 +221,7 @@ describe("catalog update at start", () => {
     expect(muscleSlugs(db, "bench-press")).toEqual(["biceps"]);
     expect(thresholds(db, "bench-press")).toEqual([]);
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('"bench-press" is a custom exercise'));
+    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining("--catalog"));
   });
 
   it("keeps a retired muscle that a custom exercise uses", async () => {
@@ -237,6 +238,103 @@ describe("catalog update at start", () => {
 
     expect(muscleSlugs(db, "grip")).toEqual(["forearms"]);
     expect(db.select().from(muscles).where(eq(muscles.slug, "neck")).all()).toEqual([]);
+  });
+
+  it("removes the photo marker before it commits a new exercise", async () => {
+    const db = createTestDb();
+    await start(db);
+    writeFileSync(join(imagesDir, ".seeded-images"), "");
+    db.$client.exec("CREATE TRIGGER fail BEFORE UPDATE ON app_meta BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    const images = vi.fn(async () => 1);
+
+    writeCatalog(squat, lunge, bench);
+    await runBootstrap({ db, catalogPath, imagesDir, network: { ...offline, ingestImages: images } });
+
+    expect(existsSync(join(imagesDir, ".seeded-images"))).toBe(false);
+  });
+
+  it("changes nothing when the photo marker cannot be removed", async () => {
+    const db = createTestDb();
+    await start(db);
+    rmSync(join(imagesDir, ".seeded-images"));
+    mkdirSync(join(imagesDir, ".seeded-images", "in-the-way"), { recursive: true });
+
+    writeCatalog(squat, lunge, bench);
+    await expect(start(db)).resolves.toBeUndefined();
+
+    expect(exercise(db, "bench-press")).toBeUndefined();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("catalog update failed"), expect.any(Error));
+  });
+
+  it("downloads no photo for a slug that a custom exercise holds", async () => {
+    const db = createTestDb();
+    db.$client.exec(
+      "INSERT INTO exercises (id, slug, name, movement_pattern, is_custom) VALUES ('mine', 'bench-press', 'My press', 'push', 1)",
+    );
+    writeCatalog(squat, bench);
+    const images = vi.fn(async (_entries: CatalogEntry[]) => 0);
+
+    await runBootstrap({ db, catalogPath, imagesDir, network: { ...offline, ingestImages: images } });
+
+    expect(images.mock.calls[0]![0].map((e) => e.slug)).toEqual(["back-squat"]);
+  });
+
+  it("keeps a retired muscle on an exercise that left the catalog, and prunes it once unused", async () => {
+    const db = createTestDb();
+    await start(db);
+    db.$client.exec(`
+      INSERT INTO muscles (id, slug, svg_region_key) VALUES ('old', 'forearms', '99');
+      UPDATE exercise_muscles SET muscle_id = 'old';
+    `);
+
+    writeCatalog(squat);
+    db.$client.exec("DELETE FROM app_meta");
+    await start(db);
+
+    expect(muscleSlugs(db, "lunge")).toEqual(["forearms"]);
+    expect(muscleSlugs(db, "back-squat")).toEqual(["quads"]);
+
+    db.$client.exec("DELETE FROM exercise_muscles WHERE muscle_id = 'old'; DELETE FROM app_meta");
+    await start(db);
+
+    expect(db.select().from(muscles).where(eq(muscles.slug, "forearms")).all()).toEqual([]);
+  });
+
+  it("removes the thresholds of an entry that no longer has a standard", async () => {
+    const db = createTestDb();
+    await start(db);
+
+    writeCatalog(squat, { ...lunge, anchor: null, ratio: null });
+    await start(db);
+
+    expect(thresholds(db, "lunge")).toEqual([]);
+    expect(thresholds(db, "back-squat").length).toBeGreaterThan(0);
+  });
+
+  it("does not ask the equipment sources when every entry names its equipment", async () => {
+    await runBootstrap({ db: createTestDb(), catalogPath, imagesDir });
+
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => url.endsWith("/dist/exercises.json"))).toEqual([]);
+  });
+
+  it("asks wger again at later starts until it answers", async () => {
+    const wger = { wgerIndex: new Map([["42", ["Dumbbell", "Bench"]]]) };
+    const equipmentBySlug = new Map([["lunge", "dumbbell"]]);
+    const unreachable = vi.fn(async () => ({ equipmentBySlug, wgerIndex: null }));
+    writeCatalog({ ...lunge, wgerId: 42 });
+    const db = createTestDb();
+    await start(db, { resolveCatalog: unreachable });
+    await start(db, { resolveCatalog: unreachable });
+    expect(unreachable).toHaveBeenCalledTimes(2);
+    expect(exercise(db, "lunge")!.requiredEquipment).not.toContain("bench");
+
+    const reachable = vi.fn(async () => ({ equipmentBySlug, ...wger }));
+    await start(db, { resolveCatalog: reachable });
+    await start(db, { resolveCatalog: reachable });
+
+    expect(reachable).toHaveBeenCalledOnce();
+    expect(exercise(db, "lunge")!.requiredEquipment).toContain("bench");
   });
 
   it.each([

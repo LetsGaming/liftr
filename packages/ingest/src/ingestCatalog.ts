@@ -30,29 +30,33 @@ export async function loadCatalog(path: string): Promise<CatalogEntry[]> {
   return parsed.exercises;
 }
 
-export function ingestMuscles(db: LiftrDb) {
+function upsertMuscles(db: LiftrDb) {
   for (const m of MUSCLES) {
     db.insert(muscles)
       .values({ slug: m.slug, svgRegionKey: m.svgRegionKey })
       .onConflictDoUpdate({ target: muscles.slug, set: { svgRegionKey: m.svgRegionKey } })
       .run();
   }
-  // Deleting a muscle cascades onto exercise_muscles, so one that a custom exercise uses stays.
-  const usedByCustom = db
-    .select({ id: exerciseMuscles.muscleId })
-    .from(exerciseMuscles)
-    .innerJoin(exercises, eq(exerciseMuscles.exerciseId, exercises.id))
-    .where(eq(exercises.isCustom, true));
+}
+
+/** Deleting a muscle cascades onto exercise_muscles, so one that any exercise still uses stays. */
+function pruneMuscles(db: LiftrDb) {
+  const used = db.select({ id: exerciseMuscles.muscleId }).from(exerciseMuscles);
   const currentSlugs = MUSCLES.map((m) => m.slug);
   const pruned = db
     .delete(muscles)
-    .where(and(notInArray(muscles.slug, currentSlugs), notInArray(muscles.id, usedByCustom)))
+    .where(and(notInArray(muscles.slug, currentSlugs), notInArray(muscles.id, used)))
     .returning()
     .all();
   if (pruned.length > 0) {
     console.log(`muscles: pruned ${pruned.length} no-longer-seeded (${pruned.map((p) => p.slug).join(", ")})`);
   }
   console.log(`muscles: upserted ${MUSCLES.length}`);
+}
+
+export function ingestMuscles(db: LiftrDb) {
+  upsertMuscles(db);
+  pruneMuscles(db);
 }
 
 /**
@@ -142,9 +146,12 @@ export async function resolveCatalog(
 
 /** Upserts muscles, exercises and muscle tags. The caller provides the transaction. */
 export function writeCatalog(db: LiftrDb, entries: CatalogEntry[], { equipmentBySlug, wgerIndex }: ResolvedCatalog) {
-  ingestMuscles(db);
+  upsertMuscles(db);
 
-  const muscleBySlug = new Map(db.select().from(muscles).all().map((m) => [m.slug, m.id]));
+  const current = new Set(MUSCLES.map((m) => m.slug));
+  const muscleBySlug = new Map(
+    db.select().from(muscles).all().filter((m) => current.has(m.slug)).map((m) => [m.slug, m.id]),
+  );
   const existingBySlug = new Map(db.select().from(exercises).all().map((e) => [e.slug, e]));
 
   let wgerSourced = 0;
@@ -203,9 +210,11 @@ export function writeCatalog(db: LiftrDb, entries: CatalogEntry[], { equipmentBy
     }
   }
 
+  // After the tags are rewritten, so that only muscles without any use go.
+  pruneMuscles(db);
+
   console.log(`exercises: ${created} created, ${updated} updated (${entries.length} total in catalog)`);
   console.log(`requiredEquipment: ${wgerSourced} sourced from wger's real tags`);
-  return { created };
 }
 
 export async function ingestCatalog(db: LiftrDb, catalogPath: string, equipmentSources?: EquipmentSourceAdapter[]) {

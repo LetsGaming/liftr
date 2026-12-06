@@ -13,6 +13,8 @@ import { resolveThresholds, SEXES, writeStandards } from "./ingestStandards.js";
 import { MUSCLES } from "./muscles.js";
 
 const VERSION_KEY = "catalogVersion";
+/** Present while the equipment requirements still lack wger's answer. */
+const WGER_PENDING_KEY = "catalogWgerPending";
 
 /** Hashes what the catalog and standards sources produce without the network, so a change to the
  *  YAML, to the shared threshold tables or to a derivation rule all count. Throws for a catalog
@@ -41,18 +43,25 @@ export function isCatalogCurrent(db: LiftrDb, entries: CatalogEntry[]): boolean 
   }
 }
 
+export function isWgerPending(db: LiftrDb): boolean {
+  return db.select().from(appMeta).where(eq(appMeta.key, WGER_PENDING_KEY)).get() !== undefined;
+}
+
+function setMeta(db: LiftrDb, key: string, value: string) {
+  db.insert(appMeta).values({ key, value }).onConflictDoUpdate({ target: appMeta.key, set: { value } }).run();
+}
+
 /** All or nothing: the version is recorded only together with the rows it describes. */
 export function updateCatalog(db: LiftrDb, entries: CatalogEntry[], resolved: ResolvedCatalog) {
   const value = catalogVersion(entries);
-  return db.$client
+  db.$client
     .transaction(() => {
-      const result = writeCatalog(db, entries, resolved);
+      writeCatalog(db, entries, resolved);
       writeStandards(db, entries);
-      db.insert(appMeta)
-        .values({ key: VERSION_KEY, value })
-        .onConflictDoUpdate({ target: appMeta.key, set: { value } })
-        .run();
-      return result;
+      setMeta(db, VERSION_KEY, value);
+      const usesWger = entries.some((e) => e.wgerId != null && !e.requiresEquipment);
+      if (resolved.wgerIndex === null && usesWger) setMeta(db, WGER_PENDING_KEY, "1");
+      else db.delete(appMeta).where(eq(appMeta.key, WGER_PENDING_KEY)).run();
     })
     .immediate();
 }

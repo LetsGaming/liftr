@@ -66,20 +66,26 @@ export function writeStandards(db: LiftrDb, entries: CatalogEntry[]) {
     return { entry, bySex };
   });
 
+  const customSlugs = new Set(
+    db.select().from(exercises).where(eq(exercises.isCustom, true)).all().map((e) => e.slug),
+  );
+
   for (const { entry, bySex } of resolved) {
+    const exercise = exerciseBySlug.get(entry.slug);
+    // idempotent: clear this exercise's standards and rewrite, rather than diffing row-by-row
+    if (exercise) db.delete(standards).where(eq(standards.exerciseId, exercise.id)).run();
+
     if (bySex.size === 0) {
       console.warn(`  ! "${entry.slug}" has no anchor/ratio and no default standard: skipped`);
       continue;
     }
 
-    const exercise = exerciseBySlug.get(entry.slug);
     if (!exercise) {
-      console.warn(`  ! "${entry.slug}" not found in exercises table: run --catalog first`);
+      const reason = customSlugs.has(entry.slug) ? "is a custom exercise on this server" : "not found in exercises table";
+      console.warn(`  ! "${entry.slug}" ${reason}: no standards written`);
       continue;
     }
 
-    // idempotent: clear this exercise's standards and rewrite, rather than diffing row-by-row
-    db.delete(standards).where(eq(standards.exerciseId, exercise.id)).run();
     for (const [sex, thresholds] of bySex) {
       db.insert(standards).values(
         thresholds.map((t) => ({

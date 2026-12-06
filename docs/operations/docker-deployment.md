@@ -118,7 +118,9 @@ docker compose up --build -d
 
 First run: watch `docker compose logs -f liftr` for a `bootstrap: seeding ...` line. This seeds the
 exercise catalog, the standards and the images into the persistent volume. A later start with
-nothing missing logs `bootstrap: nothing to seed, skipping.` and does not use the network.
+nothing missing logs `bootstrap: nothing to seed, skipping.` and does not use the network. The
+first start of a version with a changed catalog contacts wger (`wger.de`), and GitHub for the photos
+of new exercises.
 
 Once it is up, `curl http://localhost:3001/api/health` returns a JSON object with `ok`, `service`
 and `version` (this endpoint is public, no token needed). On the server machine the web UI is at
@@ -290,7 +292,7 @@ Test a restore from time to time. A backup that you never restored is not proven
 
 Note the version that you run now (`git log -1 --format=%h`) and back up first. A rollback needs
 both. The [operator runbook](runbook.md#upgrade) has the full upgrade and rollback steps, and says
-which new seed data an update does not apply.
+which seed data an update applies.
 
 ```bash
 git pull
@@ -299,13 +301,14 @@ docker compose up -d --build
 
 The container runs the bootstrap step (`packages/ingest/src/bootstrap.ts`) before the server on
 every start. Each seed step has its own completion check
-([`seedState.ts`](../../packages/ingest/src/seedState.ts)), so a start runs only the missing steps.
-After an interrupted or offline start, a later start retries them. Do not delete the volume to
+([`seedState.ts`](../../packages/ingest/src/seedState.ts)), so a start runs only the steps that are
+missing or that a new catalog version needs. After an interrupted or offline start, a later start
+retries them. Do not delete the volume to
 repair an install: that destroys all your data.
 
-The first start after you upgrade from a version without these checks downloads the exercise images
-and muscle figures once more. The server starts after the downloads, so a slow network can delay
-startup.
+A start downloads only the exercise images that are missing. The server starts after the downloads,
+so the image download stops after a time limit (see `seedState.ts`), and the next start continues.
+The muscle figures have no such limit, so a slow network can delay the startup that downloads them.
 
 If a later start repaired the seed data of an install that already has logged sets, give those sets
 their ranks:
@@ -314,7 +317,8 @@ their ranks:
 docker compose exec -T liftr node packages/server/dist/recompute.js
 ```
 
-To download the exercise images again, delete their marker file and restart:
+To download missing exercise images again, delete their marker file and restart. To replace an image,
+also delete its file in `/data/images/<exercise>/`:
 
 ```bash
 docker compose exec -T liftr rm -f /data/images/.seeded-images

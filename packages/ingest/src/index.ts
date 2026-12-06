@@ -12,6 +12,7 @@ import { ingestImages } from "./ingestImages.js";
 import { ingestMuscleAssets } from "./ingestMuscleAssets.js";
 import { ingestStandards } from "./ingestStandards.js";
 import { ingestRunStandards } from "./ingestRunStandards.js";
+import { withoutCustomSlugs } from "./seedState.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
@@ -53,7 +54,7 @@ async function main() {
   if (all || args.has("--images")) {
     console.log("== images ==");
     const entries = await loadCatalog(CATALOG_PATH);
-    await ingestImages(entries, IMAGES_DIR);
+    await ingestImages(await withoutCustomSlugs(db, entries), IMAGES_DIR);
   }
 
   if (all || args.has("--muscles")) {

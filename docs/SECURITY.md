@@ -198,8 +198,8 @@ With `LIFTR_ORS_API_KEY` configured, planned-route creation/update/preview
 (`packages/server/src/routes/plannedRoutes.ts`) sends every waypoint coordinate set to
 OpenRouteService (`LIFTR_ORS_BASE_URL`, default `https://api.openrouteservice.org`): or to a
 self-hosted ORS instance, if `LIFTR_ORS_BASE_URL` points there instead: to resolve road-snapped
-distance and elevation. This is the first outbound runtime request this server makes anywhere;
-every other feature is either self-hosted or entirely offline (see
+distance and elevation. This is the only outbound request that a user's action causes; every other
+feature of the running server is either self-hosted or entirely offline (see
 [docs/features.md](features.md)'s "PWA / offline" section, whose "no third party in the loop"
 framing for self-hosting carries the same caveat as this section).
 
@@ -209,6 +209,13 @@ no elevation), not a degraded error path. Self-hosting your own ORS instance and
 [ADR 0007](adr/0007-openrouteservice-external-routing-exception.md) for the full reasoning, and
 [environment-variables.md](reference/environment-variables.md) for all three `LIFTR_ORS_*`
 variables.
+
+### Catalog and image downloads
+
+Separately, the bootstrap step that runs before the server sends requests to wger (`wger.de`) and
+GitHub (`raw.githubusercontent.com`) for exercise data, photos and muscle figures. It does so on a
+first start, on the first start of a new catalog version, and while an earlier download is not
+complete. These requests carry no user data, but both hosts see the server's address.
 
 ## Where secrets live
 
