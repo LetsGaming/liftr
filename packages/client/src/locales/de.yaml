@@ -191,7 +191,6 @@ profile:
     decreasePlates: "Weniger {size}kg"
     increasePlates: "Mehr {size}kg"
     equipmentSaved: "Equipment gespeichert."
-    gymSaved: "Scheiben & Stange gespeichert."
     saveFailed: "Speichern fehlgeschlagen."
   xp:
     title: "XP & Level"

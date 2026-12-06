@@ -65,18 +65,6 @@ export function useGymSetup(settingsStore: ReturnType<typeof useSettingsStore>) 
     else equipment.value.add(slug);
   }
 
-  async function saveEquipmentCard() {
-    equipmentSaving.value = true;
-    try {
-      await settingsStore.saveEquipment([...equipment.value]);
-      toast(t("profile.equipment.equipmentSaved"));
-    } catch {
-      toast(t("profile.equipment.saveFailed"));
-    } finally {
-      equipmentSaving.value = false;
-    }
-  }
-
   const ownedBarTypes = computed(() => BAR_TYPES.filter((barType) => equipment.value.has(barType)));
 
   const barWeightsKg = ref<Map<BarType, number>>(new Map());
@@ -107,23 +95,6 @@ export function useGymSetup(settingsStore: ReturnType<typeof useSettingsStore>) 
   function adjustBarWeight(type: BarType, delta: number) {
     barWeightsKg.value.set(type, Math.min(MAX_BAR_WEIGHT_KG[type], Math.max(MIN_BAR_WEIGHT_KG[type], barWeight(type) + delta)));
   }
-  async function saveGymCard() {
-    gymSaving.value = true;
-    try {
-      const plates = [...plateCounts.value.entries()].filter(([, count]) => count > 0).map(([weightKg, count]) => ({ weightKg, count }));
-      const barWeights = Object.fromEntries([...barWeightsKg.value.entries()].filter(([type]) => ownedBarTypes.value.includes(type)));
-      await settingsStore.saveGymSetup({ barWeights, plates });
-      toast(t("profile.equipment.gymSaved"));
-    } catch {
-      // Previously unhandled: a rejection here (e.g. the server's per-type max, still enforced
-      // server-side even after the client clamp fix above) left the card looking saved with no
-      // indication anything failed.
-      toast(t("profile.equipment.saveFailed"));
-    } finally {
-      gymSaving.value = false;
-    }
-  }
-
   /** ProfilePage.vue's merged Equipment+Scheiben card has one save button for what used to be two
    *  cards/two requests (PUT /api/settings/equipment and PUT /api/settings/gym); this fires both
    *  and shows one combined toast instead of the two cards' separate ones stacking. */
@@ -147,7 +118,6 @@ export function useGymSetup(settingsStore: ReturnType<typeof useSettingsStore>) 
     equipment,
     equipmentSaving,
     toggleEquipment,
-    saveEquipmentCard,
     barLabel,
     ownedBarTypes,
     barWeightsKg,
@@ -157,7 +127,6 @@ export function useGymSetup(settingsStore: ReturnType<typeof useSettingsStore>) 
     adjustPlateCount,
     barWeight,
     adjustBarWeight,
-    saveGymCard,
     saveEquipmentAndGymCard,
   };
 }

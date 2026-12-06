@@ -32,6 +32,9 @@ A mutation that both queues an item and changes the snapshot (start, log set, ad
 finish) writes the two in one IndexedDB transaction, so a set is never stored as logged without
 its queued item.
 
+Sync is the only way to start or finish a workout. The server has no `POST /api/workouts` or
+`PATCH /api/workouts/:id`, so no second finish path can skip the rank, PR, XP and streak update.
+
 A workout that started more than `SYNC_MAX_WORKOUT_SPAN_MS` ago accepts no new set on the client,
 because the server would reject it. The workout screen then offers only finish or discard.
 

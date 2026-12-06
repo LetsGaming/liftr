@@ -1266,34 +1266,10 @@ item queued until the server knows it.
 Source: [`packages/server/src/routes/workouts.ts`](../../packages/server/src/routes/workouts.ts) ·
 Tests: [`tests/server/routes/workouts.test.ts`](../../tests/server/routes/workouts.test.ts)
 
-### `POST /api/workouts`
-Starts a session. Idempotent on `clientId`: replaying the same `clientId` returns the existing
-workout (status `200`) instead of creating a duplicate (status `201` on first creation).
-
-Request body:
-```ts
-{
-  clientId: string;               // min length 1
-  routineId?: string | null;
-  startedAt: Date;                 // coerced
-  exerciseIds?: string[];          // default []; snapshot of the routine's order at session start
-}
-```
-
-Response: `201` (created) or `200` (already existed) with the workout row (no explicit response
-schema declared).
-
-### `PATCH /api/workouts/:id`
-Finish / update paused-seconds / notes.
-
-Params: `{ id: string }` · Body:
-```ts
-{ endedAt?: Date; pausedSeconds?: number; notes?: string } // pausedSeconds: int, >= 0
-```
-
-Response `200`: `{ ok: true }`
-
-Notable statuses: `404` if the workout doesn't exist or belongs to another user.
+Workouts are created and finished only through [`POST /api/sync`](#sync) (`start_workout`,
+`finish_workout`, ...), so a finished workout always goes through the one finish code that updates
+ranks, PRs, XP and streaks. The routes `POST /api/workouts` (start) and `PATCH /api/workouts/:id`
+(finish, paused seconds, notes) were removed: no released client called them. They now answer `404`.
 
 ### `GET /api/workouts/:id`
 Full detail for the history detail view and share cards.
