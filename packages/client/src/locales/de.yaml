@@ -706,6 +706,7 @@ exerciseUi:
     primaryMuscleLabel: Hauptmuskel
     secondaryMusclesLabel: "Weitere Muskeln (optional)"
     errorSaveFailed: "Speichern fehlgeschlagen. Prüfe, ob der Name bereits vergeben ist."
+    errorExists: "Eine Übung mit diesem Namen gibt es schon. Wähle einen anderen Namen."
     cancel: Abbrechen
     save: Übung speichern
   detail:

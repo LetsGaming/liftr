@@ -1,11 +1,24 @@
 import { runPoints, runs, type LiftrDb } from "@liftr/db";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, lt, or } from "drizzle-orm";
 import type { ActivityType, RunPoint } from "@liftr/shared";
 import { insertChunks } from "./chunk.js";
 import type { DbClient } from "./dbClient.js";
 
 export function findRecentRuns(db: LiftrDb, userId: string, limit = 50) {
-  return db.query.runs.findMany({ where: eq(runs.userId, userId), orderBy: desc(runs.startedAt), limit });
+  return db.query.runs.findMany({ where: eq(runs.userId, userId), orderBy: [desc(runs.startedAt), desc(runs.id)], limit });
+}
+
+/** Newest first, ties on startedAt broken by id, so a page edge never skips or repeats a run.
+ *  `after` is the last run of the page before. */
+export function findRunsPage(db: LiftrDb, userId: string, limit: number, after?: { startedAt: Date; id: string }) {
+  const olderThanCursor = after
+    ? or(lt(runs.startedAt, after.startedAt), and(eq(runs.startedAt, after.startedAt), lt(runs.id, after.id)))
+    : undefined;
+  return db.query.runs.findMany({
+    where: and(eq(runs.userId, userId), olderThanCursor),
+    orderBy: [desc(runs.startedAt), desc(runs.id)],
+    limit,
+  });
 }
 
 export function findRunById(db: DbClient, userId: string, id: string) {

@@ -56,7 +56,7 @@ describe("runsStore", () => {
 
   it("load() populates runs and flips loaded on success", async () => {
     const runs = [makeRun()];
-    getRunsMock.mockResolvedValue(runs);
+    getRunsMock.mockResolvedValue({ items: runs, nextCursor: null });
     const store = useRunsStore();
 
     await store.load();
@@ -77,7 +77,7 @@ describe("runsStore", () => {
 
   it("load() leaves previously loaded runs in place if a later reload fails", async () => {
     const runs = [makeRun()];
-    getRunsMock.mockResolvedValueOnce(runs);
+    getRunsMock.mockResolvedValueOnce({ items: runs, nextCursor: null });
     const store = useRunsStore();
     await store.load();
 
@@ -86,6 +86,91 @@ describe("runsStore", () => {
 
     expect(store.runs).toEqual(runs);
     expect(store.loaded).toBe(true);
+  });
+
+  describe("loadMore()", () => {
+    it("appends the next page and clears the cursor on the last page", async () => {
+      const a = makeRun({ id: "a" });
+      const b = makeRun({ id: "b" });
+      getRunsMock.mockResolvedValueOnce({ items: [a], nextCursor: "c1" }).mockResolvedValueOnce({ items: [b], nextCursor: null });
+      const store = useRunsStore();
+      await store.load();
+
+      await store.loadMore();
+
+      expect(getRunsMock).toHaveBeenLastCalledWith("c1");
+      expect(store.runs.map((r) => r.id)).toEqual(["a", "b"]);
+      expect(store.nextCursor).toBeNull();
+      expect(store.loadingMore).toBe(false);
+    });
+
+    it("does nothing without a cursor", async () => {
+      getRunsMock.mockResolvedValue({ items: [makeRun()], nextCursor: null });
+      const store = useRunsStore();
+      await store.load();
+
+      await store.loadMore();
+
+      expect(getRunsMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not start a second request while one is running", async () => {
+      getRunsMock.mockResolvedValueOnce({ items: [makeRun({ id: "a" })], nextCursor: "c1" });
+      let resolveMore!: (v: unknown) => void;
+      getRunsMock.mockReturnValueOnce(new Promise((resolve) => (resolveMore = resolve)));
+      const store = useRunsStore();
+      await store.load();
+
+      const first = store.loadMore();
+      void store.loadMore();
+      resolveMore({ items: [], nextCursor: null });
+      await first;
+
+      expect(getRunsMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the runs and the cursor, and flags moreError, when the page fails; a retry clears it", async () => {
+      getRunsMock.mockResolvedValueOnce({ items: [makeRun({ id: "a" })], nextCursor: "c1" });
+      getRunsMock.mockRejectedValueOnce(new Error("offline"));
+      getRunsMock.mockResolvedValueOnce({ items: [makeRun({ id: "b" })], nextCursor: null });
+      const store = useRunsStore();
+      await store.load();
+
+      await store.loadMore();
+      expect(store.moreError).toBe(true);
+      expect(store.nextCursor).toBe("c1");
+      expect(store.runs).toHaveLength(1);
+      expect(store.loadingMore).toBe(false);
+
+      await store.loadMore();
+      expect(store.moreError).toBe(false);
+      expect(store.runs.map((r) => r.id)).toEqual(["a", "b"]);
+    });
+
+    it("skips a run that is already in the list (a run was added between two pages)", async () => {
+      getRunsMock.mockResolvedValueOnce({ items: [makeRun({ id: "a" })], nextCursor: "c1" });
+      getRunsMock.mockResolvedValueOnce({ items: [makeRun({ id: "a" }), makeRun({ id: "b" })], nextCursor: null });
+      const store = useRunsStore();
+      await store.load();
+
+      await store.loadMore();
+
+      expect(store.runs.map((r) => r.id)).toEqual(["a", "b"]);
+    });
+
+    it("load() starts again from the first page", async () => {
+      getRunsMock.mockResolvedValueOnce({ items: [makeRun({ id: "a" })], nextCursor: "c1" });
+      getRunsMock.mockResolvedValueOnce({ items: [makeRun({ id: "b" })], nextCursor: "c2" });
+      getRunsMock.mockResolvedValueOnce({ items: [makeRun({ id: "z" })], nextCursor: null });
+      const store = useRunsStore();
+      await store.load();
+      await store.loadMore();
+
+      await store.load();
+
+      expect(store.runs.map((r) => r.id)).toEqual(["z"]);
+      expect(store.nextCursor).toBeNull();
+    });
   });
 
   describe("loadDetail()", () => {
@@ -128,7 +213,7 @@ describe("runsStore", () => {
       const file = new File(["gpx-data"], "run.gpx");
       const imported = makeRun({ id: "run-imported" });
       importRunFileMock.mockResolvedValue(imported);
-      getRunsMock.mockResolvedValue([imported]);
+      getRunsMock.mockResolvedValue({ items: [imported], nextCursor: null });
       const store = useRunsStore();
 
       const result = await store.importFile(file);
@@ -144,7 +229,7 @@ describe("runsStore", () => {
     it("logs the manual run, then reloads the run list", async () => {
       const input = { name: "Evening jog", startedAt: "2026-09-07T18:00:00Z", distanceM: 3000, durationS: 900 };
       logManualRunMock.mockResolvedValue(makeRun());
-      getRunsMock.mockResolvedValue([makeRun()]);
+      getRunsMock.mockResolvedValue({ items: [makeRun()], nextCursor: null });
       const store = useRunsStore();
 
       await store.logManual(input);
@@ -159,7 +244,7 @@ describe("runsStore", () => {
     it("deletes on the server and removes it from local state without a full reload", async () => {
       const a = makeRun({ id: "run-a" });
       const b = makeRun({ id: "run-b" });
-      getRunsMock.mockResolvedValue([a, b]);
+      getRunsMock.mockResolvedValue({ items: [a, b], nextCursor: null });
       const store = useRunsStore();
       await store.load();
       deleteRunMock.mockResolvedValue(undefined);

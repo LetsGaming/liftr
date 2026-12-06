@@ -8,6 +8,10 @@ export function findAllExercisesWithMuscles(db: LiftrDb) {
   });
 }
 
+export function findExerciseBySlug(db: LiftrDb, slug: string) {
+  return db.query.exercises.findFirst({ where: eq(exercises.slug, slug), columns: { id: true } });
+}
+
 export function findExerciseWithMusclesById(db: LiftrDb, id: string) {
   return db.query.exercises.findFirst({
     where: eq(exercises.id, id),

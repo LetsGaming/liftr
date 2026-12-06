@@ -13,6 +13,7 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { EXERCISE_SLUG_PATTERN } from "@liftr/shared";
+import { ApiError } from "../../lib/api";
 import { equipmentLabel, EQUIPMENT_SLUGS } from "../../lib/equipmentIcons";
 import { muscleLabel, MUSCLE_SLUGS } from "../../lib/muscles";
 import { createExercise } from "../../services/exerciseService";
@@ -110,8 +111,9 @@ async function save() {
     });
     await catalog.refresh();
     emit("created");
-  } catch {
-    errorMsg.value = t("exerciseUi.addCustomForm.errorSaveFailed");
+  } catch (err) {
+    const exists = err instanceof ApiError && err.code === "exercise_exists";
+    errorMsg.value = t(exists ? "exerciseUi.addCustomForm.errorExists" : "exerciseUi.addCustomForm.errorSaveFailed");
   } finally {
     saving.value = false;
   }

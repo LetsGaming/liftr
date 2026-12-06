@@ -715,6 +715,27 @@ async function seedManualRun(db: LiftrDb, plannedRouteId: string) {
   console.log(`  Manual run seeded (${(distanceM / 1000).toFixed(1)} km, no GPS points) linked to planned route ${plannedRouteId}.`);
 }
 
+/** More than one page of runs (GET /api/runs pages at 50): the oldest runs sit behind the first
+ *  page, so paging is visible in a dev session. Manual runs, so no GPS points and a cheap seed. */
+async function seedOlderRuns(db: LiftrDb) {
+  const count = 60;
+  for (let i = 0; i < count; i++) {
+    const distanceM = 4000 + (i % 7) * 500;
+    const durationS = Math.round((distanceM / 1000) * (330 + (i % 5) * 12));
+    await insertRun(db, USER_ID, {
+      source: "manual",
+      activityType: "run",
+      name: `Älterer Lauf ${count - i}`,
+      startedAt: daysAgo(30 + i * 2, 6, 30),
+      clientId: randomUUID(),
+      distanceM,
+      durationS,
+      avgPaceSPerKm: durationS / (distanceM / 1000),
+    });
+  }
+  console.log(`  ${count} older manual runs seeded (a second page of GET /api/runs).`);
+}
+
 /** Walk/hike/other cardio history: exercises the new single-speed rank buckets, the
  *  rank-eligibility floor, and "other"'s XP-only path. Mirrors seedRunHistory's "same band,
  *  different day" corroboration trick for the walk peak. */
@@ -822,6 +843,7 @@ async function main() {
   console.log("[seed] runs (GPS history + manual entry)...");
   await seedRunHistory(db);
   await seedManualRun(db, plannedRouteId);
+  await seedOlderRuns(db);
 
   console.log("[seed] cardio history (walk/hike/other)...");
   await seedCardioHistory(db);

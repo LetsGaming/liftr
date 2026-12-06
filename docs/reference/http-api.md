@@ -278,7 +278,7 @@ in the linked route files); open the file when this table and the code disagree.
 | `GET /api/tiles/:provider/:z/:x/:y` | 600 per minute (per user in the token) | | `503`, `502` (see its entry) |
 | `GET /api/app-release` | 20 per minute | | `404 no_release`, `502` |
 | `GET /api/history` | none | `limit` is cut to 50 | |
-| `GET /api/runs` | none | the answer holds the newest 50 runs | |
+| `GET /api/runs` | none | without `limit` and `cursor`: the newest 50 runs; with them: `limit` 1 to 100, 50 by default | `400 invalid_request` for a bad `limit` or `cursor` |
 | `GET /api/bodyweight` | none | the answer holds the newest 60 entries | |
 | `/api/members/*`, `/api/diagnostics/*` | none | owner only | `403 owner_only` |
 
@@ -294,7 +294,9 @@ Feeds `rankEngine.ts`'s load_ratio rank calculation, which otherwise falls back 
 
 ### `GET /api/bodyweight`
 Returns the 60 most recent bodyweight log entries (`findRecentBodyweightLogs`), most-recent-date
-first. Older entries are not returned and the route has no paging.
+first. Older entries are not returned and the route has no paging. This is a limit on purpose: the
+client uses the list for the trend chart and the latest weight (the first entry), and rank scoring
+reads the full log on the server (`findLatestBodyweightLog`, `findAllBodyweightLogs`), not this list.
 
 Response `200`:
 ```ts
@@ -362,7 +364,9 @@ Response `201`: the same shape as one `GET /api/exercises` item (the route's `ex
 schema), with `isCustom: true`. Internal columns such as the creator id are not part of it.
 
 Notable statuses: `400` for a slug that doesn't match the required pattern (rejects spaces/
-uppercase), or a missing `name`/`movementPattern`.
+uppercase), or a missing `name`/`movementPattern`. `409 { error: "exercise_exists" }` when an
+exercise already has the slug. A slug is unique across the catalog and all users, so this covers
+a catalog slug too. The catalog entry is never changed or shadowed.
 
 ---
 
@@ -941,9 +945,15 @@ Common run shape (`runResponse`):
 ```
 
 ### `GET /api/runs`
-Response `200`: `Array<runResponse>`, most recent first. The list is cut to the newest 50 runs
-(`findRecentRuns` in `runRepository.ts`) and has no cursor, so an older run is not in this answer
-(the paged `GET /api/history` reaches every run).
+Query (both optional): `limit` (1 to 100, default 50) and `cursor` (opaque, from the `nextCursor` of
+the page before).
+
+- Without `limit` and `cursor`, the answer is `Array<runResponse>`, the newest 50 runs, most recent
+  first. This is the shape that older clients read.
+- With either one, the answer is a page: `{ items: Array<runResponse>; nextCursor: string | null }`.
+  `nextCursor` is `null` on the last page. Runs are ordered by `startedAt` and then by `id`, both
+  descending, so runs with the same start time never repeat or drop out at a page edge.
+- A `limit` outside 1 to 100 or a `cursor` that this route did not issue gives `400 invalid_request`.
 
 ### `GET /api/runs/:id`
 Includes the full GPS point array (route map + replay).

@@ -86,6 +86,34 @@ describe("POST /api/exercises", () => {
     expect(created).toEqual(list.json()[0]);
   });
 
+  it("answers 409 exercise_exists for a second custom exercise with the same slug", async () => {
+    const payload = { slug: "twice-move", name: "Twice", movementPattern: "push-horizontal", isBodyweight: false };
+    const first = await app.inject({ method: "POST", url: "/api/exercises", payload });
+    const second = await app.inject({ method: "POST", url: "/api/exercises", payload: { ...payload, name: "Other name" } });
+
+    expect(first.statusCode).toBe(201);
+    expect(second.statusCode).toBe(409);
+    expect(second.json()).toEqual({ error: "exercise_exists" });
+    const list = (await app.inject({ method: "GET", url: "/api/exercises" })).json();
+    expect(list).toHaveLength(1);
+    expect(list[0].name).toBe("Twice");
+  });
+
+  it("answers 409 for a slug of a catalog exercise and leaves the catalog entry as it was", async () => {
+    await insertTestExercise(db, { slug: "bench-press", movementPattern: "push", isCustom: false });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/exercises",
+      payload: { slug: "bench-press", name: "Mine", movementPattern: "push-horizontal", isBodyweight: false },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: "exercise_exists" });
+    const list = (await app.inject({ method: "GET", url: "/api/exercises" })).json();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ slug: "bench-press", isCustom: false, name: null });
+  });
+
   it("rejects a slug with an invalid shape (uppercase/spaces) with a 400 invalid_request", async () => {
     const res = await app.inject({
       method: "POST",

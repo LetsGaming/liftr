@@ -28,7 +28,7 @@ vi.mock("@capacitor/local-notifications", () => ({
 }));
 vi.mock("~client/services/runService", () => ({
   submitLiveRun: submitLiveRunMock,
-  getRuns: vi.fn().mockResolvedValue([]),
+  getRuns: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
 }));
 vi.mock("~client/components/run/LiveRunMap.vue", () => ({ default: { name: "LiveRunMap", render: () => null } }));
 

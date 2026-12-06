@@ -702,6 +702,7 @@ exerciseUi:
     primaryMuscleLabel: Primary muscle
     secondaryMusclesLabel: "Other muscles (optional)"
     errorSaveFailed: "Save failed. Check whether that name is already taken."
+    errorExists: "An exercise with that name already exists. Choose another name."
     cancel: Cancel
     save: Save exercise
   detail:

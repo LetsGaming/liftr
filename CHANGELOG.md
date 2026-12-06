@@ -50,6 +50,8 @@ cut.
 
 ### Fixed
 
+- The runs list of the server now pages on request (`limit` and `cursor`), so runs older than the newest 50 can be reached, and the app loads the next page when asked. Older apps keep reading the newest 50 as before.
+- Adding a custom exercise with a name that is already taken now shows "An exercise with that name already exists" instead of a general save error, also when a catalog exercise has that name. The server answers 409 and no longer fails with an internal error.
 - Creating a custom exercise now returns the same fields as the exercise list, so a new exercise shows its muscles and photo state at once.
 - Numbers, dates and the sort order of exercise names now follow the language you chose, also on the share card. English uses a comma between thousands and German uses a point. The map button and the labels of the run replay were German only and are now translated.
 - Clearing the weight or reps field no longer sets it to 0: an empty field keeps the old value.

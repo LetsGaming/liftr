@@ -43,27 +43,30 @@ afterEach(() => {
 });
 
 describe("getRuns", () => {
-  it("GETs /api/runs and returns the parsed list", async () => {
-    const body = [
-      {
-        id: "run1",
-        source: "gpx" as const,
-        name: null,
-        startedAt: "2026-09-01T00:00:00.000Z",
-        distanceM: 5000,
-        durationS: 1800,
-        avgPaceSPerKm: 360,
-        avgHr: null,
-        elevationGainM: null,
-      },
-    ];
+  it("requests the first page of 50 and returns it", async () => {
+    const body = { items: [], nextCursor: "c1" };
     mockGet.mockResolvedValue(body);
 
     const result = await getRuns();
 
     expect(mockGet).toHaveBeenCalledTimes(1);
-    expect(mockGet).toHaveBeenCalledWith("/api/runs");
+    expect(mockGet).toHaveBeenCalledWith("/api/runs?limit=50");
     expect(result).toBe(body);
+  });
+
+  it("appends the encoded cursor for a later page", async () => {
+    mockGet.mockResolvedValue({ items: [], nextCursor: null });
+
+    await getRuns("a b&c");
+
+    expect(mockGet).toHaveBeenCalledWith("/api/runs?limit=50&cursor=a%20b%26c");
+  });
+
+  it("wraps a plain array (a copy stored by an older version) as a last page", async () => {
+    const run = { id: "run1" };
+    mockGet.mockResolvedValue([run]);
+
+    expect(await getRuns()).toEqual({ items: [run], nextCursor: null });
   });
 });
 

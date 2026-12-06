@@ -148,6 +148,78 @@ describe("run routes", () => {
       expect(body).toHaveLength(1);
       expect(body[0]).toMatchObject({ source: "manual", name: "Evening run", distanceM: 5000 });
     });
+
+    async function seedMany(count: number, userId = OWNER_USER_ID) {
+      const base = Date.parse("2026-01-01T00:00:00Z");
+      for (let i = 0; i < count; i++) {
+        await seedRun(db, { userId, startedAt: new Date(base + i * 60_000), name: `run-${i}` });
+      }
+    }
+    const page = async (query: string) => {
+      const res = await app.inject({ method: "GET", url: `/api/runs${query}` });
+      return { res, body: res.json() as { items: { id: string; name: string }[]; nextCursor: string | null } };
+    };
+
+    it("keeps the plain array of the newest 50 when no paging parameter is sent", async () => {
+      await seedMany(51);
+      const res = await app.inject({ method: "GET", url: "/api/runs" });
+      expect(Array.isArray(res.json())).toBe(true);
+      expect(res.json()).toHaveLength(50);
+      expect(res.json()[0].name).toBe("run-50");
+    });
+
+    it("pages with a limit and returns no cursor on the last page (exactly 50 runs)", async () => {
+      await seedMany(50);
+      const { body } = await page("?limit=50");
+      expect(body.items).toHaveLength(50);
+      expect(body.nextCursor).toBeNull();
+    });
+
+    it("returns a cursor at 51 runs and the next page holds the older run", async () => {
+      await seedMany(51);
+      const first = (await page("?limit=50")).body;
+      expect(first.items).toHaveLength(50);
+      expect(first.nextCursor).toEqual(expect.any(String));
+      const second = (await page(`?limit=50&cursor=${first.nextCursor}`)).body;
+      expect(second.items.map((r) => r.name)).toEqual(["run-0"]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("pages from the start when only a cursor is sent, with the default size of 50", async () => {
+      await seedMany(60);
+      const first = (await page("?limit=5")).body;
+      const { body } = await page(`?cursor=${first.nextCursor}`);
+      expect(body.items).toHaveLength(50);
+    });
+
+    it("orders runs with an equal startedAt by id and loses none across a page edge", async () => {
+      const same = new Date("2026-02-01T08:00:00Z");
+      for (let i = 0; i < 5; i++) await seedRun(db, { startedAt: same, name: `same-${i}` });
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let guard = 0; guard < 10; guard++) {
+        const { body } = await page(`?limit=2${cursor ? `&cursor=${cursor}` : ""}`);
+        seen.push(...body.items.map((r) => r.id));
+        cursor = body.nextCursor;
+        if (!cursor) break;
+      }
+      expect(seen).toHaveLength(5);
+      expect(new Set(seen).size).toBe(5);
+      expect(seen).toEqual([...seen].sort().reverse());
+    });
+
+    it("never shows another user's runs", async () => {
+      const other = await insertTestUser(db);
+      await seedMany(3);
+      await seedMany(4, other.id);
+      const { body } = await page("?limit=100");
+      expect(body.items).toHaveLength(3);
+    });
+
+    it.each(["limit=0", "limit=101", "limit=abc", "cursor=not-a-cursor", "cursor=bm9wZQ"])("answers 400 for %s", async (query) => {
+      const res = await app.inject({ method: "GET", url: `/api/runs?${query}` });
+      expect(res.statusCode).toBe(400);
+    });
   });
 
   describe("GET /api/runs/:id", () => {

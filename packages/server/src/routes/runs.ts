@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppDb } from "../db.js";
 import { NotFoundError } from "../lib/errors.js";
 import { userRateLimit } from "../lib/rateLimit.js";
-import { findRecentRuns, findRunById, findRunPoints } from "../repositories/runRepository.js";
+import { findRecentRuns, findRunById, findRunPoints, findRunsPage } from "../repositories/runRepository.js";
 import {
   importHealthConnectRun,
   importRunFile,
@@ -117,10 +117,43 @@ const runPointResponse = z.object({
   cadence: z.number().nullable(),
 });
 
+const RUNS_PAGE_DEFAULT = 50;
+const RUNS_PAGE_MAX = 100;
+
+const encodeRunCursor = (run: { startedAt: Date; id: string }) =>
+  Buffer.from(`${run.startedAt.getTime()}.${run.id}`).toString("base64url");
+
+function decodeRunCursor(cursor: string): { startedAt: Date; id: string } | null {
+  const match = /^(\d{1,16})\.([\w-]{1,64})$/.exec(Buffer.from(cursor, "base64url").toString("utf8"));
+  return match ? { startedAt: new Date(Number(match[1])), id: match[2]! } : null;
+}
+
+const runsQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(RUNS_PAGE_MAX).optional(),
+  cursor: z.string().refine((c) => decodeRunCursor(c) !== null, "invalid cursor").optional(),
+});
+
 export function registerRunRoutes(app: ZodFastifyInstance, db: AppDb) {
-  app.get("/api/runs", { schema: { response: { 200: z.array(runResponse) } } }, async (req) => {
-    return findRecentRuns(db, req.userId);
-  });
+  // Without `limit` and `cursor` the answer stays the plain array of the newest 50 runs, which
+  // is what older clients read. With either one it is a page: `{ items, nextCursor }`.
+  app.get(
+    "/api/runs",
+    {
+      schema: {
+        querystring: runsQuery,
+        response: { 200: z.union([z.array(runResponse), z.object({ items: z.array(runResponse), nextCursor: z.string().nullable() })]) },
+      },
+    },
+    async (req) => {
+      const { limit, cursor } = req.query;
+      if (limit === undefined && cursor === undefined) return findRecentRuns(db, req.userId);
+      const size = limit ?? RUNS_PAGE_DEFAULT;
+      const rows = await findRunsPage(db, req.userId, size + 1, cursor ? decodeRunCursor(cursor)! : undefined);
+      const items = rows.slice(0, size);
+      const last = items.at(-1);
+      return { items, nextCursor: rows.length > size && last ? encodeRunCursor(last) : null };
+    },
+  );
 
   // GET /api/runs/:id: includes the full point array, needed for both the route map and replay.
   app.get(

@@ -14,6 +14,7 @@ vi.mock("~client/services/exerciseService", () => ({
 
 import AddCustomExerciseForm from "~client/components/exercise/AddCustomExerciseForm.vue";
 import { i18n } from "~client/i18n";
+import { ApiError } from "~client/lib/api";
 import { useCatalogStore } from "~client/stores/catalogStore";
 import { createTestRouter, mountWithProviders } from "../../helpers/mountWithProviders";
 
@@ -267,5 +268,17 @@ describe("AddCustomExerciseForm", () => {
     expect(wrapper.emitted("created")).toBeUndefined();
     expect(wrapper.find(".btn-primary").text()).toBe("Übung speichern");
     expect(wrapper.find(".btn-primary").attributes("disabled")).toBeUndefined();
+  });
+
+  it("names the taken slug when the server answers exercise_exists", async () => {
+    createExerciseMock.mockRejectedValue(new ApiError("Conflict", 409, undefined, "exercise_exists"));
+    const { wrapper } = mountForm();
+    await fillMinimalValidForm(wrapper);
+
+    await wrapper.find(".btn-primary").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find(".error-msg").text()).toBe("Eine Übung mit diesem Namen gibt es schon. Wähle einen anderen Namen.");
+    expect(wrapper.emitted("created")).toBeUndefined();
   });
 });

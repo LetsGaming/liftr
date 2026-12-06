@@ -45,8 +45,21 @@ export interface RunDetail extends RunSummary {
   points: RunPoint[];
 }
 
-export function getRuns(): Promise<RunSummary[]> {
-  return getWithCopy<RunSummary[]>("/api/runs");
+export interface RunsPage {
+  items: RunSummary[];
+  nextCursor: string | null;
+}
+
+const RUNS_PAGE_SIZE = 50;
+
+/** The first page has an offline copy under the old path; later pages are online only, like
+ *  the history feed. A copy that an older version stored is a plain array: it is the last page. */
+export async function getRuns(cursor?: string | null): Promise<RunsPage> {
+  const size = `/api/runs?limit=${RUNS_PAGE_SIZE}`;
+  const answer = cursor
+    ? await api.get<RunsPage | RunSummary[]>(`${size}&cursor=${encodeURIComponent(cursor)}`)
+    : await getWithCopy<RunsPage | RunSummary[]>("/api/runs", size);
+  return Array.isArray(answer) ? { items: answer, nextCursor: null } : answer;
 }
 
 export function getRunDetail(id: string): Promise<RunDetail> {

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { AppDb } from "../db.js";
-import { findAllExercisesWithMuscles, findExerciseWithMusclesById, insertCustomExercise } from "../repositories/exerciseRepository.js";
+import { findAllExercisesWithMuscles, findExerciseBySlug, findExerciseWithMusclesById, insertCustomExercise } from "../repositories/exerciseRepository.js";
 import type { ZodFastifyInstance } from "../types.js";
 
 const tieredRequirementResponse = z.object({
@@ -78,8 +78,11 @@ export function registerExerciseRoutes(app: ZodFastifyInstance, db: AppDb, image
   // POST /api/exercises: custom user-added exercise, for catalog extensibility.
   app.post(
     "/api/exercises",
-    { schema: { body: customExerciseSchema, response: { 201: exerciseResponse } } },
+    { schema: { body: customExerciseSchema, response: { 201: exerciseResponse, 409: z.object({ error: z.string() }) } } },
     async (req, reply) => {
+      // `exercises.slug` is unique across the catalog and all users, so this also covers a slug
+      // that a catalog exercise already holds.
+      if (await findExerciseBySlug(db, req.body.slug)) return reply.code(409).send({ error: "exercise_exists" });
       const created = await insertCustomExercise(db, req.userId, req.body);
       const row = await findExerciseWithMusclesById(db, created.id);
       reply.code(201);
