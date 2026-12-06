@@ -224,6 +224,58 @@ describe("activeWorkoutStore: reps defaulting on start (bug fix)", () => {
   });
 });
 
+describe("activeWorkoutStore: last time arriving after the start", () => {
+  const input = {
+    exerciseId: "ex-1",
+    name: "Bench Press",
+    isBodyweight: false,
+    targetSets: [
+      { reps: 8, weightKg: 40 },
+      { reps: 8, weightKg: 40 },
+    ],
+  };
+  const lastTime = [
+    { weightKg: 60, reps: 10 },
+    { weightKg: 65, reps: 9 },
+  ];
+
+  it("fills the previous values and the weight of untouched sets", async () => {
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Test", [input]);
+
+    store.applyLastTime(store.workoutId!, { ...input, lastTime });
+
+    const sets = store.exercises[0]!.sets;
+    expect(sets.map((s) => s.weightKg)).toEqual([60, 65]);
+    expect(sets.map((s) => s.prevReps)).toEqual([10, 9]);
+    expect(sets.map((s) => s.reps)).toEqual([8, 8]);
+  });
+
+  it("keeps a weight that the user changed and a set that is logged", async () => {
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Test", [input]);
+    store.setCurrentSetValue("weightKg", 50);
+    store.exercises[0]!.sets[1]!.logged = true;
+
+    store.applyLastTime(store.workoutId!, { ...input, lastTime });
+
+    const sets = store.exercises[0]!.sets;
+    expect(sets[0]!.weightKg).toBe(50);
+    expect(sets[0]!.prevWeightKg).toBe(60);
+    expect(sets[1]!.weightKg).toBe(40);
+    expect(sets[1]!.prevWeightKg).toBeNull();
+  });
+
+  it("ignores a result for another workout", async () => {
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Test", [input]);
+
+    store.applyLastTime("some-other-workout", { ...input, lastTime });
+
+    expect(store.exercises[0]!.sets.map((s) => s.weightKg)).toEqual([40, 40]);
+  });
+});
+
 describe("activeWorkoutStore: server limits", () => {
   const outOfRange = {
     exerciseId: "ex-1",

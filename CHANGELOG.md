@@ -19,6 +19,7 @@ cut.
 
 ### Changed
 
+- A workout now starts at once, also on a slow or broken connection, and fills in the weights from your last session when they arrive. The app also loads less code at start.
 - Map tiles and the update check now go through your Liftr server, so the map providers and GitHub see the address of your server and not your phone. The server keeps tiles in a cache on its data volume (500 MB by default, `LIFTR_TILE_CACHE_MB`) and asks the providers with a User-Agent that names an optional contact (`LIFTR_OPERATOR_CONTACT`, set it to your e-mail address or site). Maps now need a connection to your server: the app no longer stores tiles on the device, and it deletes the ones that older versions stored.
 - The satellite view now shows imagery from the official state services in all of Germany (sharper than before in most states, from zoom 15) and a 10 m satellite overview elsewhere and when zoomed out, because Esri's terms do not allow the old use. Baden-Württemberg and Sachsen-Anhalt show the overview for now, because their services did not work when this was checked. The street-name overlay is gone. The map credit names the source of the imagery on screen.
 - A map with tiles switched off now says so in a small note. The two switches in Profile apply to the device and to every account on it.

@@ -427,6 +427,26 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       return true;
     },
 
+    /** Adds the last-time reference after a workout has started without it. A set that was logged
+     *  or whose weight was edited meanwhile keeps its own value. */
+    applyLastTime(workoutId: string, input: StartExerciseInput) {
+      if (this.workoutId !== workoutId || !input.lastTime) return;
+      let changed = false;
+      for (const ex of this.exercises) {
+        if (ex.exerciseId !== input.exerciseId) continue;
+        ex.sets.forEach((set, i) => {
+          if (set.logged || !input.targetSets[i]) return;
+          const untouched = set.weightKg === seedSet({ ...input, lastTime: undefined }, i).weightKg;
+          const seeded = seedSet(input, i);
+          set.prevWeightKg = seeded.prevWeightKg;
+          set.prevReps = seeded.prevReps;
+          if (untouched) set.weightKg = seeded.weightKg;
+          changed = true;
+        });
+      }
+      if (changed) persist(this.$state);
+    },
+
     adjustCurrentSet(field: "weightKg" | "reps", direction: 1 | -1) {
       const set = this.currentSet;
       if (!set) return;

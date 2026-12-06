@@ -14,6 +14,8 @@ import type { Routine } from "../stores/routineStore";
 import { useExerciseName } from "./useExerciseName";
 import { refusedStartWorkoutId } from "./useWorkoutChrome";
 
+const RECOMMENDATION_WAIT_MS = 1500;
+
 export function useStartRoutine() {
   const store = useActiveWorkoutStore();
   const catalog = useCatalogStore();
@@ -48,6 +50,22 @@ export function useStartRoutine() {
     return true;
   }
 
+  /** The workout is on screen before any history request answers: each answer then fills in
+   *  its own exercise. A failed or hanging request leaves the routine's targets in place. */
+  function fillLastTime(workoutId: string | null, inputs: StartExerciseInput[], weekPercent = 100) {
+    if (!workoutId) return;
+    for (const input of inputs) {
+      void fetchLastTime(input.exerciseId).then((lastTime) => {
+        if (!lastTime) return;
+        const scaled =
+          weekPercent !== 100
+            ? lastTime.map((s) => ({ ...s, weightKg: applyMesocycleWeek(s.weightKg, weekPercent) }))
+            : lastTime;
+        store.applyLastTime(workoutId, { ...input, lastTime: scaled });
+      });
+    }
+  }
+
   async function startRoutine(routine: Routine) {
     starting.value = true;
     try {
@@ -55,29 +73,20 @@ export function useStartRoutine() {
       // This week's mesocycle intensity % scales the suggested starting weight.
       const weekPercent = routine.mesocycle?.weekPercents[routine.mesocycle.currentWeek - 1] ?? 100;
 
-      const inputs: StartExerciseInput[] = await Promise.all(
-        routine.routineExercises
-          .slice()
-          .sort((a, b) => a.orderIndex - b.orderIndex)
-          .map(async (re): Promise<StartExerciseInput> => {
-            const lastTime = await fetchLastTime(re.exercise.id);
-            const scaledLastTime =
-              weekPercent !== 100 && lastTime
-                ? lastTime.map((s) => ({ ...s, weightKg: applyMesocycleWeek(s.weightKg, weekPercent) }))
-                : lastTime;
-            return {
-              exerciseId: re.exercise.id,
-              name: exerciseName(re.exercise.slug, re.exercise.name),
-              isBodyweight: re.exercise.isBodyweight,
-              targetSets: re.targetSets,
-              supersetGroup: re.supersetGroup,
-              restBetweenSetsSeconds: re.restBetweenSetsSeconds,
-              restAfterExerciseSeconds: re.restAfterExerciseSeconds,
-              lastTime: scaledLastTime,
-            };
-          }),
-      );
+      const inputs: StartExerciseInput[] = routine.routineExercises
+        .slice()
+        .sort((a, b) => a.orderIndex - b.orderIndex)
+        .map((re) => ({
+          exerciseId: re.exercise.id,
+          name: exerciseName(re.exercise.slug, re.exercise.name),
+          isBodyweight: re.exercise.isBodyweight,
+          targetSets: re.targetSets,
+          supersetGroup: re.supersetGroup,
+          restBetweenSetsSeconds: re.restBetweenSetsSeconds,
+          restAfterExerciseSeconds: re.restAfterExerciseSeconds,
+        }));
       if (!(await store.start(routine.id, routine.name, inputs))) offerRunningWorkout();
+      else fillLastTime(store.workoutId, inputs, weekPercent);
     } finally {
       starting.value = false;
     }
@@ -89,24 +98,23 @@ export function useStartRoutine() {
       if (await refused()) return;
       const exercises = catalog.exercises.slice(0, 4);
 
-      // Was a flat "8 reps, 0 kg" regardless of the lifter's stated experience level or
-      // history: now the same server-side recommendation engine the muscle-group suggester uses
-      // (falls back to the profile's experienceLevel automatically when omitted here). Best-effort:
-      // offline or a failed request just keeps the flat default rather than blocking Quick Start.
-      const recommended = await recommendExercises(exercises.map((ex) => ex.id)).catch(() => []);
+      // Same server-side recommendation engine the muscle-group suggester uses (falls back to the
+      // profile's experienceLevel automatically when omitted here). Best-effort and capped: offline,
+      // a failed or a slow request keeps the flat default rather than blocking Quick Start.
+      const recommended = await Promise.race([
+        recommendExercises(exercises.map((ex) => ex.id)).catch(() => []),
+        new Promise<never[]>((resolve) => setTimeout(() => resolve([]), RECOMMENDATION_WAIT_MS)),
+      ]);
       const targetSetsByExerciseId = new Map(recommended.map((r) => [r.exerciseId, r.targetSets]));
-      const fallbackTargetSets = DEFAULT_TARGET_SETS;
 
-      const inputs: StartExerciseInput[] = await Promise.all(
-        exercises.map(async (ex): Promise<StartExerciseInput> => ({
-          exerciseId: ex.id,
-          name: exerciseName(ex.slug, ex.name),
-          isBodyweight: ex.isBodyweight,
-          targetSets: targetSetsByExerciseId.get(ex.id) ?? fallbackTargetSets,
-          lastTime: await fetchLastTime(ex.id),
-        })),
-      );
+      const inputs: StartExerciseInput[] = exercises.map((ex) => ({
+        exerciseId: ex.id,
+        name: exerciseName(ex.slug, ex.name),
+        isBodyweight: ex.isBodyweight,
+        targetSets: targetSetsByExerciseId.get(ex.id) ?? DEFAULT_TARGET_SETS,
+      }));
       if (!(await store.start(null, "Quick Start", inputs))) offerRunningWorkout();
+      else fillLastTime(store.workoutId, inputs);
     } finally {
       starting.value = false;
     }
