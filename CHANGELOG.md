@@ -55,6 +55,7 @@ cut.
 
 ### Fixed
 
+- After an update of the Android app, the first start showed the old version of the screens. The app now clears the stored web code of the previous version when its version changes, so the new screens load at once.
 - A run file upload and the data export no longer wait forever when the server stops answering: they now give up after a few minutes with an error, and you can try again. A run that was not saved can be saved again.
 - An invite code can now be used only once, also after the member who used it was removed. Before, removing that member made the code valid again. Codes that a removed member used earlier still look unused, but every code expires within 24 hours, so nothing needs to be done. A routine of another user can no longer be attached to your workout: a queued workout that names such a routine now starts without a routine and keeps its sets, and the history shows no routine name for it. A direct call to start a workout with such a routine answers not found.
 - The runs list of the server now pages on request (`limit` and `cursor`), so runs older than the newest 50 can be reached, and the app loads the next page when asked. Older apps keep reading the newest 50 as before.

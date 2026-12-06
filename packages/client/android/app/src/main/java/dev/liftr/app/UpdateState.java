@@ -38,13 +38,17 @@ final class UpdateState {
     }
 
     /**
-     * Call from MainActivity.onCreate before super.onCreate. At the first start of a new versionCode the
-     * downloaded APKs are removed. The update notification is removed at every start.
+     * Call from MainActivity.onCreate before super.onCreate, so before any web view of this process
+     * exists. On the first start of a new versionCode the service worker storage of the web view is
+     * deleted: an old service worker would otherwise answer the first launch with the web files of
+     * the previous version, and the new files in the APK would never load. Downloaded APKs are
+     * removed then too. The update notification is removed at every start.
      */
     static void onStart(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         long current = versionCode(context);
         if (prefs.getLong(KEY_VERSION_CODE, -1) != current) {
+            UpdateRules.deleteTree(UpdateRules.serviceWorkerDir(context.getDataDir()));
             UpdateRules.deleteAll(updateDir(context));
             prefs.edit().putLong(KEY_VERSION_CODE, current).remove(KEY_INSTALL_REQUESTED_AT).commit();
         } else {

@@ -199,4 +199,10 @@ public class UpdateRulesTest {
         assertFalse(root.exists());
         UpdateRules.deleteTree(root);
     }
+
+    @Test
+    public void findsTheServiceWorkerStorageOfTheWebView() {
+        File data = new File("/data/user/0/dev.liftr.app");
+        assertEquals(new File(data, "app_webview/Default/Service Worker"), UpdateRules.serviceWorkerDir(data));
+    }
 }

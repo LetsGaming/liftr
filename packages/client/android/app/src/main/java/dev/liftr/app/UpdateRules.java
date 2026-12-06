@@ -180,6 +180,11 @@ final class UpdateRules {
         return n;
     }
 
+    /** Where Chromium keeps the service worker registrations and caches of the app's web view. */
+    static File serviceWorkerDir(File dataDir) {
+        return new File(dataDir, "app_webview/Default/Service Worker");
+    }
+
     /** Deletes a file or a folder with everything below it. A missing path is not an error. */
     static void deleteTree(File file) {
         File[] children = file.listFiles();
