@@ -49,3 +49,16 @@ describe("syncItemSchema", () => {
     expect(SYNC_MAX_BATCH).toBe(200);
   });
 });
+
+describe("syncItemSchema: finish_workout localDate", () => {
+  const item = (payload: object) => ({
+    clientId: "c1",
+    type: "finish_workout",
+    payload: { workoutId: "w1", endedAt: "2026-03-09T23:30:00Z", ...payload },
+  });
+
+  it("keeps localDate and still accepts an item queued without it", () => {
+    expect(syncItemSchema.parse(item({ localDate: "2026-03-10" })).payload).toMatchObject({ localDate: "2026-03-10" });
+    expect(syncItemSchema.safeParse(item({})).success).toBe(true);
+  });
+});

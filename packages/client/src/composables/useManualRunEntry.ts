@@ -9,6 +9,7 @@
  * caller via `onSuccess` and `submitManual()`'s overrides: including the toast, whose ordering
  * relative to the rest of the post-save cleanup differs between the two call sites.
  */
+import { localDateString } from "@liftr/shared";
 import { ref } from "vue";
 import { validateManualEntry } from "../lib/runValidation";
 import { useRunsStore } from "../stores/runsStore";
@@ -17,7 +18,7 @@ export function useManualRunEntry(onSuccess: () => void | Promise<void>) {
   const runsStore = useRunsStore();
 
   const manualName = ref("");
-  const manualDate = ref(new Date().toISOString().slice(0, 10));
+  const manualDate = ref(localDateString());
   const manualDistanceKm = ref("");
   const manualMinutes = ref("");
   const manualError = ref<string | null>(null);

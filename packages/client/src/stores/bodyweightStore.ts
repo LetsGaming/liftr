@@ -1,4 +1,5 @@
 /** Bodyweight log, used in place of the rank engine's hardcoded 75kg fallback. */
+import { localDateString } from "@liftr/shared";
 import { defineStore } from "pinia";
 import { withLoadState } from "../lib/loadState";
 import { getBodyweightLogs, logBodyweight, type BodyweightEntry } from "../services/bodyweightService";
@@ -23,7 +24,7 @@ export const useBodyweightStore = defineStore("bodyweight", {
       });
     },
     async log(weightKg: number) {
-      const date = new Date().toISOString().slice(0, 10);
+      const date = localDateString();
       await logBodyweight(date, weightKg);
       await this.load();
     },

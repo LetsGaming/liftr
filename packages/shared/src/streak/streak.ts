@@ -1,78 +1,74 @@
 /**
- * Streak tracking with protection, so a single missed day doesn't wipe out the streak. Pure
- * function over a set of activity dates: computed fresh each read, not incrementally
- * maintained, so it's always self-consistent with whatever's actually logged.
- *
- * Known simplification: protection is a fixed pool per computation, not a true weekly-accrual
- * bank (there's no "1 token per week, max 2 banked" tracked across time: every walk just
- * starts with a fresh pool). Close enough for "a missed day doesn't wreck it" in practice;
- * flagged here rather than silently overclaiming precision.
+ * Streak: the number of active days since the last week that had too many rest days. Computed fresh
+ * from the activity dates on every read, so it is always consistent with what is logged. The exact
+ * rules are in docs/concepts/xp-and-streaks.md.
  */
 export interface StreakResult {
   streak: number;
+  /** Rest days that the current week still allows. */
   tokensRemaining: number;
 }
 
-/** Fallback pool when the onboarding profile's `workoutsPerWeek` is unset: today's original
- *  flat behavior, unchanged for anyone who hasn't answered that onboarding question. */
-const DEFAULT_TOKEN_POOL = 2;
-/** A ceiling so a very low stated frequency (e.g. 1x/week) doesn't inflate the pool to where
- *  "streak" stops meaning anything: the goal is accuracy for the stated schedule, not
- *  protecting genuine long stretches of inactivity. */
-const MAX_TOKEN_POOL = 6;
+const DEFAULT_WORKOUTS_PER_WEEK = 3;
+const DAY_MS = 86_400_000;
 
-/**
- * Derives the protection pool from how many rest days the lifter's own stated schedule implies.
- * The daily-granularity walk below spends one token per gap day regardless of *why* it's a gap
- *: someone training 2x/week has, by design, ~5 non-training days a week, and without this the
- * flat 2-token pool exhausts mid-week and reports a "broken" streak for a perfectly on-schedule
- * lifter. `expectedGapDays` is the longest gap the stated frequency implies within a week (e.g.
- * 3x/week → sessions roughly every 2-3 days); the pool is one more than that, so a single normal
- * between-session gap doesn't cost the streak, while a *second* consecutive missed cycle still
- * does: this is about matching the stated schedule, not being lenient with it.
- */
-function tokenPoolFor(workoutsPerWeek: number | undefined): number {
-  if (!workoutsPerWeek || workoutsPerWeek <= 0) return DEFAULT_TOKEN_POOL;
-  const expectedGapDays = Math.ceil(7 / workoutsPerWeek) - 1;
-  return Math.min(MAX_TOKEN_POOL, Math.max(DEFAULT_TOKEN_POOL, expectedGapDays + 1));
+/** Days since 1970-01-01, or NaN for an unreadable date. */
+function dayNumber(date: string): number {
+  return Date.parse(`${date}T00:00:00Z`) / DAY_MS;
 }
 
-function toDateStr(d: Date): string {
-  return d.toISOString().slice(0, 10);
+/** ISO weeks start on Monday, and day 0 was a Thursday. */
+function weekNumber(day: number): number {
+  return Math.floor((day + 3) / 7);
 }
 
+/** `now` counts as its UTC calendar day. Pass noon UTC of the day that "today" stands for. */
 export function computeStreak(activityDates: Set<string>, now: Date = new Date(), workoutsPerWeek?: number): StreakResult {
-  const tokenPool = tokenPoolFor(workoutsPerWeek);
-  if (activityDates.size === 0) return { streak: 0, tokensRemaining: tokenPool };
-
-  // Bound the backward walk by the earliest-ever activity date: without this, a single
-  // logged day would burn through the protection pool walking into calendar history that
-  // predates the app being used at all, which isn't a "missed day" in any meaningful sense.
-  const earliest = [...activityDates].sort()[0]!;
-
-  const cursor = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const todayStr = toDateStr(cursor);
-
-  // if today has no activity yet, that's not a break: just start the real count from yesterday
-  if (!activityDates.has(todayStr)) {
-    cursor.setUTCDate(cursor.getUTCDate() - 1);
-  }
+  const perWeek = workoutsPerWeek && workoutsPerWeek > 0 ? workoutsPerWeek : DEFAULT_WORKOUTS_PER_WEEK;
+  const allowance = Math.max(0, 7 - perWeek);
+  const today = Math.floor(now.getTime() / DAY_MS);
+  const activeDays = [...activityDates]
+    .map(dayNumber)
+    .filter((d) => d <= today)
+    .sort((a, b) => a - b);
 
   let streak = 0;
-  let tokens = tokenPool;
+  let week = 0;
+  let restInWeek = 0;
+  let previous = 0;
 
-  while (toDateStr(cursor) >= earliest) {
-    const dateStr = toDateStr(cursor);
-    if (activityDates.has(dateStr)) {
-      streak++;
-      cursor.setUTCDate(cursor.getUTCDate() - 1);
-    } else if (tokens > 0) {
-      tokens--; // protected gap: doesn't count toward the streak, doesn't break it either
-      cursor.setUTCDate(cursor.getUTCDate() - 1);
-    } else {
-      break;
+  // Rest days count only while a streak runs, so the days before a start never cost anything.
+  function rest(from: number, to: number) {
+    if (streak === 0) return;
+    // A longer gap holds more rest days than any week allows. This also bounds the loop.
+    if (to - from + 1 > 2 * allowance) {
+      streak = 0;
+      return;
+    }
+    for (let d = from; d <= to; d++) {
+      if (weekNumber(d) !== week) {
+        week = weekNumber(d);
+        restInWeek = 0;
+      }
+      if (++restInWeek > allowance) {
+        streak = 0;
+        return;
+      }
     }
   }
 
-  return { streak, tokensRemaining: tokens };
+  for (const day of activeDays) {
+    rest(previous + 1, day - 1);
+    if (streak === 0 || weekNumber(day) !== week) {
+      week = weekNumber(day);
+      restInWeek = 0;
+    }
+    streak++;
+    previous = day;
+  }
+  // Today is not over, so it is never a rest day.
+  rest(previous + 1, today - 1);
+
+  const used = streak > 0 && weekNumber(today) === week ? restInWeek : 0;
+  return { streak, tokensRemaining: allowance - used };
 }

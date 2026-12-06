@@ -85,6 +85,20 @@ describe("bodyweightStore", () => {
     expect(store.entries).toEqual(entries);
   });
 
+  it("log() posts the local day, not the UTC day", async () => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-09T23:30:00Z"));
+    logBodyweightMock.mockResolvedValue({ id: "bw-4", date: "2026-03-10", weightKg: 80 });
+    getBodyweightLogsMock.mockResolvedValue(entries);
+
+    await useBodyweightStore().log(80);
+
+    expect(logBodyweightMock).toHaveBeenCalledWith("2026-03-10", 80);
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
   it("log() posts today's date (YYYY-MM-DD) and the given weight, then reloads entries", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-07T15:30:00Z"));

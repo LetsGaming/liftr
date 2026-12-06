@@ -7,6 +7,7 @@
  * list) and what "starting" means (a choice between live GPS tracking and manual entry, instead
  * of one unconditional start).
  */
+import { localDateString } from "@liftr/shared";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -50,7 +51,7 @@ function openManualForm() {
   const r = plannedRoute.value;
   showManualForm.value = true;
   manualDistanceKm.value = r ? (r.distanceM / 1000).toFixed(2).replace(".", ",") : "";
-  manualDate.value = new Date().toISOString().slice(0, 10);
+  manualDate.value = localDateString();
   manualMinutes.value = "";
   manualError.value = null;
 }

@@ -122,7 +122,7 @@ the term visibly climbing through a beginner's entire early habit-forming period
 plateauing over years.
 
 Structurally un-fabricable by construction: it requires genuine, calendar-spread finished
-workouts via the same token-protected `computeStreak` mechanism described below: there's no
+workouts via the same `computeStreak` mechanism described below: there's no
 separate "consistency counter" to fake independently of actually training.
 
 ### Variety bonus
@@ -161,47 +161,59 @@ re-deriving it at each call site. `computeLevel` re-establishes the defining inv
 integer level boundary. See the worked sizing table at the bottom of `xp.ts` for the full pacing
 comparison against the old curve.
 
-## Streaks and protection
+## Streaks and the weekly rest allowance
 
 `computeStreak(activityDates, now, workoutsPerWeek)` in `packages/shared/src/streak/streak.ts` is
-computed **fresh from a set of activity dates on every read**, not incrementally maintained: so
-it's always self-consistent with whatever's actually logged, with no separate counter that can
-drift out of sync.
+computed **fresh from a set of activity dates on every read**, not incrementally maintained, so it
+is always consistent with what is logged. A workout and a run both make their day active.
 
-It walks backward day-by-day from today (or yesterday, if today has no activity yet: that's not
-treated as a break, just "the day isn't over"), counting consecutive active days. A gap day
-doesn't necessarily break the streak: it consumes one **protection token** from a pool instead,
-as long as tokens remain.
+The streak is a number of **active days**. Rest days never add to it. It goes back to zero when one
+week has too many of them.
 
-### Where the pool size comes from
+### The rules
 
-The pool isn't a flat constant. `tokenPoolFor(workoutsPerWeek)` derives it from the lifter's own
-stated training frequency (an onboarding answer): the longest gap a stated frequency implies
-within a week, plus one. A lifter who trains 2×/week has, by design, roughly 5 non-training days
-a week: without this, a flat small pool exhausts mid-week and reports a "broken" streak for
-someone perfectly on their own schedule. The pool is clamped between `DEFAULT_TOKEN_POOL` (2, the
-fallback for anyone who hasn't answered the onboarding question) and `MAX_TOKEN_POOL` (6), so a
-very low stated frequency doesn't inflate the pool to where "streak" stops meaning anything.
+1. A week is an ISO week, Monday to Sunday.
+2. Each week allows `7 - workoutsPerWeek` rest days (the training-profile answer). Without an
+   answer, `workoutsPerWeek` counts as 3, so a week allows 4. From 7 per week on, it allows none.
+   The allowance is new each Monday. Unused rest days do not carry over.
+3. The rest day after the last allowed one ends the streak. The next active day starts a new one.
+4. Rest days count only while a streak runs. In the week of the first activity, and in the week of
+   a restart, the days before it cost nothing, and that week still has the full allowance.
+5. Today is not over, so it is never a rest day. The current week counts only the days before
+   today: it keeps the streak until those rest days are more than the allowance.
+6. The result's `tokensRemaining` is the number of rest days that the current week still allows.
 
-### Known simplification
+The allowance is per week, not per gap. At 3 per week, 4 rest days at the end of one week and 4 at
+the start of the next are a gap of 8 days that keeps the streak. A week without any activity always
+ends it.
 
-The module's own header comment is upfront about this: protection is **a fresh pool per
-computation**, not a true weekly-accrual bank ("1 token per week, max 2 banked" was the original
-plan-level idea, never actually implemented that way). Every walk starts over with a full pool
-rather than tracking token balance across time. Close enough in practice for "a missed day
-doesn't wreck a streak": flagged directly in the source rather than silently overclaiming
-precision.
+| Plan at 3 per week | Streak |
+|---|---|
+| Monday, Wednesday and Friday for 12 weeks | 36 |
+| Two such weeks, one empty week, one such week | 3 |
+| Last week Monday, Wednesday and Friday, nothing yet this week, today is Friday | 3 |
+| The same, today is Saturday | 0 |
 
-The backward walk is bounded by the single earliest logged activity date, so a lone logged day
-doesn't burn through the whole protection pool walking into calendar history that predates the
-app being used at all.
+### Which day an activity counts for
+
+A finished workout counts for the **local day of the device**. The client sends it as `localDate`
+with `finish_workout`. `creditedDay` in `packages/shared/src/streak/day.ts` accepts it when it is at
+most one day away from the UTC date of `endedAt`. Without it (older clients and items queued by
+them), or with any other value, the UTC date counts.
+
+A run counts for the UTC date of its start time.
+
+`GET /api/streak` knows only the server's clock. Its "today" is the UTC date, or the next day when
+an activity already has that date (a user east of UTC). West of UTC, the server can start a new day
+some hours early, so the streak can show as ended in that time although the local day is not over.
+The next activity on that local day brings it back.
 
 ## How it all connects at finish time
 
 `syncService.ts`'s `applyFinishWorkout` is where XP, streaks, and rank intersect for a single
 finished workout, in this order:
 
-1. `creditStreak` records today's date.
+1. `creditStreak` records the day of the finish.
 2. `computeStreak` (now reflecting the just-recorded date) feeds `computeConsistencyBonus`: the
    caller does **not** add +1 manually, since the streak function already sees today's credit.
 3. `computeVarietyBonus` runs off a plain muscle-slug diff against the prior finished session.
@@ -212,7 +224,7 @@ finished workout, in this order:
 5. Rank recompute runs once per exercise touched this session: see
    [rank-engine.md](./rank-engine.md) for what that does.
 
-Notably, `computeStreak` is called with `item.payload.endedAt` as "now," not `new Date()`:
+Notably, `computeStreak` is called with the day of the finish as "today," not the current day:
 unlike the live `GET /api/streak` route: so a delayed or replayed sync flush computes the streak
 the user actually earned on the day they finished the workout, not whatever day the batch
 happened to reach the server.

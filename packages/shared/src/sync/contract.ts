@@ -67,6 +67,9 @@ const finishWorkoutPayload = z.object({
   // Workout-level notes: see activeWorkoutStore.ts's finish(). Rides the same offline-safe
   // outbox path rather than a second online-only PATCH call bolted onto the finish flow.
   notes: z.string().max(500).nullable().optional(),
+  // The device's own calendar day at endedAt. Not checked here for the same reason as
+  // pausedSeconds: creditedDay() ignores an implausible value.
+  localDate: z.string().optional(),
 });
 
 /**

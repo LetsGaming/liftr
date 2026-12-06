@@ -245,7 +245,7 @@ onBeforeUnmount(() => {
           <span class="dl">{{ d.label }}</span>
         </div>
       </div>
-      <p v-if="tokensRemaining > 0" class="streak-note">{{ t("workoutUi.finishSequence.streakNote", { n: tokensRemaining }) }}</p>
+      <p v-if="tokensRemaining > 0" class="streak-note">{{ t("workoutUi.finishSequence.streakNote", tokensRemaining) }}</p>
     </div>
 
     <div v-else-if="celebrate.activeIndex.value === 2" class="beat pop-in">

@@ -1058,3 +1058,36 @@ describe("applySyncBatch: late and out-of-order data", () => {
     expect(await currentWeek(routineId)).toBe(1);
   });
 });
+
+describe("applySyncBatch: the day a finish counts for", () => {
+  async function finishAt(endedAt: string, localDate?: string) {
+    const results = await applySyncBatch(db, OWNER_USER_ID, [
+      startWorkoutItem({
+        payload: { id: "workout-1", startedAt: new Date(endedAt), exercises: [{ id: "we-1", exerciseId, orderIndex: 0 }] },
+      }),
+      {
+        clientId: "client-finish-1",
+        type: "finish_workout",
+        payload: { workoutId: "workout-1", endedAt: new Date(endedAt), pausedSeconds: 0, localDate },
+      },
+    ]);
+    expect(results[1]!.status).toBe("created");
+    const rows = await db.query.streaks.findMany();
+    return { days: rows.map((r) => r.date), bonus: results[1]!.consistencyBonusXp };
+  }
+
+  it("a finish at 00:30 Europe/Berlin counts for that local day", async () => {
+    const { days, bonus } = await finishAt("2026-03-09T23:30:00Z", "2026-03-10");
+
+    expect(days).toEqual(["2026-03-10"]);
+    expect(bonus).toBe(computeConsistencyBonus(1));
+  });
+
+  it("uses the UTC day for an item without localDate", async () => {
+    expect((await finishAt("2026-03-09T23:30:00Z")).days).toEqual(["2026-03-09"]);
+  });
+
+  it("uses the UTC day when localDate is far from the finish time", async () => {
+    expect((await finishAt("2026-03-09T23:30:00Z", "2026-03-20")).days).toEqual(["2026-03-09"]);
+  });
+});

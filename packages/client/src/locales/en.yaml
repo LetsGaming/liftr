@@ -826,7 +826,7 @@ workoutUi:
     rankUpsEyebrow: Rank-ups
     newRecordLabel: New record
     streakEyebrow: Streak
-    streakNote: "Your streak survives {n} more rest days."
+    streakNote: "Your streak survives {n} more rest day this week. | Your streak survives {n} more rest days this week."
     progressEyebrow: Progress
     setsXpLabel: "(Sets)"
     streakXpLabel: "{n}-day streak | {n}-day streak"

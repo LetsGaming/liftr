@@ -8,6 +8,7 @@
  * The blob goes to `shareOrDownloadBlob`, never to a plain `<a download>`: the Android web view
  * drops downloads of blob: URLs.
  */
+import { localDateString } from "@liftr/shared";
 import { ref } from "vue";
 import { t } from "../i18n";
 import { shareOrDownloadBlob } from "../lib/shareCard";
@@ -22,7 +23,7 @@ export function useDataExport() {
     exportError.value = "";
     try {
       const blob = await fetchExportZip();
-      await shareOrDownloadBlob(blob, `liftr-export-${new Date().toISOString().slice(0, 10)}.zip`, t("profile.export.shareTitle"));
+      await shareOrDownloadBlob(blob, `liftr-export-${localDateString()}.zip`, t("profile.export.shareTitle"));
     } catch (err) {
       exportError.value = err instanceof Error ? err.message : "Export fehlgeschlagen";
     } finally {

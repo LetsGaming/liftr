@@ -151,4 +151,20 @@ describe("activeWorkoutStore: durability", () => {
 
     expect(queued().map((item) => item.type)).toEqual(["start_workout", "log_set"]);
   });
+
+  it("sends the local day with a finish", async () => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-03-09T23:30:00Z"));
+    const store = useActiveWorkoutStore();
+    await store.start(null, "Quick Start", [
+      { exerciseId: "squat", name: "Squat", isBodyweight: false, targetSets: [{ reps: 5, weightKg: null }] },
+    ]);
+    await store.finish();
+
+    const finish = Array.from(outbox.values() as Iterable<OutboxItem>).find((i) => i.type === "finish_workout");
+    expect(finish?.payload).toMatchObject({ endedAt: "2026-03-09T23:30:00.000Z", localDate: "2026-03-10" });
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
 });

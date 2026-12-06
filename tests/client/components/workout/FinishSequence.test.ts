@@ -199,7 +199,7 @@ describe("FinishSequence", () => {
     const dots = wrapper.findAll(".streak-day .dot");
     expect(dots).toHaveLength(7);
     expect(dots.filter((d) => d.classes().includes("active"))).toHaveLength(5);
-    expect(wrapper.find(".streak-note").text()).toBe("Deine Serie übersteht noch 1 Ruhetage.");
+    expect(wrapper.find(".streak-note").text()).toBe("Deine Serie übersteht diese Woche noch 1 Ruhetag.");
   });
 
   it("omits the tokens-remaining note once tokensRemaining reaches 0", async () => {

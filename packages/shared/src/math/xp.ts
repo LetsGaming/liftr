@@ -190,7 +190,7 @@ export function computeLevel(totalXp: number): LevelInfo {
 
 /** Fires once per finished workout. Structurally un-fabricable: requires genuine,
  *  calendar-spread finished workouts via the existing
- *  `computeStreak` mechanism (unchanged, token-protected). Deliberately monotonic and
+ *  `computeStreak` mechanism. Deliberately monotonic and
  *  milestone-free: `Math.sqrt` of a capped streak length means the curve rises fast early
  *  (satisfying "day 1 already feels like a real reward") and flattens smoothly, never dips, and
  *  never has a threshold to "reset and re-farm." This is what makes maintaining a streak always
@@ -227,7 +227,7 @@ export function computeVarietyBonus(newMuscleCount: number): number {
  * with weight, only with reps/tier/decay); by month 1+, repeated weekly combos accrue meaningful
  * repeat-decay, which is why per-set XP is *highest* right at day 1 and settles lower afterward,
  * even as tier multiplier creeps up with real progress. `streakDays` is approximated as elapsed
- * calendar days (token-protected rest days mean a 3x/week cadence keeps the streak alive).
+ * calendar days (the weekly rest allowance means a 3x/week cadence keeps the streak alive).
  * `totalXp` is a rough running sum across ~3 sessions/week up to that point (not an exact
  * simulation: averaging each period's per-session total against the prior one).
  *

@@ -15,6 +15,7 @@ import {
   SYNC_MAX_WORKOUT_SPAN_MS,
   warmupRamp,
   type SetKind,
+  localDateString,
 } from "@liftr/shared";
 import { defineStore } from "pinia";
 import { t } from "../i18n";
@@ -750,13 +751,20 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       const sync = useSyncStore();
       this.clearRest();
       this.finishing = true;
+      const endedAt = new Date();
       let result;
       try {
         result = await sync.enqueueAndAwaitFlush(
           {
             clientId: crypto.randomUUID(),
             type: "finish_workout",
-            payload: { workoutId, endedAt: new Date().toISOString(), pausedSeconds, notes: this.workoutNotes },
+            payload: {
+              workoutId,
+              endedAt: endedAt.toISOString(),
+              localDate: localDateString(endedAt),
+              pausedSeconds,
+              notes: this.workoutNotes,
+            },
           },
           null,
           ownScope(this.$state),

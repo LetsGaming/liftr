@@ -684,7 +684,7 @@ export const streaks = sqliteTable(
 /** Composite primary key `(userId, key)`: was bare `key` before multi-user hardening (one
  *  global JSON k/v store); every settings key in use today (profile, ownedEquipment, gymSetup,
  *  defaultBodyweightKg) is genuinely per-user (sex/workoutsPerWeek drive which standards
- *  population and streak-token pool a user is ranked/protected against). */
+ *  population and weekly streak allowance a user is ranked/protected against). */
 export const settings = sqliteTable(
   "settings",
   {

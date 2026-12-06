@@ -104,10 +104,10 @@ For the full mechanics behind any of these, follow the link to the concept doc t
   current streak length (capped), rewarding calendar-spread training.
 - **Variety bonus**: a once-per-finished-workout XP bonus for primary muscles trained this
   session that weren't trained in the immediately preceding finished session.
-- **Streak**: the count of consecutive active training days, computed fresh from a set of
-  activity dates on every read rather than incrementally maintained.
-- **Protection token**: one "free pass" that lets a missed day skip the streak without breaking
-  it. Pool size derives from the lifter's own stated weekly training frequency.
+- **Streak**: the number of active days since the last week with too many rest days, computed
+  fresh from a set of activity dates on every read rather than incrementally maintained.
+- **Rest allowance**: the rest days that one week (Monday to Sunday) allows without ending the
+  streak, 7 minus the lifter's stated weekly training frequency.
 
 ### Sync and offline
 

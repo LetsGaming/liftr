@@ -1037,9 +1037,9 @@ Source: [`packages/server/src/routes/streak.ts`](../../packages/server/src/route
 Tests: [`tests/server/routes/streak.test.ts`](../../tests/server/routes/streak.test.ts)
 
 ### `GET /api/streak`
-Current streak + remaining streak-protection tokens. Protection scales with the onboarding
-profile's `workoutsPerWeek` when set (a 2x/week-by-design lifter's on-schedule rest days
-shouldn't read as a broken streak); see `@liftr/shared`'s `computeStreak`.
+Current streak and the rest days that the current week still allows (`tokensRemaining`). The
+allowance comes from the training profile's `workoutsPerWeek`; the rules and the meaning of "today"
+are in [xp-and-streaks.md](../concepts/xp-and-streaks.md#streaks-and-the-weekly-rest-allowance).
 
 Response `200`: `{ streak: number; tokensRemaining: number }`
 
@@ -1085,6 +1085,8 @@ Request body:
         endedAt: Date;                    // coerced
         pausedSeconds?: number;            // int, default 0; clamped to 0..SYNC_MAX_PAUSED_SECONDS
         notes?: string | null;
+        localDate?: string;                // "YYYY-MM-DD", the device's day at endedAt; see
+                                           // xp-and-streaks.md for the fallback to the UTC date
       } }
     | { clientId: string; type: "add_exercise"; payload: {
         id: string;                        // client-generated

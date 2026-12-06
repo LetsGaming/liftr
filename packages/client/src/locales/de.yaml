@@ -830,7 +830,7 @@ workoutUi:
     rankUpsEyebrow: Rangaufstiege
     newRecordLabel: Neuer Rekord
     streakEyebrow: Trainingsserie
-    streakNote: "Deine Serie übersteht noch {n} Ruhetage."
+    streakNote: "Deine Serie übersteht diese Woche noch {n} Ruhetag. | Deine Serie übersteht diese Woche noch {n} Ruhetage."
     progressEyebrow: Fortschritt
     setsXpLabel: "(Sätze)"
     streakXpLabel: "{n} Tag Serie | {n} Tage Serie"

@@ -3,6 +3,7 @@
 // are the page's primary content, same as saved routines are Workout's. Individual-run browsing
 // (history, replay, delete) lives on OverviewPage.vue's "Letzte Aktivität" now, not here. That's
 // where Workout's own finished-session history lives too, so neither tab duplicates it locally.
+import { localDateString } from "@liftr/shared";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
@@ -72,7 +73,7 @@ watch(activeRoute, (route) => {
   showManualForm.value = true;
   manualName.value = route.name;
   manualDistanceKm.value = (route.distanceM / 1000).toFixed(2).replace(".", ",");
-  manualDate.value = new Date().toISOString().slice(0, 10);
+  manualDate.value = localDateString();
   nextTick(() => minutesInputRef.value?.focus());
 });
 

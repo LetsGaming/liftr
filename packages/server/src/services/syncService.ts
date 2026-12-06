@@ -4,6 +4,7 @@ import {
   computeStreak,
   computeVarietyBonus,
   computeWorkoutPlausibility,
+  creditedDay,
   MAX_PLAUSIBLE_REPS,
   MAX_PLAUSIBLE_WEIGHT_KG,
   SYNC_MAX_WORKOUT_SPAN_MS,
@@ -74,7 +75,7 @@ export interface LogSetItem {
 export interface FinishWorkoutItem {
   clientId: string;
   type: "finish_workout";
-  payload: { workoutId: string; endedAt: Date; pausedSeconds: number; notes?: string | null };
+  payload: { workoutId: string; endedAt: Date; pausedSeconds: number; notes?: string | null; localDate?: string };
 }
 
 export interface AddExerciseItem {
@@ -233,17 +234,17 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
 
   // Streak credit: the day the workout finished counts, which is what matters for
   // "did you train today", not when the sync happened to reach the server.
-  const dateStr = item.payload.endedAt.toISOString().slice(0, 10);
+  const dateStr = creditedDay(item.payload.localDate, item.payload.endedAt);
   creditStreak(tx, userId, dateStr, "workout").run();
 
   // Consistency bonus: `creditStreak` above already
   // recorded today's date, so `computeStreak` here already reflects this session: do NOT add +1
-  // or credit again. Uses `item.payload.endedAt` (not `new Date()`, unlike the live GET /api/streak
-  // route) as "now" so a delayed/replayed sync flush computes the same streak the user actually
+  // or credit again. Uses the finished day (not the current one, unlike the live GET /api/streak
+  // route) as "today" so a delayed/replayed sync flush computes the same streak the user actually
   // earned on the day they finished, not whatever day the batch happens to reach the server.
   const streakDates = findAllStreakDates(tx, userId);
   const profile = readJsonSetting<Profile>(tx, userId, "profile");
-  const streakDays = computeStreak(streakDates, item.payload.endedAt, profile?.workoutsPerWeek).streak;
+  const streakDays = computeStreak(streakDates, new Date(`${dateStr}T12:00:00Z`), profile?.workoutsPerWeek).streak;
   const consistencyBonusXp = computeConsistencyBonus(streakDays);
 
   if (existing.routineId) advanceMesocycleInTransaction(tx, userId, existing.routineId);

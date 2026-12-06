@@ -3,6 +3,7 @@
  * Unsent offline changes (lib/syncQueue.ts). Nothing here deletes an entry, and records of another
  * scope move only after a confirm that names the target.
  */
+import { localDateString } from "@liftr/shared";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import Button from "../components/base/Button.vue";
@@ -67,7 +68,7 @@ const exportItems = () =>
   run(async () => {
     const items = (queue.value?.own ?? []).map((item) => ({ ...item, scope: undefined }));
     const blob = new Blob([JSON.stringify(items, null, 2)], { type: "application/json" });
-    await shareOrDownloadBlob(blob, `liftr-unsent-${new Date().toISOString().slice(0, 10)}.json`, t("syncQueuePage.shareTitle"));
+    await shareOrDownloadBlob(blob, `liftr-unsent-${localDateString()}.json`, t("syncQueuePage.shareTitle"));
   }, "syncQueuePage.exportFailed");
 
 const startMove = (group: RecordGroup) => {

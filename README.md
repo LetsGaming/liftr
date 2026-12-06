@@ -79,8 +79,8 @@ training a lift for a while, then snaps right back the moment you log one real s
 re-climbing, just a reason to come back.
 
 The Recovery Zone reads your recent training load and tells you plainly if today's a green light
-or a rest day. Streaks survive a missed day, because the point is protecting motivation, not
-punishing a Tuesday.
+or a rest day. Streaks allow the rest days of your own weekly plan, because the point is
+protecting motivation, not punishing a Tuesday.
 
 ## What's in it
 
