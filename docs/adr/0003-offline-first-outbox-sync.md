@@ -20,8 +20,8 @@ anything that errors stays queued for the next flush. Flush is triggered opportu
 `online`/`focus` browser events, on Capacitor `resume`/network-change on native, and
 fire-and-forget after every enqueue) and is always best-effort: it never blocks the UI.
 
-The service worker (`packages/client/vite.config.ts`) precaches the app shell and caches images and
-map tiles. It never caches API answers: its caches are keyed by URL only, which served stale data
+The service worker (`packages/client/vite.config.ts`) precaches the app shell and caches exercise
+images. It never caches API answers or map tiles: its caches are keyed by URL only, which served stale data
 and, on a shared browser, another user's data. Offline reads come from copies in IndexedDB that are
 stored per server and user (`packages/client/src/lib/offlineCopy.ts`).
 

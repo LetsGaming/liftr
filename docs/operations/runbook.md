@@ -120,8 +120,13 @@ To see it, read the log:
 docker compose logs liftr | grep -i "recalculat"
 ```
 
-To see whether it finished, look for `recalculated stored ranks, records and consistency bonuses`. To
-undo it, restore the copy. Follow [Restore](docker-deployment.md#restore) with the file
+To see whether it finished, look for `recalculated stored ranks, records and consistency bonuses`.
+This build logs that line at warn level, so it shows with the default log level, once for each run,
+together with the path of the copy. The Diagnostics page of the app (owner only) and
+`GET /api/diagnostics/health` also show it as `recalculation: done`. While it shows `pending`, the
+recalculation has not finished: the next start tries again, so restart the server
+(`docker compose restart liftr`) and look again. A failure logs
+`recalculating one part of the stored history failed`. To undo it, restore the copy. Follow [Restore](docker-deployment.md#restore) with the file
 `liftr-before-recalculation-<timestamp>.db` instead of a dated backup. The old file has no
 `rulesVersion`, so the next start recalculates again.
 
@@ -180,7 +185,8 @@ exercise with a missing image.
 
 1. Read the [CHANGELOG](../../CHANGELOG.md) for every version that is new to you. Some changes need
    a new setting in `.env`, for example `LIFTR_HOST_BIND` or `LIFTR_TRUST_PROXY`.
-2. Check the free disk space. See
+2. Check the free disk space. The first start can write three full copies of the database, so keep
+   about 3 times the database size free for the copies plus 2 times for the schema change. See
    [Copies before a database change](docker-deployment.md#copies-before-a-database-change).
 3. Write down the version that you run now. You need it for a rollback:
 
@@ -222,7 +228,7 @@ exercise with a missing image.
    ```
 
    `docker compose ps` must show the service as `healthy`. The first start can take some minutes.
-   Then open the app and look at your data. Update the app on your phones too.
+   Then open the app and look at your data. Update the server first, then the app on every phone.
 
 ### Back up a version before 1.9.3
 

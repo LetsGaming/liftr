@@ -91,10 +91,13 @@ client gets through the DNS challenge.
 
 #### Name the proxy
 
-The server limits login tries by client address and username, and allows one client address 60
-tries in 15 minutes. Behind a proxy, every request seems to come from the proxy until you name it.
-Without `LIFTR_TRUST_PROXY` the whole household therefore shares those 60 tries, and one person's
-bad tries can use them up for everyone. Name the proxy:
+The server limits login tries by client address and username: 10 tries in 15 minutes for each
+address and username, and 60 in 15 minutes for each address. Behind a proxy, every request seems to
+come from the proxy until you name it. Without `LIFTR_TRUST_PROXY` all clients therefore share the
+proxy's address, so one attacker can lock a username, for example `owner`, out of new logins with
+ten wrong tries, and the whole household shares the 60 tries. The server logs a one-time warning
+when it sees an `X-Forwarded-For` header while `LIFTR_TRUST_PROXY` is unset. Set `LIFTR_TRUST_PROXY`
+whenever a proxy is in front. Name the proxy:
 
 ```
 LIFTR_TRUST_PROXY=172.18.0.1
@@ -173,8 +176,10 @@ new one, and removes no other file there. A fresh install and a start without a 
 These copies contain password hashes and sessions, like every backup. Protect the volume
 accordingly.
 
-A copy needs about as much disk space as the database, and the change itself needs more. Keep free
-space of at least twice the database size, plus room for the copies. If a copy cannot be saved, the
+The first start after an update that changes the schema and the stored history can write three
+full copies (`pre-migration-*`, `liftr-before-repair-*` and `liftr-before-recalculation-*`), and the
+schema change itself needs more. Keep free space of about 3 times the database size for the copies
+plus 2 times for the change. If a copy cannot be saved, the
 log shows a `WARNING` line and the server updates anyway. If the update fails after a copy was saved,
 the server removes that copy, logs a `WARNING` line and tries once more without it. So these copies
 do not replace your own backups.
@@ -299,6 +304,10 @@ git pull
 docker compose up -d --build
 ```
 
+The first start after 1.11.0 saves a copy of the database as `liftr-before-recalculation-<timestamp>.db`,
+recalculates ranks, records and consistency bonuses once after the server listens, and changes some
+numbers. See [the one-time recalculation after an update](runbook.md#one-time-recalculation-after-an-update).
+
 The container runs the bootstrap step (`packages/ingest/src/bootstrap.ts`) before the server on
 every start. Each seed step has its own completion check
 ([`seedState.ts`](../../packages/ingest/src/seedState.ts)), so a start runs only the steps that are
@@ -337,7 +346,7 @@ docker compose restart liftr
 Two ways to see what's gone wrong without needing a live terminal on the box every time, neither
 requiring a cloud account or a second service to run:
 
-- **In the app itself**: the owner account's Profil page has a "Diagnose" panel showing the last
+- **In the app itself**: the owner account's Profile page has a "Diagnostics" panel showing the last
   100 unexpected server errors (`GET /api/diagnostics/errors`, owner-only).
 - **On disk**: the same errors, one JSON line each, at `/data/logs/errors.log` inside the volume.
   The file survives restarts. The database backup does not include it. Read it with

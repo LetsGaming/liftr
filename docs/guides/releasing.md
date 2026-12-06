@@ -5,22 +5,40 @@ How a maintainer cuts a release, from the changelog entry to the GitHub Release.
 [`release.yml`](../../.github/workflows/release.yml). When this guide and those files disagree,
 the files are right.
 
-## 1. Write the changelog before you release
+## 1. Prerequisites and the changelog
+
+Before you start, check this list:
+
+- The four signing secrets exist in the GitHub repository: `ANDROID_KEYSTORE_BASE64`,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. The release workflow
+  fails when one is missing. See [android-release-signing.md](../operations/android-release-signing.md).
+- CI is green on the commit that you release (step 3).
+- The working tree is clean. `--tag` stops on other uncommitted files.
+- `docs/audits` and `docs/plans` are listed in `.git/info/exclude`, so they cannot reach a commit.
+- Release 1.11.0 is a minor release (`minor`). Its changelog entries start with "Breaking:" where an
+  operator or a phone must act, so keep those markers.
+
+The order is fixed: push the branch without a tag, wait for CI, run the release workflow by hand as
+a rehearsal (step 4), then tag (step 6).
+
+### Write the changelog
 
 The release script moves everything under `## [Unreleased]` into the new version's section, and
 the GitHub Release body is that section. So the text you write now is the text users read.
 
 - Every user-facing change has its entry under `### Added`, `### Changed`, `### Fixed` or
   `### Removed`. See the rules in the project's `CLAUDE.md`.
-- Entries stay whole. Write as many sentences as the reader needs. Put the key fact first, so
-  that the entry still reads well when someone only skims it.
-- Nested bullets stay too. They go into the release as written.
+- Keep each entry short and user-facing, about 60 words. Put the key fact first, so that the entry
+  still reads well when someone only skims it. Leave out file paths and internal terms: the
+  details belong in the docs and the ADRs.
+- The release keeps every entry whole, nested bullets included, so the page is exactly what you
+  wrote.
 - An empty `[Unreleased]` makes a release with the one line "Internal updates and minor
   improvements.".
 
 ## 2. Run the gates
 
-From a clean working tree on `main`, with everything committed:
+From a clean working tree on `master` (or `main`), with everything committed:
 
 ```bash
 pnpm typecheck
@@ -44,7 +62,7 @@ Write a path with a placeholder such as `<name>` when it is only an example.
 
 ## 3. Push and wait for CI
 
-Push `main`. The `CI` workflow runs on that push. Wait until its `check` job is green. The release
+Push `master` (or `main`) without a tag. The `CI` workflow runs on that push. Wait until its `check` job is green. The release
 workflow looks for exactly that result on the commit that you tag, and it only repeats the test
 suite when it cannot find one.
 
@@ -52,9 +70,9 @@ suite when it cannot find one.
 dependencies change. It does not rehearse backup and restore. That rehearsal runs in the release
 workflow.
 
-## 4. Optional: rehearse the release without a tag
+## 4. Rehearse the release without a tag
 
-In GitHub, open Actions, choose `Release` and use "Run workflow" on `main`. The run does
+In GitHub, open Actions, choose `Release` and use "Run workflow" on `master` (or `main`). The run does
 everything except the GitHub Release: the CI gate, the Docker build with the backup and restore
 rehearsal (`scripts/ci-docker-rehearsal.sh`) and the Android release build. It uploads the APK as
 a workflow artifact named `liftr-0.0.0-dev.apk`. A step fails the run when a signing secret is
@@ -98,6 +116,9 @@ with `--tag`.
 node scripts/bump-version.mjs <version|major|minor|patch> --tag --push
 ```
 
+For 1.11.0 that is `node scripts/bump-version.mjs minor --tag --push`. Run it only after the
+rehearsal in step 4 was green.
+
 The script asks for confirmation, then commits, tags and pushes. The `v*.*.*` tag starts
 `release.yml`. To redo a release before anyone used it, the script prints the commands that delete
 the tag locally and on the remote. Deleting a published tag is a decision for the maintainer, not
@@ -134,7 +155,7 @@ The workflow does not publish a Docker image. Operators build from the tagged so
   equals the installed app's. A release signed with another key cannot be installed by the in-app
   update, and the person has to install it by hand.
 - `git ls-remote --tags origin v<version>` shows the tag.
-- Install the APK on a phone and open Profil, Version. It shows the new version, and the update
+- Install the APK on a phone and open Profile, Version. It shows the new version, and the update
   check of an older install offers it.
 - Tell operators to follow [the upgrade steps in the runbook](../operations/runbook.md#upgrade).
 
