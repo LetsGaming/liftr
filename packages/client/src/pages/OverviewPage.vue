@@ -358,7 +358,7 @@ function retryFailed() {
               <div class="eyebrow tile-head">{{ t("overview.tiles.nextRankTitle") }}</div>
               <EmptyNote v-if="topRanks.length > 0" align="start" class="tile-empty">
                 <b class="tnum">{{ Math.round(100 - topRanks[0]!.lp) }} LP</b> {{ t("overview.tiles.nextRankMiddle") }}
-                <b>{{ exerciseName(topRanks[0]!.slug) }}</b>
+                <b>{{ exerciseName(topRanks[0]!.slug, topRanks[0]!.name) }}</b>
               </EmptyNote>
               <EmptyNote v-else align="start" class="tile-empty">{{ t("overview.tiles.nextRankEmpty") }}</EmptyNote>
             </div>

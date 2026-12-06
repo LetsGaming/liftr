@@ -71,7 +71,7 @@ interface Stores {
 export function useWorkoutFinish(
   stores: Stores,
   sessionMuscles: ComputedRef<{ primary: string[]; secondary: string[] }>,
-  exerciseName: (slug: string) => string,
+  exerciseName: (slug: string, name?: string | null) => string,
 ) {
   const { activeWorkoutStore: store, routineStore, streakStore, ranksStore, xpStore, historyStore, catalogStore, overallRankStore } = stores;
 
@@ -248,7 +248,7 @@ export function useWorkoutFinish(
       .map((r) => {
         const ex = catalogStore.byId(r.exerciseId);
         return {
-          exerciseName: ex ? exerciseName(ex.slug) : "",
+          exerciseName: ex ? exerciseName(ex.slug, ex.name) : "",
           tier: r.tier,
           division: r.division,
           isPr: r.newPr != null,
@@ -276,7 +276,7 @@ export function useWorkoutFinish(
           !r.rankedUp && r.lp > r.prevLp ? t("workoutFinish.recoveryBonus", { lp: Math.round(r.lp - r.prevLp) }) : null;
         const note = plausibilityNote(r.plausibilityReason);
         const ex = catalogStore.byId(r.exerciseId);
-        return { exerciseId: r.exerciseId, exerciseName: ex ? exerciseName(ex.slug) : "", recoveryGainLabel, plausibilityNote: note };
+        return { exerciseId: r.exerciseId, exerciseName: ex ? exerciseName(ex.slug, ex.name) : "", recoveryGainLabel, plausibilityNote: note };
       })
       .filter((c) => c.recoveryGainLabel != null || c.plausibilityNote != null);
 

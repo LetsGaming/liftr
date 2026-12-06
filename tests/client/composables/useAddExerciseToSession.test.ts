@@ -36,6 +36,23 @@ describe("useAddExerciseToSession", () => {
     expect(addExerciseSearch.value).toBe("");
   });
 
+  it("shows and searches a custom exercise by its stored name, not its slug, and adds it under that name", async () => {
+    const custom = makeExercise({ id: "ex-c", slug: "custom-1a2b", name: "Mein Curl", isCustom: true });
+    const addExercise = vi.fn().mockResolvedValue(undefined);
+    const resolve = (slug: string, name?: string | null) => name ?? slug;
+    const { addExerciseSearch, addExerciseCandidates, addExerciseToSession } = useAddExerciseToSession(
+      makeStore(addExercise),
+      () => [custom],
+      resolve,
+    );
+
+    addExerciseSearch.value = "mein";
+    expect(addExerciseCandidates.value).toEqual([custom]);
+    await addExerciseToSession(custom);
+
+    expect(addExercise).toHaveBeenCalledWith(expect.objectContaining({ exerciseId: "ex-c", name: "Mein Curl" }));
+  });
+
   it("addExerciseCandidates lists exercises whose resolved name matches the search, case-insensitively", () => {
     const exercises = [makeExercise({ slug: "bench-press" }), makeExercise({ id: "ex-2", slug: "back-squat" })];
     const names: Record<string, string> = { "bench-press": "Bench Press", "back-squat": "Back Squat" };

@@ -255,6 +255,21 @@ describe("useWorkoutFinish: finishWorkout", () => {
     expect(activeWorkoutStore.finish).toHaveBeenCalledTimes(1);
   });
 
+  it("names a custom exercise by its stored name in the rank-ups and captions", async () => {
+    const ranks: RankVerdictFixture[] = [
+      { exerciseId: "ex-custom", rankedUp: false, newPr: { kind: "1rm", value: 80 }, tier: "gold", division: 2, lp: 120, prevLp: 100, plausibilityReason: null },
+    ];
+    const { stores, finishMock, catalogStore } = makeStores();
+    finishMock.mockResolvedValue({ ranks, consistencyBonusXp: 0, varietyBonusXp: 0, newMuscleSlugs: [] });
+    catalogStore.byId.mockImplementation((id: string) => ({ id, slug: "custom-1a2b", name: "Mein Curl" }));
+
+    const result = useWorkoutFinish(stores, noMuscles, (slug: string, name?: string | null) => name ?? slug);
+    await result.finishWorkout();
+
+    expect(result.sessionRankUps.value[0]!.exerciseName).toBe("Mein Curl");
+    expect(result.sessionCaptions.value[0]!.exerciseName).toBe("Mein Curl");
+  });
+
   it("filters sessionRankUps to ranked-up/new-PR verdicts, mapping isPr and plausibility copy", async () => {
     const ranks: RankVerdictFixture[] = [
       { exerciseId: "ex-a", rankedUp: true, newPr: null, tier: "gold", division: 2, lp: 120, prevLp: 100, plausibilityReason: null },

@@ -10,21 +10,21 @@ import type { CatalogExercise } from "../stores/catalogStore";
 export function useAddExerciseToSession(
   activeWorkoutStore: ReturnType<typeof useActiveWorkoutStore>,
   catalogExercises: () => CatalogExercise[],
-  exerciseName: (slug: string) => string,
+  exerciseName: (slug: string, name?: string | null) => string,
 ) {
   const showAddExercise = ref(false);
   const addExerciseSearch = ref("");
 
   const addExerciseCandidates = computed(() =>
     catalogExercises()
-      .filter((e) => exerciseName(e.slug).toLowerCase().includes(addExerciseSearch.value.toLowerCase()))
+      .filter((e) => exerciseName(e.slug, e.name).toLowerCase().includes(addExerciseSearch.value.toLowerCase()))
       .slice(0, 30),
   );
 
   async function addExerciseToSession(ex: CatalogExercise) {
     await activeWorkoutStore.addExercise({
       exerciseId: ex.id,
-      name: exerciseName(ex.slug),
+      name: exerciseName(ex.slug, ex.name),
       isBodyweight: ex.isBodyweight,
       targetSets: DEFAULT_TARGET_SETS,
     });

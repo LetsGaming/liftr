@@ -36,7 +36,7 @@ const activeWorkoutState = reactive({
   restore: vi.fn(),
   togglePause: vi.fn(),
 });
-const ranksState = reactive({ ranks: [] as { exerciseId: string; slug: string; lp: number }[], loaded: false, error: false, load: vi.fn() });
+const ranksState = reactive({ ranks: [] as { exerciseId: string; slug: string; name?: string | null; lp: number }[], loaded: false, error: false, load: vi.fn() });
 const overallRankState = reactive({
   current: null as { tier: string; division: number } | null,
   loaded: false,
@@ -93,6 +93,15 @@ describe("OverviewPage", () => {
     expect(wrapper.findComponent(TierLadder).props("currentTier")).toBeNull();
     expect(wrapper.find(".status-strip").exists()).toBe(false);
     expect(wrapper.find(".activity").exists()).toBe(false);
+  });
+
+  it("names a custom exercise by its stored name in the next-rank tile", () => {
+    Object.assign(ranksState, { loaded: true, ranks: [{ exerciseId: "ex-c", slug: "custom-1a2b", name: "Mein Curl", lp: 40 }] });
+    Object.assign(historyState, { loaded: true, items: [historyItem()] });
+    const wrapper = mountWithProviders(OverviewPage);
+
+    expect(wrapper.text()).toContain("Mein Curl");
+    expect(wrapper.text()).not.toContain("custom-1a2b");
   });
 
   it("shows a load-error banner when any dashboard store failed, and retries only the failed ones", async () => {
