@@ -21,7 +21,7 @@ was built on).
   `GET /api/auth/status` (none, it only says whether setup is done); `POST /api/auth/setup` (the
   setup code, and a limit of 10 tries per 15 minutes per client address); `POST /api/auth/login`
   (the password, with the three login limits below); `POST /api/auth/register` (a valid invite code,
-  10 tries per 15 minutes per client address); `GET /api/health` (none, it returns only the service
+  10 tries per 15 minutes per client address); `GET /api/health` (none, it returns only `ok`, the service
   name and version); `GET /api/tiles/:provider/:z/:x/:y` (a signed, one-hour tile token in the query
   that `GET /api/tiles/token` issues to a signed-in user, see
   [Outbound requests](#outbound-requests)). Owner-only routes (`/api/members/*`,

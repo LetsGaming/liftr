@@ -1,11 +1,11 @@
 # Loop-generator bug hunt findings
 
 Investigation of `generateLoopWaypoints` (`packages/shared/src/math/loop.ts`) and its
-integration in the route wizard (`packages/client/src/components/route-wizard/RouteWizard.vue`).
+integration in the route wizard (`packages/client/src/components/route/RouteWizard.vue`).
 This is a **findings-only report**: nothing here has been fixed; it exists to guide a follow-up
 fix pass.
 
-> **Status:** closed out by `docs/superpowers/plans/2026-09-15-loop-generator-fixes.md`. Every
+> **Status:** closed out by a follow-up fix pass (its plan has since been removed from the repo). Every
 > finding below carries a resolution line. The report itself is left unedited otherwise: its
 > measurements, repro snippets and tables are the evidence the fixes were argued and tested from,
 > and several of them are quoted directly in `tests/shared/math/loop.test.ts`. See

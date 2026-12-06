@@ -134,8 +134,8 @@ no companion cloud service and no plans for one. If that trade sounds right, it'
 | [`docs/guides/local-development.md`](docs/guides/local-development.md) | Local dev setup |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | What's shipped, what's open |
 
-Tests live under `tests/`, mirroring the package layout (`tests/server/services/foo.test.ts` for
-`packages/server/src/services/foo.ts`, and so on): run them with `pnpm test`; see
+Tests live under `tests/`, mirroring the package layout (`tests/server/services/<name>.test.ts` for
+`packages/server/src/services/<name>.ts`, and so on): run them with `pnpm test`; see
 `tests/README.md` for the conventions if you're adding to them.
 
 ## Contributing

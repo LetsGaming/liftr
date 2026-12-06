@@ -22,7 +22,7 @@ cp .env.example .env
 
 There's nothing required to set: every variable in `.env.example` is optional (see the comments
 there for what each one does). On first launch you'll set the owner's password directly in the
-app; there's no `LIFTR_TOKEN` or other secret to configure beforehand.
+app; there's no token or other secret to configure beforehand.
 
 ### Who can connect
 

@@ -34,7 +34,7 @@ exercise.
 ## Consequences
 
 - Every place that stored or compared a `Tier` string had to migrate: this included existing DB
-  rows holding old 5-tier strings (`packages/db/drizzle/0010_remap_legacy_tier_strings.sql`),
+  rows holding old 5-tier strings (the released migrations were later squashed into `packages/db/drizzle/0000_initial_schema.sql`),
   a gap the original migration didn't anticipate and had to be caught after the fact.
 - `Division` becomes a plain `number` instead of a `1|2|3` union; all division-position math
   routes through the shared `ordinal`/`ordinalToBand` helpers instead of each caller

@@ -1,10 +1,13 @@
 # 0002. Single bearer token instead of user accounts
 
 **Date:** initial build
-**Status:** Accepted
-**Superseded by:** [0006](0006-multi-user-hardening.md)'s revision of this decision's "single user,
-forever" framing; the bearer-token mechanism itself is unchanged and still accurately described
-below.
+**Status:** Superseded by [0010](0010-real-per-person-auth-and-sessions.md)
+
+> **Superseded.** Liftr no longer has a single shared token or a single user. [0006](0006-multi-user-hardening.md)
+> prepared the schema and [0010](0010-real-per-person-auth-and-sessions.md) replaced `LIFTR_TOKEN`
+> with per-person accounts and session-scoped bearer tokens. For how auth works today, see
+> [the auth section of the HTTP API reference](../reference/http-api.md#auth) and
+> [the auth model in SECURITY.md](../SECURITY.md#auth-model). The text below is kept as history.
 
 ## Context
 

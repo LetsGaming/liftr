@@ -18,7 +18,7 @@ Every entry has a `trust` value, and it determines how you fill in the rest of t
   standards, see `packages/shared/src/rank/defaultStandards.ts`'s `ANCHOR_STANDARDS`), and
   `pushup`, `pullup`, `chinup`, `dip` (bodyweight movements with real published rep-norm tables,
   `REP_STANDARDS`). Anchors **omit `anchor`/`ratio` entirely**. You will almost never add a new
-  anchor: see [Declaring a new anchor](#declaring-a-new-anchor-rare) below.
+  anchor: see [Declaring a new anchor](#3-declaring-a-new-anchor-rare) below.
 - **`derived`**: a close variant of an anchor movement (e.g. `front-squat` is `derived` from
   `back-squat`).
 - **`synthetic`**: the isolation/accessory long tail, further from the anchor movement.

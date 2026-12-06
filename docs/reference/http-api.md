@@ -33,7 +33,7 @@ wired up in `app.ts`'s `onRequest` hook for every request whose URL starts with 
 - Session bearer token: `Authorization: Bearer <token>`, checked against the `sessions` table by
   its SHA-256 hash (only the hash is stored; see [SECURITY.md](../SECURITY.md#auth-model)).
 - A token is issued by `POST /api/auth/setup` (first-run owner setup), `POST /api/auth/login`, or
-  `POST /api/auth/register` (invite-code redemption); see [Auth routes](#auth-authts) below.
+  `POST /api/auth/register` (invite-code redemption); see [Auth routes](#auth-routes-authts) below.
 - On failure: `401 { "error": "unauthorized" }`.
 - This resolves a real per-person `userId`/`role` (inline in `auth.ts`'s `requireAuth`), not a
   single shared identity: every per-user table/route is scoped by that resolved `userId` (see
@@ -291,8 +291,8 @@ in the linked route files); open the file when this table and the code disagree.
 Source: [`packages/server/src/routes/bodyweight.ts`](../../packages/server/src/routes/bodyweight.ts) ·
 Tests: [`tests/server/routes/bodyweight.test.ts`](../../tests/server/routes/bodyweight.test.ts)
 
-Feeds `rankEngine.ts`'s load_ratio rank calculation, which otherwise falls back to a hardcoded
-75kg guess.
+Feeds the load_ratio rank calculation in [`rankService.ts`](../../packages/server/src/services/rankService.ts), which otherwise falls back to a hardcoded
+75kg guess (`FALLBACK_BODYWEIGHT_KG`).
 
 ### `GET /api/bodyweight`
 Returns the 60 most recent bodyweight log entries (`findRecentBodyweightLogs`), most-recent-date
@@ -1266,7 +1266,7 @@ item queued until the server knows it.
 Source: [`packages/server/src/routes/workouts.ts`](../../packages/server/src/routes/workouts.ts) ·
 Tests: [`tests/server/routes/workouts.test.ts`](../../tests/server/routes/workouts.test.ts)
 
-Workouts are created and finished only through [`POST /api/sync`](#sync) (`start_workout`,
+Workouts are created and finished only through [`POST /api/sync`](#sync-syncts) (`start_workout`,
 `finish_workout`, ...), so a finished workout always goes through the one finish code that updates
 ranks, PRs, XP and streaks. The routes `POST /api/workouts` (start) and `PATCH /api/workouts/:id`
 (finish, paused seconds, notes) were removed: no released client called them. They now answer `404`.
@@ -1300,7 +1300,7 @@ Tests: [`tests/server/routes/xp.test.ts`](../../tests/server/routes/xp.test.ts)
 ### `GET /api/xp`
 Total XP across every logged non-warmup set + every logged run + the two session-level bonuses +
 the resulting level. Strength and running XP converge into this one global total/level; see
-[xp-and-streaks.md](../concepts/xp-and-streaks.md#one-level-two-disciplines). Aggregation lives in
+[xp-and-streaks.md](../concepts/xp-and-streaks.md#one-level-three-disciplines). Aggregation lives in
 `services/xpService.ts`'s `getXpSummary`.
 
 Response `200`:

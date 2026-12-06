@@ -1,7 +1,7 @@
 # 0006. Harden the schema and backend for multi-user, ahead of building it
 
 **Date:** 2026-09-07
-**Status:** Accepted
+**Status:** Superseded by [0010](0010-real-per-person-auth-and-sessions.md)
 **Supersedes:** [0002](0002-single-bearer-token-auth.md)'s "Single user, forever" framing
 **Superseded by:** [0010](0010-real-per-person-auth-and-sessions.md), which documents the actual
 login/session/multi-user-auth system this ADR only prepared the schema and backend for
@@ -46,7 +46,7 @@ What changed:
   `workoutExercises.findWorkoutExerciseById` uses that join for existence checks. The baseline
   migration seeds one well-known `OWNER_USER_ID` row: the only user that exists until real
   per-person login ships.
-- **`packages/server/src/userContext.ts`**: an `onRequest` hook (wired into both `buildApp()` and
+- **`userContext.ts`** (since merged into `packages/server/src/auth.ts`): an `onRequest` hook (wired into both `buildApp()` and
   the test app builder) resolves `request.userId` once per request. Today `resolveCurrentUserId`
   always returns `OWNER_USER_ID`: every repository and service function that touches per-user data
   now takes `userId` as an explicit parameter and every route reads `request.userId`, rather than

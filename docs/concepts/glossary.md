@@ -20,7 +20,7 @@ For the full mechanics behind any of these, follow the link to the concept doc t
 - **Anchor (lift/exercise)**: one of the 9 exercises with a *real*, externally-sourced threshold
   table (5 loaded lifts from OpenPowerlifting, 4 bodyweight movements from published rep norms).
   Every other exercise's thresholds are derived from one of these by ratio. See
-  [catalog-and-equipment.md](./catalog-and-equipment.md#anchors-derived-and-synthetic--in-the-catalog-itself).
+  [catalog-and-equipment.md](./catalog-and-equipment.md#anchors-derived-and-synthetic-in-the-catalog-itself).
 - **Derived (standard/trust)**: a threshold table computed by scaling an anchor's own thresholds
   by a per-exercise ratio, for a close variant of the anchor movement. Never more trustworthy than
   its own anchor.

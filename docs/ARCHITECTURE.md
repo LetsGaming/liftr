@@ -89,8 +89,8 @@ Full endpoint-by-endpoint shape: [reference/http-api.md](reference/http-api.md).
 ## Client
 
 Vue 3 (Composition API) + Ionic Vue for the UI shell, Pinia for state, `vue-router`
-(`packages/client/src/router.ts`) for 10 routes total: 5 of them the top-level tab/nav
-destinations (Overview / Workout / Ranks / Exercises / Profile), the rest (`/runs`, `/records`,
+(`packages/client/src/router.ts`) for its routes: 5 of them the top-level tab/nav
+destinations (Overview / Workout / Ranks / Exercises / Profile), the rest (for example `/runs`, `/records`,
 `/routines/:id`, `/routes/:id`, and `/attributions`) drill-ins reached from within those rather
 than shown in primary navigation. `src/stores/` hold one Pinia store per
 domain, most of them a thin load/cache wrapper around a matching `src/services/*.ts` (the HTTP

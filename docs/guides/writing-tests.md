@@ -2,7 +2,7 @@
 
 All tests live under [`tests/`](../../tests), mirroring the `packages/<pkg>/src/...` layout:
 nothing under `packages/*/src` should have a colocated `*.test.ts`/`*.spec.ts` file. A test for
-`packages/server/src/services/foo.ts` goes in `tests/server/services/foo.test.ts`.
+`packages/server/src/services/<name>.ts` goes in `tests/server/services/<name>.test.ts`.
 
 Run them from the repo root:
 
@@ -19,7 +19,7 @@ current as the suite's own source of truth, so this page won't duplicate it.
 
 ## Quick example
 
-Adding a test for a new `packages/server/src/services/streakBonus.ts`:
+Adding a test for a new service file, here `streakBonus.ts` in `packages/server/src/services`:
 
 ```ts
 // tests/server/services/streakBonus.test.ts
