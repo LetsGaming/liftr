@@ -119,7 +119,7 @@ estimated numbers, the streak forgiveness) exists to keep the numbers fair.
 
 You want a **Hevy**, **Strong**, or **Strava**-style tracker, but you'd rather own the database than
 trust a company's roadmap with your training history. Liftr trades a polished multi-platform app
-store presence for that ownership: it's a single-maintainer, pre-v1 project, self-hosted only, with
+store presence for that ownership: it's a single-maintainer project, self-hosted only, with
 no companion cloud service and no plans for one. If that trade sounds right, it's built for you.
 
 ## Documentation

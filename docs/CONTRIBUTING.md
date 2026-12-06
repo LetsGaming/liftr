@@ -6,29 +6,42 @@ someone sending a PR. By participating, you're expected to follow the
 [Code of Conduct](../CODE_OF_CONDUCT.md); Liftr itself is licensed under
 [AGPL-3.0](../LICENSE).
 
-## Project stage: pre-v1, no legacy
+## Project stage: installs exist
 
-Liftr has never been deployed and has no real user data anywhere: there is no "existing
-database," no "old app version" a client might still be running, and no "prior format" anything
-was ever stored in. Until v1 actually ships, treat this as a hard rule:
+Liftr has tagged releases, and people run them with real data. Treat every database and every
+installed client as one that already exists:
 
-- **No backwards-compatibility code.** Don't write a fallback, a null-check, or a branch to
-  handle "what an older row/request/client looked like"; that state doesn't exist. If a schema
-  or API shape needs to change, change it directly; there's nothing to migrate around.
-- **No "legacy" framing in comments.** Don't justify code by referencing a prior version,
-  "before this feature existed," "used to be," or similar. Describe *why the current behavior is
-  correct*, in the present tense. If you can't find a present-tense reason, the code is probably
-  dead and should be deleted, not commented as legacy.
-- **Migrations are squashed, not accumulated.** `packages/db/drizzle/` holds one baseline
-  migration generated straight from the current `schema.ts`, not an incremental history: see
-  [ADR 0006](adr/0006-multi-user-hardening.md) for the concrete example (a 16-migration history
-  collapsed back to one `0000_initial_schema.sql` once its ALTER-table workarounds no longer
-  served any real purpose). When `schema.ts` changes, regenerate the baseline
-  (`pnpm db:generate`) rather than layering another migration on top.
+- **Migrations are append-only.** Edit `packages/db/src/schema.ts`, then run `pnpm db:generate`
+  to add a new migration. Never edit, rename, reorder, or squash a migration that a release has
+  shipped. `scripts/bump-version.mjs` records each released migration (tag, timestamp, SHA-256) in
+  `tests/db/fixtures/released-migrations.json` through
+  [`scripts/lib/releasedMigrations.mjs`](../scripts/lib/releasedMigrations.mjs), and refuses to
+  release when a recorded one changed. `tests/db/migrations.test.ts` upgrades a database from each
+  released tag listed in `tests/db/fixtures/releases.json`. See the `db-migration` skill
+  (`.claude/skills/db-migration/SKILL.md`) for the workflow.
+- **A data change needs an upgrade path.** If a change reshapes or reinterprets stored data, write
+  the migration (or a one-time recalculation) that converts existing rows, test it against a
+  database from a released tag, and add a CHANGELOG entry that says what happens to existing data.
+  Do not rely on a fresh database.
+- **A backup protects the upgrade, and the docs say so.** Before it applies a pending migration,
+  the server copies the database into a `backups` folder next to it
+  ([`packages/db/src/preMigrationBackup.ts`](../packages/db/src/preMigrationBackup.ts)). The
+  runbook covers this copy, taking a backup before an upgrade, and rolling back
+  ([`docs/operations/runbook.md`](operations/runbook.md#upgrade)). If your change makes an upgrade
+  risky or one-way, say so in the CHANGELOG and the runbook.
+- **Old clients must keep working against a new server.** A phone can run an older app version, and
+  its outbox can hold queued writes made before the update. Do not change the sync or HTTP
+  contract in a way that rejects what an older client sends or cannot read what the server
+  returns. Add fields, do not repurpose or remove them. See
+  [`docs/concepts/sync-and-offline.md`](concepts/sync-and-offline.md) and
+  [`docs/reference/http-api.md`](reference/http-api.md).
+- **Compatibility code needs a present-tense reason.** A fallback for an older row, request, or
+  client is correct when such data can exist. Say what the data is and why it exists. Delete the
+  code once the oldest supported release can no longer produce that state.
 
-This rule lapses the moment there's a real deployment with real data to preserve; at that point,
-migrations do need to accumulate and compatibility does start to matter. Until then, optimizing
-for hypothetical old state is pure waste.
+[ADR 0006](adr/0006-multi-user-hardening.md) records an earlier decision to collapse the migration
+history into one baseline. That was only possible before the first release. It is not an option
+now.
 
 ## Repo layout
 

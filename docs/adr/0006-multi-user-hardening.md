@@ -14,8 +14,8 @@ people share one instance with their own logins. Building that later, against a 
 codebase that assume exactly one implicit user everywhere, would mean a much larger and riskier
 migration once real data exists.
 
-Since Liftr is still pre-v1 with no deployments and no running databases, this was the cheapest
-possible time to do the hard part: reshape the schema and thread user-scoping through every
+At the time of this decision Liftr had no tagged release, no deployments, and no running
+databases, so this was the cheapest possible time to do the hard part: reshape the schema and thread user-scoping through every
 repository, service, and route now, while there's no legacy data to migrate or keep compatible.
 
 ## Decision
