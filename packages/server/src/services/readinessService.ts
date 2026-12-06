@@ -1,5 +1,5 @@
 import type { LiftrDb } from "@liftr/db";
-import { findAllMuscles, findMuscleTrainingLog } from "../repositories/muscleRepository.js";
+import { findAllMuscles, findMuscleLastTrained } from "../repositories/muscleRepository.js";
 
 export interface MuscleLastTrained {
   slug: string;
@@ -12,22 +12,19 @@ export interface MuscleLastTrained {
  * primary or secondary. A muscle trained as both primary (recently) and secondary (more
  * recently still) reports whichever happened last: "last trained" is about recency, the
  * primary/secondary distinction only affects how fast @liftr/shared considers it to recover.
- * A real decision (the "most recent per muscle" reduction), not just a fetch: that's what
- * makes this a service rather than something the route calls straight off the repository.
+ * The database does the "most recent per muscle" reduction (GROUP BY, max), so no per-set rows
+ * are held in memory.
  */
 export async function computeMuscleLastTrained(db: LiftrDb, userId: string): Promise<MuscleLastTrained[]> {
-  const [allMuscles, rows] = await Promise.all([findAllMuscles(db), findMuscleTrainingLog(db, userId)]);
+  const [allMuscles, rows] = await Promise.all([findAllMuscles(db), findMuscleLastTrained(db, userId)]);
 
-  const latest = new Map<string, { loggedAt: Date; role: string }>();
-  for (const r of rows) {
-    if (!latest.has(r.muscleSlug)) latest.set(r.muscleSlug, { loggedAt: r.loggedAt, role: r.role });
-  }
+  const latest = new Map(rows.map((r) => [r.muscleSlug, r]));
 
   return allMuscles.map((m) => {
     const found = latest.get(m.slug);
     return {
       slug: m.slug,
-      lastTrainedAt: found ? found.loggedAt.toISOString() : null,
+      lastTrainedAt: found ? new Date(found.lastLoggedAtMs).toISOString() : null,
       wasPrimary: found ? found.role === "primary" : true,
     };
   });

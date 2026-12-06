@@ -271,3 +271,21 @@ happened to reach the server.
   the plausibility gate whose multiplier flows into `computeSetXp`.
 - [sync-and-offline.md](./sync-and-offline.md): how a finished workout actually reaches the
   server (and why streak/XP computation happens inside that same sync handler).
+
+## Performance at 10000 sets
+
+Measured with 10008 logged sets for one user (834 workouts, a second user with the same history in
+the same database, in-memory SQLite, median of 7 runs on a development laptop):
+
+| Path | Before | After |
+| --- | --- | --- |
+| Readiness (`/api/readiness`) | 19 ms | 10 ms |
+| XP summary | 22 ms | 17 ms (noise, code unchanged) |
+| History page | 28 ms | 29 ms (code unchanged) |
+| Finish result XP step | 16 ms | 17 ms (code unchanged) |
+
+Readiness now takes the newest set per muscle from SQL (`GROUP BY` with `max`), so it no longer
+loads one row per set and muscle. The XP paths still load every finished set of the user and
+compute per-set XP in memory, because the repeat decay depends on every earlier set. They stay well
+under 50 ms at this size, so there is no cache. A cache would need invalidating on every set
+write, set edit, set delete, workout finish, workout delete and rank tier change.

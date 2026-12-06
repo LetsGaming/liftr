@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { exerciseMuscles, muscles, OWNER_USER_ID, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
-import { findAllMuscles, findMuscleTrainingLog } from "~server/repositories/muscleRepository.js";
+import { findAllMuscles, findMuscleLastTrained } from "~server/repositories/muscleRepository.js";
 import { createTestDb, insertTestExercise } from "../helpers/testDb.js";
 
 let db: LiftrDb;
@@ -30,13 +30,13 @@ describe("findAllMuscles", () => {
   });
 });
 
-describe("findMuscleTrainingLog", () => {
+describe("findMuscleLastTrained", () => {
   it("returns an empty array when nothing has been logged", async () => {
-    const result = await findMuscleTrainingLog(db, OWNER_USER_ID);
+    const result = await findMuscleLastTrained(db, OWNER_USER_ID);
     expect(result).toEqual([]);
   });
 
-  it("returns one row per logged set per tagged muscle, with that muscle's role, most-recently-logged first", async () => {
+  it("returns one row per tagged muscle with its newest set and that involvement's role", async () => {
     const chest = await insertMuscle("chest");
     const triceps = await insertMuscle("triceps");
     const bench = await insertTestExercise(db, { slug: "bench-press-mr" });
@@ -52,16 +52,13 @@ describe("findMuscleTrainingLog", () => {
       { userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 1, weightKg: 65, reps: 6, kind: "normal", isWarmup: false, loggedAt: new Date("2026-09-02T10:00:00Z"), clientId: "s-mr-new" },
     ]);
 
-    const result = await findMuscleTrainingLog(db, OWNER_USER_ID);
+    const result = await findMuscleLastTrained(db, OWNER_USER_ID);
 
-    // 2 sets x 2 tagged muscles = 4 rows.
-    expect(result).toHaveLength(4);
-    expect(new Date(result[0]!.loggedAt).getTime()).toBeGreaterThanOrEqual(new Date(result[result.length - 1]!.loggedAt).getTime());
-    const chestRows = result.filter((r) => r.muscleSlug === "chest");
-    expect(chestRows).toHaveLength(2);
-    expect(chestRows.every((r) => r.role === "primary")).toBe(true);
-    const tricepsRows = result.filter((r) => r.muscleSlug === "triceps");
-    expect(tricepsRows.every((r) => r.role === "secondary")).toBe(true);
+    expect(result).toHaveLength(2);
+    const bySlug = Object.fromEntries(result.map((r) => [r.muscleSlug, r]));
+    expect(bySlug.chest).toMatchObject({ role: "primary", lastLoggedAtMs: new Date("2026-09-02T10:00:00Z").getTime() });
+    expect(bySlug.triceps).toMatchObject({ role: "secondary", lastLoggedAtMs: new Date("2026-09-02T10:00:00Z").getTime() });
+
   });
 
   it("excludes sets for exercises with no muscle tags", async () => {
@@ -70,7 +67,7 @@ describe("findMuscleTrainingLog", () => {
     const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId: untagged.id, orderIndex: 0 }).returning();
     await db.insert(sets).values({ userId: OWNER_USER_ID, workoutExerciseId: we!.id, setIndex: 0, weightKg: 40, reps: 10, kind: "normal", isWarmup: false, loggedAt: new Date(), clientId: "s-untagged" });
 
-    const result = await findMuscleTrainingLog(db, OWNER_USER_ID);
+    const result = await findMuscleLastTrained(db, OWNER_USER_ID);
 
     expect(result).toEqual([]);
   });
