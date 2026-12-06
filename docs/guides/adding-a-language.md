@@ -49,10 +49,12 @@ Exercise names and how-to instructions are separate: see
    [`packages/shared/src/locales.ts`](../../packages/shared/src/locales.ts) is the one list of
    languages. Add your code to it. The app loads `<code>.yaml` and `exercises.<code>.json` from
    it, the language picker lists it, `pnpm i18n:check` checks it, and the exercise generator
-   writes it. Then fix every compile error `pnpm typecheck` reports. Today there are two, both
-   small tables typed as `Record<Locale, ...>`:
+   writes it. Then fix every compile error `pnpm typecheck` reports. Today there are three,
+   all tables typed as `Record<Locale, ...>`:
    - `localeLabel` in `packages/client/src/pages/ProfilePage.vue`: the language's own name.
    - `SHARE_WORDS` in `packages/shared/src/share/layout.ts`: the words on the share card.
+   - `TEMPLATES` in `packages/ingest/src/generateHowTo.ts`: the how-to tables (see the next
+     section).
 4. **Add exercise content**: see the next section.
 5. **Check your work.** From the repo root:
 
@@ -82,13 +84,26 @@ they're generated from the exercise catalog rather than hand-maintained UI strin
 - Run `pnpm ingest --catalog` to regenerate `packages/client/src/locales/exercises.<code>.json`
   from what you just added.
 
-**Never hand-edit `exercises.<code>.json` directly**: they're build output. Re-run the ingest command instead; your edits to a generated
-file would just be silently overwritten next time someone else runs it.
+**Never hand-edit `exercises.<code>.json` directly**: they're build output. Re-run the ingest
+command instead; your edits to a generated file would just be silently overwritten next time
+someone else runs it.
 
 ## What you never need to touch
 
 Updating an existing translation requires no code. Adding a language needs the small code edits
-in step 3 and the how-to tables above; the files named there are the entire surface. If you find yourself needing to edit a
-`.vue` or `.ts` file to make a translation "fit" (a string too long for its space, say), that's a
+in step 3 and the how-to tables above; the files named there are the entire surface. If you find
+yourself needing to edit a `.vue` or `.ts` file to make a translation "fit" (a string too long for its space, say), that's a
 layout issue worth flagging to a developer rather than something to work around in the translation
 itself.
+
+## Known limits
+
+- Dates and numbers are still formatted for `de-DE`, whatever the language. A new language sees
+  German formats in `packages/client/src/lib/format.ts`, `OverviewPage.vue` (dates and volume),
+  `shareCard.ts` (volume on the share card) and the exercise detail volume tile. `ExerciseList.vue`
+  sorts names with German collation (`"de"`), so a new language sorts by German rules.
+- The web app manifest `lang` (`packages/client/vite.config.ts`) and the `<html lang>` in
+  `packages/client/index.html` are static `de`. Only `applyLocale` updates `<html lang>` at
+  runtime, after the app starts.
+- A missing pack file does not fail the app. It falls back to German at runtime, and only
+  `pnpm i18n:check` reports it. Run it before every release.
