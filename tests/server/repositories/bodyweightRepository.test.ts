@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { bodyweightLogs, OWNER_USER_ID, type LiftrDb } from "@liftr/db";
-import { findLatestBodyweightLog, findRecentBodyweightLogs, upsertBodyweightLog } from "~server/repositories/bodyweightRepository.js";
+import { findAllBodyweightLogs, findLatestBodyweightLog, findRecentBodyweightLogs, upsertBodyweightLog } from "~server/repositories/bodyweightRepository.js";
+import { getCurrentBodyweightKg } from "~server/services/rankService.js";
 import { createTestDb } from "../helpers/testDb.js";
 
 let db: LiftrDb;
@@ -100,5 +101,44 @@ describe("upsertBodyweightLog", () => {
 
     const all = await db.query.bodyweightLogs.findMany();
     expect(all).toHaveLength(2);
+  });
+});
+
+describe("two rows for one day", () => {
+  it("every read lets the row written later win", async () => {
+    await insertLog("2026-09-01", 70);
+    for (let i = 0; i < 20; i++) {
+      await insertLog("2026-09-02", 80 + i);
+    }
+
+    expect((await findLatestBodyweightLog(db, OWNER_USER_ID))?.weightKg).toBe(99);
+    expect(getCurrentBodyweightKg(db, OWNER_USER_ID)).toBe(99);
+    const recent = await findRecentBodyweightLogs(db, OWNER_USER_ID);
+    expect(recent[0]?.weightKg).toBe(99);
+    const all = await findAllBodyweightLogs(db, OWNER_USER_ID);
+    expect(all.at(-1)?.weightKg).toBe(99);
+    expect(all.map((r) => r.date)).toEqual(["2026-09-01", ...Array<string>(20).fill("2026-09-02")]);
+  });
+
+  it("the current weight equals the one with only the winner", async () => {
+    await insertLog("2026-09-02", 60);
+    await insertLog("2026-09-02", 85);
+    const withDuplicate = getCurrentBodyweightKg(db, OWNER_USER_ID);
+
+    const clean = createTestDb();
+    await clean.insert(bodyweightLogs).values({ userId: OWNER_USER_ID, date: "2026-09-02", weightKg: 85 });
+
+    expect(withDuplicate).toBe(getCurrentBodyweightKg(clean, OWNER_USER_ID));
+  });
+
+  it("an upsert changes the row that reads see, and never adds one", async () => {
+    await insertLog("2026-09-02", 60);
+    const second = await insertLog("2026-09-02", 85);
+
+    const row = await upsertBodyweightLog(db, OWNER_USER_ID, "2026-09-02", 90);
+
+    expect(row.id).toBe(second.id);
+    expect((await findLatestBodyweightLog(db, OWNER_USER_ID))?.weightKg).toBe(90);
+    expect(await db.query.bodyweightLogs.findMany()).toHaveLength(2);
   });
 });
