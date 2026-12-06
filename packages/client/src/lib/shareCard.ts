@@ -28,6 +28,7 @@ import {
   exerciseGridRowCount,
   renderExerciseLines,
   wrapText,
+  type Locale,
   type WorkoutCardModel,
 } from "@liftr/shared";
 import { i18n, t } from "../i18n";
@@ -570,7 +571,7 @@ export async function drawWorkoutCard(canvas: HTMLCanvasElement, model: WorkoutC
   const headerH = 98 + nameLines.length * 64 + 44 + 30;
 
   // ---- Exercise grid: natural (uncapped) row count at this content, for the size decision. ----
-  const lines = renderExerciseLines(model.exercises, i18n.global.locale.value as "de" | "en");
+  const lines = renderExerciseLines(model.exercises, i18n.global.locale.value as Locale);
   const naturalRows = exerciseGridRowCount(lines.length);
   const naturalExerciseH = naturalRows > 0 ? naturalRows * EXERCISE_ROW_H + (naturalRows - 1) * EXERCISE_ROW_GAP : 0;
 

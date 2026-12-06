@@ -7,9 +7,10 @@
  * source, English-only, not used here since translating 89 multi-step instructions is exactly
  * the effort this approach is meant to skip).
  */
+import type { Locale } from "@liftr/shared";
 import type { CatalogEntry } from "./catalogSchema.js";
 
-export type HowToLocale = "de" | "en";
+export type HowToLocale = Locale;
 
 const MUSCLE_DE: Record<string, string> = {
   biceps: "den Bizeps",
@@ -75,7 +76,7 @@ function isolationTemplateEn(muscle: string): string {
   return `Move slowly and under control, keep ${muscle} braced the whole time, no swinging.`;
 }
 
-const LOCALES: Record<HowToLocale, {
+const TEMPLATES: Record<HowToLocale, {
   muscles: Record<string, string>;
   fallbackMuscle: string;
   patterns: Record<string, (muscle: string) => string>;
@@ -86,7 +87,7 @@ const LOCALES: Record<HowToLocale, {
 };
 
 export function howToTextFor(entry: CatalogEntry, locale: HowToLocale = "de"): string {
-  const { muscles, fallbackMuscle, patterns, isolation } = LOCALES[locale];
+  const { muscles, fallbackMuscle, patterns, isolation } = TEMPLATES[locale];
   const primarySlug = entry.primaryMuscles[0];
   const muscle = primarySlug ? (muscles[primarySlug] ?? fallbackMuscle) : fallbackMuscle;
   const template = patterns[entry.movementPattern];

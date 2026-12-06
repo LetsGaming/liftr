@@ -3,20 +3,21 @@
  *  before the app has even authenticated (i18n.ts reads it at module scope to construct the
  *  vue-i18n instance, before Pinia exists).
  *
- *  A first-time visitor with no stored preference gets German unless their browser reports an
- *  English language, matching every other well-behaved app; an explicit choice in Profil →
+ *  A first-time visitor with no stored preference gets German unless their browser reports another
+ *  supported language, matching every other well-behaved app; an explicit choice in Profil →
  *  Darstellung (setStoredLocale, below) writes to localStorage and permanently overrides it. */
 import { defineStore } from "pinia";
+import { isLocale, LOCALES, SOURCE_LOCALE, type Locale } from "@liftr/shared";
 import { i18n } from "../i18n";
 
-export type Locale = "de" | "en";
-export const LOCALES: Locale[] = ["de", "en"];
+export { LOCALES, type Locale };
 const LOCALE_KEY = "liftr.locale";
 
 export function getStoredLocale(): Locale {
   const stored = localStorage.getItem(LOCALE_KEY);
-  if (stored === "de" || stored === "en") return stored;
-  return navigator.language?.toLowerCase().startsWith("en") ? "en" : "de";
+  if (isLocale(stored)) return stored;
+  const browser = navigator.language?.toLowerCase();
+  return LOCALES.find((code) => code !== SOURCE_LOCALE && browser?.startsWith(code)) ?? SOURCE_LOCALE;
 }
 
 /** Keeps <html lang> in sync with the active locale: screen readers and browser features

@@ -1,6 +1,7 @@
 # Adding or maintaining a language
 
-Liftr supports German and English today. This walks through both maintaining an existing
+Liftr supports German and English today (the `LOCALES` list in
+`packages/shared/src/locales.ts`). This walks through both maintaining an existing
 translation and adding a new one: written for someone who has never opened the code. See
 [i18n-and-localization.md](../concepts/i18n-and-localization.md) for the reasoning behind how this
 is set up, if you want the "why" as well as the "how".
@@ -44,13 +45,14 @@ Exercise names and how-to instructions are separate: see
    French, `es` for Spanish).
 2. **Translate it.** Same rules as above: text after each `:`, plurals on both sides of `|`,
    leave `{placeholders}` and comments alone.
-3. **Register the code.** Two one-line edits, both in `packages/client/src`:
-   - `stores/localeStore.ts`: add your code to the `LOCALES` array and to the `Locale` type.
-   - `i18n.ts`: add an `import <code> from "./locales/<code>.yaml";` line and add it to the
-     `messages` object, the same way `de`/`en` are already there.
-
-   This is the one part of adding a language that touches code, and it's deliberately small and
-   mechanical: copy the existing `en` lines and swap the language code.
+3. **Register the code.** `LOCALES` in
+   [`packages/shared/src/locales.ts`](../../packages/shared/src/locales.ts) is the one list of
+   languages. Add your code to it. The app loads `<code>.yaml` and `exercises.<code>.json` from
+   it, the language picker lists it, `pnpm i18n:check` checks it, and the exercise generator
+   writes it. Then fix every compile error `pnpm typecheck` reports. Today there are two, both
+   small tables typed as `Record<Locale, ...>`:
+   - `localeLabel` in `packages/client/src/pages/ProfilePage.vue`: the language's own name.
+   - `SHARE_WORDS` in `packages/shared/src/share/layout.ts`: the words on the share card.
 4. **Add exercise content**: see the next section.
 5. **Check your work.** From the repo root:
 
@@ -76,18 +78,17 @@ they're generated from the exercise catalog rather than hand-maintained UI strin
   [`packages/ingest/src/generateHowTo.ts`](../../packages/ingest/src/generateHowTo.ts): this one
   does need a developer, since it's TypeScript rather than a translation file: add a
   `MUSCLE_<CODE>`/`PATTERN_TEMPLATE_<CODE>` table pair alongside the existing `_DE`/`_EN` ones and
-  register them in the file's `LOCALES` map, following the same structure.
+  register them in the file's `TEMPLATES` map, following the same structure.
 - Run `pnpm ingest --catalog` to regenerate `packages/client/src/locales/exercises.<code>.json`
   from what you just added.
 
-**Never hand-edit `exercises.de.json`/`exercises.en.json` (or your new language's equivalent)
-directly**: they're build output. Re-run the ingest command instead; your edits to a generated
+**Never hand-edit `exercises.<code>.json` directly**: they're build output. Re-run the ingest command instead; your edits to a generated
 file would just be silently overwritten next time someone else runs it.
 
 ## What you never need to touch
 
-Nothing about adding or updating a translation requires understanding Vue, TypeScript, or how the
-app is built: the files above are the entire surface. If you find yourself needing to edit a
+Updating an existing translation requires no code. Adding a language needs the small code edits
+in step 3 and the how-to tables above; the files named there are the entire surface. If you find yourself needing to edit a
 `.vue` or `.ts` file to make a translation "fit" (a string too long for its space, say), that's a
 layout issue worth flagging to a developer rather than something to work around in the translation
 itself.

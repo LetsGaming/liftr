@@ -1,3 +1,5 @@
+import type { Locale } from "../locales.js";
+
 /**
  * Pure layout math for shareable workout/run cards. No canvas, no DOM:
  * unit-testable in CI, and reusable if a server-side renderer is ever added later without
@@ -10,7 +12,14 @@
  *  actual server caller today, and shared code has no access to vue-i18n either way. Locale-
  *  dependent copy therefore takes this parameter instead of calling a translate function.
  *  Defaults to "de" so a caller that doesn't pass one keeps the original behavior unchanged. */
-export type ShareLocale = "de" | "en";
+export type ShareLocale = Locale;
+
+/** Copy for the share card per locale. Typed as a full Record so adding a locale to LOCALES fails
+ *  to compile until its words are added here. */
+const SHARE_WORDS: Record<ShareLocale, { repsWord: string; setsWord: string; decimalComma: boolean }> = {
+  de: { repsWord: "Wdh.", setsWord: "Sätze", decimalComma: true },
+  en: { repsWord: "reps", setsWord: "sets", decimalComma: false },
+};
 
 export type CardSize = "square" | "story" | "wide";
 
@@ -101,8 +110,7 @@ export interface RenderedExerciseLine {
 }
 
 export function renderExerciseLines(exercises: ExerciseCardEntry[], locale: ShareLocale = "de"): RenderedExerciseLine[] {
-  const repsWord = locale === "de" ? "Wdh." : "reps";
-  const setsWord = locale === "de" ? "Sätze" : "sets";
+  const { repsWord, setsWord } = SHARE_WORDS[locale];
   const compress = exercises.length > COMPRESS_EXERCISE_THRESHOLD;
   return exercises.map((ex) => {
     const working = ex.sets.filter((s) => !s.isWarmup);
@@ -131,7 +139,7 @@ export function renderExerciseLines(exercises: ExerciseCardEntry[], locale: Shar
 
 function formatKg(kg: number, locale: ShareLocale = "de"): string {
   const formatted = Number.isInteger(kg) ? String(kg) : kg.toFixed(2).replace(/\.?0+$/, "");
-  return locale === "de" ? formatted.replace(".", ",") : formatted;
+  return SHARE_WORDS[locale].decimalComma ? formatted.replace(".", ",") : formatted;
 }
 
 /** How many 2-column exercise-grid rows a given number of rendered lines needs: the exercise

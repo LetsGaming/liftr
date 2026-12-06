@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { describe, expect, it } from "vitest";
-import { diffAgainstSource, flatten, placeholders } from "../../scripts/lib/i18nCheck.mjs";
+import { checkLocales, diffAgainstSource, flatten, placeholders } from "../../scripts/lib/i18nCheck.mjs";
+import { LOCALES, SOURCE_LOCALE } from "../../packages/shared/src/locales.ts";
 
 const localesDir = fileURLToPath(new URL("../../packages/client/src/locales", import.meta.url));
 const loadYaml = (name: string) => parseYaml(readFileSync(`${localesDir}/${name}.yaml`, "utf8"));
@@ -65,5 +66,43 @@ describe("locale packs (real files)", () => {
       "generated",
     );
     expect(problems).toEqual([]);
+  });
+});
+
+describe("checkLocales", () => {
+  const packs: Record<string, unknown> = {
+    de: { a: "x", b: "{n} Sätze" },
+    en: { a: "x", b: "{n} sets" },
+    "exercises.de": { exercise: { squat: { name: "Kniebeuge" } } },
+    "exercises.en": { exercise: { squat: { name: "Squat" } } },
+  };
+  const load = (kind: "yaml" | "json", name: string) => {
+    const pack = packs[name];
+    if (pack === undefined) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    return pack;
+  };
+
+  it("derives the locale list from LOCALES with German as source", () => {
+    expect(SOURCE_LOCALE).toBe("de");
+    expect(LOCALES).toEqual(["de", "en"]);
+    expect(checkLocales({ locales: LOCALES, sourceLocale: SOURCE_LOCALE, load })).toEqual([]);
+  });
+
+  it("fails for a missing key in a locale added to the list", () => {
+    const withFr = { ...packs, fr: { a: "x" }, "exercises.fr": { exercise: {} } };
+    const problems = checkLocales({
+      locales: [...LOCALES, "fr"],
+      sourceLocale: SOURCE_LOCALE,
+      load: (kind, name) => (name in withFr ? (withFr as Record<string, unknown>)[name] : load(kind, name)),
+    });
+    expect(problems).toContainEqual({ kind: "hand-maintained", locale: "fr", key: "b", issue: "missing" });
+    expect(problems).toContainEqual(
+      expect.objectContaining({ kind: expect.stringContaining("generated"), locale: "fr", key: "exercise.squat.name", issue: "missing" }),
+    );
+  });
+
+  it("fails when a listed locale has no pack file", () => {
+    const problems = checkLocales({ locales: [...LOCALES, "es"], sourceLocale: SOURCE_LOCALE, load });
+    expect(problems.filter((p) => p.locale === "es").map((p) => p.issue)).toEqual(["missing-file", "missing-file"]);
   });
 });

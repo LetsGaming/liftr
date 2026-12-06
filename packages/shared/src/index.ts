@@ -1,3 +1,4 @@
+export * from "./locales.js";
 export * from "./auth/sessionLifetime.js";
 export * from "./catalog/slug.js";
 export * from "./math/bodyweightTrend.js";

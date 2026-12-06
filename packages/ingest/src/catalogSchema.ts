@@ -8,7 +8,13 @@
  * A value set here still wins over both sources (and any disagreement gets logged, not silently
  * overwritten), for the cases where this app's own movement variant needs a specific override.
  */
+import { LOCALES, nameField, type NameField } from "@liftr/shared";
 import { z } from "zod";
+
+/** One required `name<Locale>` field per entry in LOCALES (nameDe, nameEn, ...). */
+const nameShape = Object.fromEntries(LOCALES.map((locale) => [nameField(locale), z.string()])) as {
+  [F in NameField]: z.ZodString;
+};
 
 export const catalogEntrySchema = z.object({
   slug: z.string(),
@@ -26,8 +32,7 @@ export const catalogEntrySchema = z.object({
    *  image set isn't a start/end pair like free-exercise-db's): mirrored to start.jpg only;
    *  end.jpg is deliberately left unmirrored and ExerciseDemo.vue already degrades per-frame. */
   wgerImageId: z.number().int().nullable().default(null),
-  nameDe: z.string(),
-  nameEn: z.string(),
+  ...nameShape,
   equipment: z.string().nullable().default(null),
   /** Full physical requirement list override (equipment.ts requirements module): wins over
    *  the rule-based deriveRequirements() for the handful of exercises the rules get wrong
