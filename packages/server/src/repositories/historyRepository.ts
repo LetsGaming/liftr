@@ -1,5 +1,5 @@
-import { and, desc, eq, inArray, isNotNull, lt } from "drizzle-orm";
-import { ranks, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import { and, desc, eq, isNotNull, lt } from "drizzle-orm";
+import { runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 
 export function findFinishedWorkoutsPage(db: LiftrDb, userId: string, before: Date, limit: number) {
   return db.query.workouts.findMany({
@@ -16,11 +16,6 @@ export function findRecentRunsPage(db: LiftrDb, userId: string, before: Date, li
     orderBy: desc(runs.startedAt),
     limit,
   });
-}
-
-export function findRanksByExerciseIds(db: LiftrDb, userId: string, exerciseIds: string[]) {
-  if (exerciseIds.length === 0) return Promise.resolve([]);
-  return db.query.ranks.findMany({ where: and(eq(ranks.userId, userId), inArray(ranks.exerciseId, exerciseIds)) });
 }
 
 export function findSetHistoryForExercise(db: LiftrDb, userId: string, exerciseId: string, limit = 200) {

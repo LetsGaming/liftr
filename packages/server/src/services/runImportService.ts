@@ -44,7 +44,14 @@ import { recomputeRunRankInTransaction } from "./runRankService.js";
  * never ran).
  */
 /** `localDate` is the device's day at the run's start, if the client stated one. */
-function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint & { idx: number })[], localDate?: string) {
+function persistRun(
+  db: LiftrDb,
+  userId: string,
+  run: NewRun,
+  points: (RunPoint & { idx: number })[],
+  localDate?: string,
+  distanceFromDevice = false,
+) {
   const rankMode = cardioActivity(run.activityType).rank.mode;
   let ranked: { activityType: RankedActivityType; bucket: RankBucket; plausibility: RunPlausibilityResult } | null = null;
   // A run under the ranking minimum keeps its plausibility multiplier (it feeds XP) but never
@@ -64,6 +71,7 @@ function persistRun(db: LiftrDb, userId: string, run: NewRun, points: (RunPoint 
         durationS: run.durationS,
         points,
         activityType,
+        distanceFromDevice,
       }),
     };
   }
@@ -118,6 +126,9 @@ export interface RunImportDetails {
 }
 
 const NAME_MAX_LENGTH = 200;
+
+/** A Health Connect track under this fraction of the watch's distance gives way to the watch. */
+const DEVICE_TOTAL_FALLBACK_FRACTION = 0.1;
 
 /** POST /api/runs/import: GPX or FIT file bytes in, a stored run + full point array out.
  *  A clientId that was stored before returns that run unchanged. */
@@ -211,10 +222,14 @@ export async function importHealthConnectRun(db: LiftrDb, userId: string, input:
 
   if (rawPoints.length > 0) {
     const trackSummary = summarizeRun(rawPoints);
-    // A track that yields no distance (one fix, or fixes that never moved) cannot describe the
-    // run; the watch's own totals can.
+    // A track that holds under 10 percent of the watch's own distance (a few fixes of a long
+    // workout, or none that moved) cannot describe the run; the watch's totals can.
     const useDeviceTotals =
-      trackSummary.distanceM === 0 && input.distanceM != null && input.distanceM > 0 && input.durationS != null && input.durationS > 0;
+      input.distanceM != null &&
+      input.distanceM > 0 &&
+      input.durationS != null &&
+      input.durationS > 0 &&
+      trackSummary.distanceM < input.distanceM * DEVICE_TOTAL_FALLBACK_FRACTION;
     const summary = useDeviceTotals
       ? {
           ...trackSummary,
@@ -241,6 +256,7 @@ export async function importHealthConnectRun(db: LiftrDb, userId: string, input:
       },
       rawPoints.map((p, idx) => ({ ...p, idx })),
       input.localDate,
+      useDeviceTotals,
     );
   }
 

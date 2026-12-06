@@ -10,7 +10,7 @@
  * heuristics below are genuinely new, not a reuse of that one.
  */
 
-import { MAX_PLAUSIBLE_SPEED_M_S, pathDistanceM } from "../math/gps.js";
+import { MAX_PLAUSIBLE_SPEED_M_S, movingPathDistanceM } from "../math/gps.js";
 import type { RankedActivityType } from "../math/riegel.js";
 import { PLAUSIBILITY_FLOOR } from "./plausibility.js";
 
@@ -36,7 +36,7 @@ export const RUN_SPEED_FINE_THRESHOLD_M_S = 7.0;
  *  ramps up to `RUN_SPEED_FINE_THRESHOLD_M_S`, the speed at which it's unambiguously running. */
 export const WALK_SPEED_FINE_THRESHOLD_M_S = 3.0;
 
-/** A same-run independently-recomputed distance (via `pathDistanceM` over the run's own points)
+/** A same-run independently-recomputed distance (via `movingPathDistanceM` over the run's own points)
  *  that differs from the stored `distanceM` by more than this fraction starts rising in severity.
  *  Kept generous because `distanceM` is derived from a *smoothed*, pause-gap-filtered, jitter-
  *  rejecting pass over the raw points (`summarizeRun`), while this check's `pathDistanceM` is a
@@ -55,6 +55,9 @@ export interface RunPlausibilityInput {
   points: { t: number; lat: number; lon: number }[]; // run_points, chronological
   /** Defaults to "run" so existing callers (all running today) are unaffected. */
   activityType?: RankedActivityType;
+  /** The distance came from the device's own total, not from the points: there is no track
+   *  distance to compare it with. */
+  distanceFromDevice?: boolean;
 }
 
 export type RunPlausibilityReason = "sustained_speed" | "distance_mismatch";
@@ -85,8 +88,8 @@ function sustainedSpeedSeverity(input: RunPlausibilityInput): number {
 }
 
 function distanceMismatchSeverity(input: RunPlausibilityInput): number {
-  if (input.distanceM <= 0 || input.points.length < 2) return 0;
-  const recomputedM = pathDistanceM(input.points);
+  if (input.distanceFromDevice || input.distanceM <= 0 || input.points.length < 2) return 0;
+  const recomputedM = movingPathDistanceM(input.points);
   const mismatchFraction = Math.abs(recomputedM - input.distanceM) / input.distanceM;
   return severityRamp(
     -mismatchFraction,

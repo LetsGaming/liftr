@@ -29,7 +29,7 @@ describe("GET /api/xp", () => {
     const exercise = await insertTestExercise(db);
     const [workout] = await db
       .insert(workouts)
-      .values({ userId: OWNER_USER_ID, clientId: "w-1", startedAt: new Date("2026-01-01T10:00:00Z"), pausedSeconds: 0 })
+      .values({ userId: OWNER_USER_ID, clientId: "w-1", startedAt: new Date("2026-01-01T10:00:00Z"), endedAt: new Date("2026-01-01T11:00:00Z"), pausedSeconds: 0 })
       .returning();
     const [we] = await db
       .insert(workoutExercises)

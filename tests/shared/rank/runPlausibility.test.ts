@@ -170,3 +170,27 @@ describe("computeRunPlausibility", () => {
     expect(haversineM({ lat: 0, lon: 0 }, { lat: 0, lon: 0 })).toBe(0);
   });
 });
+
+describe("computeRunPlausibility: pauses in the track", () => {
+  it("does not flag a distance that leaves out a long gap the track crosses", () => {
+    const M = 1 / 111_195;
+    const leg = (t0: number, m0: number) =>
+      Array.from({ length: 301 }, (_, i) => ({ t: t0 + i * 1000, lat: 52.5 + (m0 + i * 3) * M, lon: 13.4 }));
+    const before = leg(0, 0);
+    // 20 min later the fixes continue 5 km further on: that way was not run.
+    const points = [...before, ...leg(300_000 + 1_200_000, 900 + 5000)];
+    const result = computeRunPlausibility({ distanceM: 1800, durationS: 600, points });
+    expect(result).toEqual({ multiplier: 1, reason: null });
+  });
+
+  it("skips the distance check for a distance that the device reported", () => {
+    const points = [
+      { t: 0, lat: 52.5, lon: 13.4 },
+      { t: 1000, lat: 52.5001, lon: 13.4 },
+    ];
+    const flagged = computeRunPlausibility({ distanceM: 5000, durationS: 1500, points });
+    const deviceTotal = computeRunPlausibility({ distanceM: 5000, durationS: 1500, points, distanceFromDevice: true });
+    expect(flagged.reason).toBe("distance_mismatch");
+    expect(deviceTotal).toEqual({ multiplier: 1, reason: null });
+  });
+});

@@ -83,6 +83,53 @@ describe("summarizeRun", () => {
     expect(s.distanceM).toBeLessThan(40 * step * 3 * 1.05);
   });
 
+  describe("long gaps", () => {
+    const M_PER_DEG = 111_195;
+    /** Fixes every `stepS` along a line north at `mps`, from index a to b, starting at (t0, m0). */
+    const leg = (t0: number, m0: number, mps: number, stepS: number, seconds: number): RunPoint[] =>
+      Array.from({ length: Math.floor(seconds / stepS) + 1 }, (_, i) => ({
+        t: t0 + i * stepS * 1000,
+        lat: 52.5 + (m0 + i * stepS * mps) / M_PER_DEG,
+        lon: 13.4,
+      }));
+    const T0 = 1_700_000_000_000;
+
+    it("a 20 min pause then a jump of 5 km adds neither distance nor time", () => {
+      const before = leg(T0, 0, 3, 1, 300);
+      const lastT = before[before.length - 1]!.t;
+      const after = leg(lastT + 1_200_000, 300 * 3 + 5000, 3, 1, 300);
+      const s = summarizeRun([...before, ...after]);
+      expect(s.distanceM).toBeGreaterThan(1750);
+      expect(s.distanceM).toBeLessThan(1850);
+      expect(s.durationS).toBeCloseTo(598, -1);
+    });
+
+    it("a 1 h gap at 2 m/s is a pause, whatever the smoothing does to the jump", () => {
+      const before = leg(T0, 0, 3, 1, 300);
+      const lastT = before[before.length - 1]!.t;
+      const after = leg(lastT + 3_600_000, 900 + 7200, 3, 1, 300);
+      const s = summarizeRun([...before, ...after]);
+      expect(s.distanceM).toBeLessThan(1850);
+      expect(s.durationS).toBeCloseTo(598, -1);
+    });
+
+    it.each([15, 60])("a track sampled every %i s keeps its distance", (stepS) => {
+      const s = summarizeRun(leg(T0, 0, 3, stepS, 1800));
+      expect(s.distanceM).toBeGreaterThan(5300);
+      expect(s.distanceM).toBeLessThan(5500);
+      expect(s.durationS).toBeCloseTo(1800, -1);
+    });
+
+    it("a 90 s tunnel gap at running speed counts as movement", () => {
+      const before = leg(T0, 0, 3, 1, 300);
+      const lastT = before[before.length - 1]!.t;
+      const after = leg(lastT + 90_000, 900 + 270, 3, 1, 300);
+      const s = summarizeRun([...before, ...after]);
+      expect(s.distanceM).toBeGreaterThan(2000);
+      expect(s.durationS).toBeGreaterThan(680);
+    });
+  });
+
   it("returns null avgHr when no points carry HR", () => {
     const points = fixtureRun().map(({ hr: _hr, ...rest }) => rest);
     expect(summarizeRun(points).avgHr).toBeNull();

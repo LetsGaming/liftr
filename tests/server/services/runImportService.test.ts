@@ -364,6 +364,8 @@ function straightTrack(distanceM: number, startIso: string): HealthConnectPoint[
 }
 
 describe("Health Connect totals", () => {
+  const onePoint = [{ t: new Date("2026-09-05T06:00:00Z"), lat: 52.52, lon: 13.405 }];
+
   it("fills in the distance from the watch when the track holds none", async () => {
     const result = await importHealthConnectRun(db, OWNER_USER_ID, {
       platformId: "one-fix",
@@ -372,10 +374,40 @@ describe("Health Connect totals", () => {
       startedAt: null,
       distanceM: 3000,
       durationS: 900,
-      points: [{ t: new Date("2026-09-05T06:00:00Z"), lat: 52.52, lon: 13.405 }],
+      points: onePoint,
     });
     expect(result.distanceM).toBe(3000);
     expect(result.durationS).toBe(900);
+  });
+
+  it("uses the watch total when the track is under 10 percent of it, without a distance discount", async () => {
+    // 150 m of track (a fix every 5 s) against a watch total of 5 km.
+    const result = await importHealthConnectRun(db, OWNER_USER_ID, {
+      platformId: "short-track",
+      name: "Short track",
+      rawWorkoutType: "RUNNING",
+      startedAt: null,
+      distanceM: 5000,
+      durationS: 1500,
+      points: straightTrack(150, "2026-09-05T06:00:00Z"),
+    });
+    expect(result.distanceM).toBe(5000);
+    expect(result.durationS).toBe(1500);
+    expect(result.plausibilityMultiplier).toBe(1);
+  });
+
+  it("keeps the track when it holds at least 10 percent of the watch total", async () => {
+    const result = await importHealthConnectRun(db, OWNER_USER_ID, {
+      platformId: "ok-track",
+      name: "Ok track",
+      rawWorkoutType: "RUNNING",
+      startedAt: null,
+      distanceM: 1500,
+      durationS: 300,
+      points: straightTrack(1400, "2026-09-05T06:00:00Z"),
+    });
+    expect(result.distanceM).toBeLessThan(1500);
+    expect(result.distanceM).toBeGreaterThan(1200);
   });
 });
 

@@ -2,7 +2,8 @@ import { runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db"
 import type { DbClient } from "./dbClient.js";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 
-/** Every logged set's XP-relevant fields, across every workout this user has ever logged. */
+/** Every logged set's XP-relevant fields, across every finished workout this user has. The history
+ *  list shows finished workouts only, so the XP total counts the same ones. */
 export function findAllSetsForXp(db: DbClient, userId: string) {
   return db
     .select({
@@ -18,7 +19,7 @@ export function findAllSetsForXp(db: DbClient, userId: string) {
     .from(sets)
     .innerJoin(workoutExercises, eq(sets.workoutExerciseId, workoutExercises.id))
     .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
-    .where(eq(sets.userId, userId));
+    .where(and(eq(sets.userId, userId), isNotNull(workouts.endedAt)));
 }
 
 /** Sum of the per-workout consistency/variety XP bonuses, each rounded to whole XP first (as every

@@ -59,7 +59,7 @@ describe("getXpSummary", () => {
     expect(result.level).toBe(computeLevel(expectedTotalXp).level);
   });
 
-  it("treats an unfinished workout's null bonus columns as contributing 0", async () => {
+  it("counts finished workouts only, as the history list does", async () => {
     const exercise = await insertTestExercise(db);
     const [workout] = await db
       .insert(workouts)
@@ -88,9 +88,8 @@ describe("getXpSummary", () => {
 
     const result = await getXpSummary(db, OWNER_USER_ID);
 
-    // per-set XP only: BODYWEIGHT_NOMINAL_LOAD_KG (3) * reps (5) = 15; no bonus contribution
-    // since the workout never finished (endedAt is null).
-    expect(result.totalXp).toBe(15);
+    // The history list shows finished workouts only, so the total must leave this one out too.
+    expect(result.totalXp).toBe(0);
   });
 
   it("folds run XP into totalXp, mapping a manual run's null plausibilityMultiplier to 1 (full credit) per Ruling 5", async () => {

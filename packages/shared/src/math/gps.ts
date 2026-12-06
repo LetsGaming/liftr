@@ -39,6 +39,20 @@ export function pathDistanceM(points: { lat: number; lon: number }[]): number {
   return total;
 }
 
+/** The raw straight-line length of timed fixes, leaving out the gaps that `isMovingGap` rejects: the
+ *  independent check of a stored distance, which leaves those gaps out too. */
+export function movingPathDistanceM(points: { t: number; lat: number; lon: number }[]): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1]!;
+    const cur = points[i]!;
+    const dtS = (cur.t - prev.t) / 1000;
+    const dM = haversineM(prev, cur);
+    if (dtS > 0 && isMovingGap(dtS, dM / dtS)) total += dM;
+  }
+  return total;
+}
+
 /** Same positive-delta-sum rule already inlined in summarizeRun, extracted since a planned route
  *  has no timestamps and so can't reuse summarizeRun directly. Returns null when no point in the
  *  array carries elevation at all (same "unknown, not zero" convention summarizeRun uses). */
@@ -58,15 +72,31 @@ export function elevationGainFrom(points: { ele?: number | null }[]): number | n
 /** Implausible for a run: points faster than this are dropped as GPS jitter/error. */
 export const MAX_PLAUSIBLE_SPEED_M_S = 8;
 
-/** A gap longer than this between consecutive points is a candidate pause. It is a pause only when
- *  the implied speed over the gap is also below `PAUSE_SPEED_M_S`: a device that samples every
- *  15 s leaves a gap on every interval, and those intervals are movement. */
+/** An interval longer than this is a gap: it counts as movement only under the rule of
+ *  `isMovingGap`. Shorter intervals are ordinary samples. */
 export const PAUSE_GAP_S = 10;
 
-/** Below this implied speed (m/s), a long gap is a standing pause: the runner did not move, and
- *  the few metres of drift the fix shows are GPS noise. Set under any walking pace (~1 m/s), so
- *  a slow walker on a sparse track is never cut out. */
+/** The longest gap that can still be movement. Phones and watches record every 1 to 10 s, and
+ *  battery-saving modes (ultra-trace or UltraTrac style) every 15 to 60 s, so 120 s covers those
+ *  modes plus one missed fix, and a short tunnel or a GPS dropout. A longer gap is a pause, or
+ *  carries the runner across a distance nobody measured (a stop and a bus ride), so it never
+ *  counts, at any speed. The intervals come from general knowledge of devices, not from Liftr
+ *  measurements. */
+export const MAX_MOVING_GAP_S = 120;
+
+/** Below this implied speed (m/s), a gap is a standing pause: the runner did not move, and the
+ *  few metres of drift the fix shows are GPS noise. Set under any walking pace (~1 m/s). */
 export const PAUSE_SPEED_M_S = 0.5;
+
+/** Whether the interval between two raw fixes that are `dtS` seconds and `speedMps` apart (implied
+ *  speed over the raw straight line) is movement. Intervals up to `PAUSE_GAP_S` always are. A
+ *  longer one is when it is at most `MAX_MOVING_GAP_S` long and its speed lies between
+ *  `PAUSE_SPEED_M_S` and the running ceiling. The server (`summarizeRun`) and the live screen
+ *  both call this on raw points, so smoothing cannot change the verdict. */
+export function isMovingGap(dtS: number, speedMps: number): boolean {
+  if (dtS <= PAUSE_GAP_S) return true;
+  return dtS <= MAX_MOVING_GAP_S && speedMps >= PAUSE_SPEED_M_S && speedMps <= MAX_PLAUSIBLE_SPEED_M_S;
+}
 
 /** 5-point centered moving average on lat/lon to reduce GPS jitter before distance accumulation. */
 export function smoothPoints(points: RunPoint[], window = 5): RunPoint[] {
@@ -82,6 +112,21 @@ export function smoothPoints(points: RunPoint[], window = 5): RunPoint[] {
   });
 }
 
+/** `smoothPoints` per stretch of fixes that are at most `PAUSE_GAP_S` apart. A window that spans a
+ *  gap would pull the fixes on both sides towards each other and shorten the way across it, and on
+ *  a sparse track one window covers minutes of running. */
+function smoothSegments(points: RunPoint[]): RunPoint[] {
+  const out: RunPoint[] = [];
+  let start = 0;
+  for (let i = 1; i <= points.length; i++) {
+    if (i === points.length || points[i]!.t - points[i - 1]!.t > PAUSE_GAP_S * 1000) {
+      out.push(...smoothPoints(points.slice(start, i)));
+      start = i;
+    }
+  }
+  return out;
+}
+
 export interface RunSummary {
   distanceM: number;
   durationS: number;
@@ -92,8 +137,8 @@ export interface RunSummary {
 
 /**
  * Compute a run summary from a (possibly raw, un-smoothed) trackpoint array.
- * Drops implausible-speed jumps and excludes standing pauses (a gap over `PAUSE_GAP_S` at a speed
- * under `PAUSE_SPEED_M_S`) from both distance and duration. A gap at running speed is movement.
+ * Drops implausible-speed jumps and excludes pauses (a gap that `isMovingGap` rejects) from both
+ * distance and duration. A short gap at running speed is movement.
  * The caller is responsible for persisting `points` in full (run_points): this function
  * only derives the cached summary; it never discards the source array.
  */
@@ -101,7 +146,7 @@ export function summarizeRun(rawPoints: RunPoint[]): RunSummary {
   if (rawPoints.length < 2) {
     return { distanceM: 0, durationS: 0, avgPaceSPerKm: null, avgHr: null, elevationGainM: null };
   }
-  const points = smoothPoints(rawPoints);
+  const points = smoothSegments(rawPoints);
   let distanceM = 0;
   let movingS = 0;
   let elevationGainM = 0;
@@ -114,14 +159,17 @@ export function summarizeRun(rawPoints: RunPoint[]): RunSummary {
     const dtS = (cur.t - prev.t) / 1000;
     if (dtS <= 0) continue;
 
-    const dM = haversineM(prev, cur);
-    const speed = dM / dtS;
-
-    if (dtS > PAUSE_GAP_S && speed < PAUSE_SPEED_M_S) {
-      // a standing pause: skip this interval's distance and time entirely
+    // The gap verdict uses the raw fixes: the smoothed ones spread a jump over several intervals.
+    const rawPrev = rawPoints[i - 1]!;
+    const rawCur = rawPoints[i]!;
+    const rawDtS = (rawCur.t - rawPrev.t) / 1000;
+    if (rawDtS > PAUSE_GAP_S && !isMovingGap(rawDtS, haversineM(rawPrev, rawCur) / rawDtS)) {
+      // a pause: skip this interval's distance and time entirely
       continue;
     }
 
+    const dM = haversineM(prev, cur);
+    const speed = dM / dtS;
     if (speed > MAX_PLAUSIBLE_SPEED_M_S) {
       // GPS jitter/error spike: skip this interval's distance, but keep the time
       movingS += dtS;

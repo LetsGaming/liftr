@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { OWNER_USER_ID, ranks, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
+import { OWNER_USER_ID, runs, sets, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import {
   findFinishedWorkoutsPage,
-  findRanksByExerciseIds,
   findRecentRunsPage,
   findSetHistoryForExercise,
 } from "~server/repositories/historyRepository.js";
@@ -92,28 +91,6 @@ describe("findRecentRunsPage", () => {
     const result = await findRecentRunsPage(db, OWNER_USER_ID, new Date("2026-09-05T00:00:00Z"), 1);
 
     expect(result.map((r) => r.id)).toEqual([latest.id]);
-  });
-});
-
-describe("findRanksByExerciseIds", () => {
-  it("returns an empty array without querying when given no ids", async () => {
-    const result = await findRanksByExerciseIds(db, OWNER_USER_ID, []);
-    expect(result).toEqual([]);
-  });
-
-  it("returns only ranks for the requested exercise ids", async () => {
-    const ex1 = await insertTestExercise(db, { slug: "rank-ex-1" });
-    const ex2 = await insertTestExercise(db, { slug: "rank-ex-2" });
-    const ex3 = await insertTestExercise(db, { slug: "rank-ex-3" });
-    await db.insert(ranks).values([
-      { userId: OWNER_USER_ID, exerciseId: ex1.id, tier: "initiate", division: 5, lp: 10, e1rm: 50, trust: "real", nextTargetWeightKg: null, nextTargetReps: null, computedAt: new Date() },
-      { userId: OWNER_USER_ID, exerciseId: ex2.id, tier: "apprentice", division: 4, lp: 20, e1rm: 60, trust: "real", nextTargetWeightKg: null, nextTargetReps: null, computedAt: new Date() },
-      { userId: OWNER_USER_ID, exerciseId: ex3.id, tier: "trainee", division: 3, lp: 30, e1rm: 70, trust: "real", nextTargetWeightKg: null, nextTargetReps: null, computedAt: new Date() },
-    ]);
-
-    const result = await findRanksByExerciseIds(db, OWNER_USER_ID, [ex1.id, ex3.id]);
-
-    expect(result.map((r) => r.exerciseId).sort()).toEqual([ex1.id, ex3.id].sort());
   });
 });
 

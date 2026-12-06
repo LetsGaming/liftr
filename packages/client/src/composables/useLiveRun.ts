@@ -70,7 +70,7 @@ export function useLiveRun() {
   let reading: Promise<unknown> = Promise.resolve();
   let resuming = false;
 
-  const distanceM = computed(() => trackDistanceM(points.value, session.value?.pauses ?? []));
+  const distanceM = computed(() => trackDistanceM(points.value));
   const elapsedS = computed(() => (session.value ? Math.floor(elapsedMsAt(session.value, now.value) / 1000) : 0));
   const paceSPerKm = computed(() => {
     const km = distanceM.value / 1000;
