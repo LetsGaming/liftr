@@ -40,6 +40,8 @@ export type UpdateFlowState =
 /** The "Update applied" note is dropped when it was never closed within a day. */
 const APPLIED_MAX_AGE_MS = 24 * 60 * 60_000;
 /** An install that has not shown up as the running version after this long did not happen. */
+/** After this long without an answer of Android, the sheet offers to open the installer screen itself. */
+const INSTALL_STALL_MS = 20_000;
 const PENDING_MAX_AGE_MS = 60 * 60_000;
 
 const state = ref<UpdateFlowState>("idle");
@@ -51,6 +53,22 @@ const failedStage = ref<"download" | "install">("download");
 /** Android has shown its own confirmation dialog for this install. */
 const systemDialog = ref(false);
 const appliedVersion = ref<string | null>(null);
+/** The install was handed to Android, which has shown nothing for a while: its screen may have been blocked. */
+const installStalled = ref(false);
+let stallTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearStallTimer(): void {
+  if (stallTimer) clearTimeout(stallTimer);
+  stallTimer = null;
+  installStalled.value = false;
+}
+
+function startStallTimer(): void {
+  clearStallTimer();
+  stallTimer = setTimeout(() => {
+    if (state.value === "installing") installStalled.value = true;
+  }, INSTALL_STALL_MS);
+}
 
 let cancelRequested = false;
 let listenersInstalled = false;
@@ -61,6 +79,7 @@ function codeOf(err: unknown): string {
 }
 
 function fail(code: string, stage: "download" | "install"): void {
+  clearStallTimer();
   errorCode.value = code;
   failedStage.value = code === "not_verified" || code === "no_file" ? "download" : stage;
   state.value = "failed";
@@ -73,6 +92,7 @@ function installListeners(): void {
     if (state.value !== "installing") return;
     if (status === "pending_user_action") {
       systemDialog.value = true;
+      startStallTimer();
     } else if (status !== "success") {
       clearPending();
       fail(status, "install");
@@ -149,6 +169,7 @@ async function install(): Promise<void> {
   if (latestTag.value) writePending(latestTag.value);
   try {
     await AppUpdate.install();
+    startStallTimer();
   } catch (err) {
     clearPending();
     fail(codeOf(err), "install");
@@ -158,6 +179,16 @@ async function install(): Promise<void> {
 async function openSettings(): Promise<void> {
   try {
     await AppUpdate.openInstallSettings();
+  } catch (err) {
+    fail(codeOf(err), "install");
+  }
+}
+
+/** The system screen did not come up (Android blocks that from the background): start it from the visible app. */
+async function openInstaller(): Promise<void> {
+  try {
+    await AppUpdate.openPendingInstaller();
+    startStallTimer();
   } catch (err) {
     fail(codeOf(err), "install");
   }
@@ -244,6 +275,7 @@ export function useAppUpdateFlow() {
     errorMessageKey,
     canRetry,
     systemDialog,
+    installStalled,
     appliedVersion,
     latestVersion,
     releaseNotes,
@@ -252,6 +284,7 @@ export function useAppUpdateFlow() {
     cancel,
     install,
     openSettings,
+    openInstaller,
     retry,
     refreshAvailability,
     offerOnLaunch,

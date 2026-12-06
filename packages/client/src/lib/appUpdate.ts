@@ -31,6 +31,8 @@ export interface AppUpdateNative {
   verify(options: { tag: string; digest: string | null }): Promise<{ size: number }>;
   install(): Promise<void>;
   openInstallSettings(): Promise<void>;
+  /** Starts the system's confirmation screen again, from the visible app. */
+  openPendingInstaller(): Promise<void>;
   cleanup(): Promise<void>;
   addListener(event: "progress", listener: (p: { done: number; total: number }) => void): Promise<PluginListenerHandle>;
   addListener(event: "installResult", listener: (r: { status: InstallStatus; message?: string }) => void): Promise<PluginListenerHandle>;
@@ -133,6 +135,7 @@ const ERROR_KEYS: Record<string, string> = {
   incompatible: "incompatible",
   invalid: "invalid",
   storage: "storage",
+  no_pending: "installFailed",
   failure: "installFailed",
 };
 
@@ -141,4 +144,4 @@ export function errorKey(code: string | undefined): string {
 }
 
 /** Codes after which the same download can simply be tried again (the partial file is kept). */
-export const RETRYABLE = new Set(["network", "incomplete", "http", "not_verified", "no_file"]);
+export const RETRYABLE = new Set(["network", "incomplete", "http", "not_verified", "no_file", "storage"]);

@@ -13,12 +13,17 @@ public class InstallResultReceiver extends BroadcastReceiver {
     @Override
     @SuppressWarnings("deprecation")
     public void onReceive(Context context, Intent intent) {
+        // A late answer of an older session (after a retry) must not change the state of the current one.
+        int sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+        if (!UpdateRules.isCurrentSession(AppUpdatePlugin.currentSessionId(), sessionId)) return;
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
             if (confirm != null) {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                // Android refuses this start while the app is in the background. The sheet can start it again from the foreground.
+                AppUpdatePlugin.rememberPendingConfirm(confirm);
                 try {
                     context.startActivity(confirm);
                 } catch (RuntimeException err) {
@@ -38,6 +43,7 @@ public class InstallResultReceiver extends BroadcastReceiver {
             .edit()
             .remove(UpdateState.KEY_INSTALL_REQUESTED_AT)
             .apply();
+        AppUpdatePlugin.installFinished();
         AppUpdatePlugin.emitInstallResult(failureName(status), message);
     }
 

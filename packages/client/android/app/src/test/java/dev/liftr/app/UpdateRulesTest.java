@@ -205,4 +205,65 @@ public class UpdateRulesTest {
         File data = new File("/data/user/0/dev.liftr.app");
         assertEquals(new File(data, "app_webview/Default/Service Worker"), UpdateRules.serviceWorkerDir(data));
     }
+    /** Shape of a real Location header of github.com for a release asset (2026-12-06, 941 characters,
+     *  secrets replaced by filler of the real length). */
+    private static String realCdnUrl(int jwtLength) {
+        StringBuilder jwt = new StringBuilder();
+        while (jwt.length() < jwtLength) jwt.append('a');
+        return (
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1351793203/3bb0aed9-01e9-4072-8be9-51a1e52e3e12" +
+            "?sp=r&sv=2018-11-09&sr=b&spr=https&se=2026-12-06T20%3A01%3A36Z&rscd=attachment%3B+filename%3Dliftr-1.10.0.apk" +
+            "&rsct=application%2Fvnd.android.package-archive&skoid=00000000-0000-0000-0000-000000000000" +
+            "&sktid=00000000-0000-0000-0000-000000000000&skt=2026-12-06T19%3A01%3A23Z&ske=2026-12-06T20%3A01%3A36Z&sks=b&skv=2018-11-09" +
+            "&sig=" + "b".repeat(44) + "%3D&jwt=" + jwt +
+            "&response-content-disposition=attachment%3B%20filename%3Dliftr-1.10.0.apk" +
+            "&response-content-type=application%2Fvnd.android.package-archive"
+        );
+    }
+
+    @Test
+    public void acceptsTheRealSignedCdnLocationOfGithub() {
+        String real = realCdnUrl(307);
+        assertTrue(real.length() > 900 && real.length() < 1000);
+        assertTrue(UpdateRules.isAllowedRedirect(real, false));
+        // A longer token than today's still fits, up to the bound.
+        assertTrue(UpdateRules.isAllowedRedirect(realCdnUrl(2500), false));
+    }
+
+    @Test
+    public void boundsTheCdnLocationAt4096CharactersButTheFirstUrlAt2048() {
+        String base = realCdnUrl(0);
+        int fill = 4096 - base.length();
+        assertEquals(4096, realCdnUrl(fill).length());
+        assertTrue(UpdateRules.isAllowedRedirect(realCdnUrl(fill), false));
+        assertFalse(UpdateRules.isAllowedRedirect(realCdnUrl(fill + 1), false));
+        String longAsset = GOOD.replace("liftr-1.10.0.apk", "liftr-1.10.0.apk") + "?" + "a".repeat(2100);
+        assertFalse(UpdateRules.isAllowedApkUrl(longAsset, false));
+    }
+
+    @Test
+    public void theFirstHopStillRejectsAnyQueryAndTheGithubRedirectToo() {
+        assertFalse(UpdateRules.isAllowedApkUrl(GOOD + "?sp=r", false));
+        assertFalse(UpdateRules.isAllowedRedirect(GOOD + "?sp=r", false));
+        assertFalse(UpdateRules.isAllowedApkUrl(realCdnUrl(307), false));
+        assertFalse(UpdateRules.isAllowedRedirect(realCdnUrl(307).replace("release-assets.githubusercontent.com", "github.com"), false));
+        // Only the form that GitHub really sends: no raw spaces, quotes or control characters.
+        assertFalse(UpdateRules.isAllowedRedirect(realCdnUrl(10) + " x", false));
+        assertFalse(UpdateRules.isAllowedRedirect(realCdnUrl(10) + "\"", false));
+    }
+
+    @Test
+    public void ignoresAnInstallResultOfAnotherSession() {
+        assertTrue(UpdateRules.isCurrentSession(7, 7));
+        assertFalse(UpdateRules.isCurrentSession(7, 6));
+        assertFalse(UpdateRules.isCurrentSession(-1, 6));
+    }
+
+    @Test
+    public void recognizesAFullDisk() {
+        assertTrue(UpdateRules.isNoSpace(new IOException("write failed: ENOSPC (No space left on device)")));
+        assertTrue(UpdateRules.isNoSpace(new IOException("No space left on device")));
+        assertFalse(UpdateRules.isNoSpace(new IOException("Connection reset")));
+        assertFalse(UpdateRules.isNoSpace(new IOException()));
+    }
 }

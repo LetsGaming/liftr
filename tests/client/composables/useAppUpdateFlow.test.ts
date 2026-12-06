@@ -13,6 +13,7 @@ const h = vi.hoisted(() => {
     verify: vi.fn(),
     install: vi.fn(),
     openInstallSettings: vi.fn(),
+    openPendingInstaller: vi.fn(),
     cleanup: vi.fn(),
     addListener: vi.fn(async (event: string, listener: (payload: unknown) => void) => {
       listeners.set(event, listener);
@@ -297,6 +298,59 @@ describe("install", () => {
     expect(f.state.value).toBe("failed");
     expect(f.errorCode.value).toBe("install_failed");
     expect(localStorage.getItem("liftr.update.pending")).toBeNull();
+  });
+});
+
+describe("an installer screen that never shows", () => {
+
+  it("marks the install as stalled after 20 seconds and starts the pending screen on demand", async () => {
+    vi.useFakeTimers();
+    const f = await flow();
+    await f.start();
+    await f.install();
+    vi.advanceTimersByTime(19_000);
+    expect(f.installStalled.value).toBe(false);
+    vi.advanceTimersByTime(1_500);
+    expect(f.installStalled.value).toBe(true);
+
+    h.plugin.openPendingInstaller.mockResolvedValue(undefined);
+    await f.openInstaller();
+    expect(h.plugin.openPendingInstaller).toHaveBeenCalledTimes(1);
+    expect(f.installStalled.value).toBe(false);
+    vi.advanceTimersByTime(21_000);
+    expect(f.installStalled.value).toBe(true);
+  });
+
+  it("is not stalled when the system answered in time", async () => {
+    vi.useFakeTimers();
+    const f = await flow();
+    await f.start();
+    await f.install();
+    h.listeners.get("installResult")!({ status: "aborted" });
+    vi.advanceTimersByTime(30_000);
+    expect(f.installStalled.value).toBe(false);
+    expect(f.state.value).toBe("failed");
+  });
+
+  it("shows the failure when the pending screen cannot start", async () => {
+    vi.useFakeTimers();
+    const f = await flow();
+    await f.start();
+    await f.install();
+    vi.advanceTimersByTime(21_000);
+    h.plugin.openPendingInstaller.mockRejectedValue(rejection("no_pending"));
+    await f.openInstaller();
+    expect(f.state.value).toBe("failed");
+  });
+
+  it("can hide the sheet with Later while stalled", async () => {
+    vi.useFakeTimers();
+    const f = await flow();
+    await f.start();
+    await f.install();
+    vi.advanceTimersByTime(21_000);
+    f.later();
+    expect(f.sheetOpen.value).toBe(false);
   });
 });
 

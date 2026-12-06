@@ -161,7 +161,9 @@ export async function startDevSession({ id, verbose, fresh, loggedout }, log, { 
   // is also what brings this fresh SQLite file up to schema: nothing else needs to migrate it.
   const backend = spawnBackground("pnpm", ["exec", "tsx", "watch", "--conditions=development", "src/index.ts"], {
     cwd: path.join(repoRoot, "packages", "server"),
-    env,
+    // Only the backend: a NODE_ENV in the shared env would also reach the web build. The server honours
+    // LIFTR_DEV_RELEASE_FILE only for "development" or "test".
+    env: { ...env, NODE_ENV: "development" },
     logFile: backendLog,
   });
   const backendSpawnedAt = new Date().toISOString();

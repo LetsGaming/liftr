@@ -328,7 +328,7 @@ The reasons, the provider licences read on 2026-12-06 and what was rejected are 
   still refuses an update that is not signed with the same key as the installed app, and that key is
   the real protection. The app asks for "Install unknown apps" once (permission
   `REQUEST_INSTALL_PACKAGES`). `LIFTR_DEV_RELEASE_FILE` (a test release file for the update check)
-  is ignored when `NODE_ENV` is `production`. Details: [ADR 0016](adr/0016-in-app-android-update.md).
+  is honoured only when `NODE_ENV` is exactly `development` or `test` (the Docker image sets `production`). Details: [ADR 0016](adr/0016-in-app-android-update.md).
 
 ### OpenRouteService
 

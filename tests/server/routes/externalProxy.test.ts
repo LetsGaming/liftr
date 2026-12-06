@@ -1182,13 +1182,19 @@ describe("GET /api/app-release dev override", () => {
     expect((await app.inject({ method: "GET", url: "/api/app-release" })).json().apkDigest).toBeNull();
   });
 
-  it("is ignored in production: GitHub is asked and the file is never read", async () => {
+  it.each(["production", undefined, "", "staging", "Development"])("fails closed: ignored when NODE_ENV is %s", async (nodeEnv) => {
     await app.close();
     fetchMock.mockResolvedValue(new Response("{}", { status: 404 }));
-    app = await build({ devReleaseFile: file, nodeEnv: "production" });
+    app = await build({ devReleaseFile: file, nodeEnv });
     const res = await app.inject({ method: "GET", url: "/api/app-release" });
     expect(res.statusCode).toBe(404);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("is honoured when NODE_ENV is test", async () => {
+    await app.close();
+    app = await build({ devReleaseFile: file, nodeEnv: "test" });
+    expect((await app.inject({ method: "GET", url: "/api/app-release" })).statusCode).toBe(200);
   });
 
   it("is off when no file is named", async () => {

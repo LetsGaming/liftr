@@ -55,7 +55,8 @@ COPY --from=build /app/tools/catalog/curated.yaml tools/catalog/curated.yaml
 COPY docker/entrypoint.sh docker/entrypoint.sh
 RUN chmod +x docker/entrypoint.sh
 
-ENV LIFTR_DB_PATH=/data/liftr.db \
+ENV NODE_ENV=production \
+    LIFTR_DB_PATH=/data/liftr.db \
     LIFTR_IMAGES_DIR=/data/images \
     LIFTR_CLIENT_DIST=/app/packages/client/dist \
     PORT=3001

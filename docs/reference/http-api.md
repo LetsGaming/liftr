@@ -232,7 +232,7 @@ Response `200`: the tile (`image/png` or `image/jpeg`, `Cache-Control: private, 
 ### `GET /api/app-release`
 The latest release of the project, from GitHub, cached on the server for 3 hours (ETag revalidation, stale copy on any error, 403 or 429). Rate limit 20 per minute per user.
 
-Response `200`: `{ tag: string; notes: string; publishedAt: string | null; pageUrl: string; apkUrl: string | null; apkDigest: string | null; apkSize: number | null }`. `apkUrl` points to the project's GitHub release download; `apkDigest` is `sha256:<hex>` when GitHub reports one (the app refuses to install without it); `apkSize` is the asset size in bytes. With `LIFTR_DEV_RELEASE_FILE` set and `NODE_ENV` not `production`, the answer is the content of that JSON file (development only, see [ADR 0016](../adr/0016-in-app-android-update.md)). `404` `{ error: "no_release" }` when no release exists, `502` when nothing is known yet.
+Response `200`: `{ tag: string; notes: string; publishedAt: string | null; pageUrl: string; apkUrl: string | null; apkDigest: string | null; apkSize: number | null }`. `apkUrl` points to the project's GitHub release download; `apkDigest` is `sha256:<hex>` when GitHub reports one (the app refuses to install without it); `apkSize` is the asset size in bytes. With `LIFTR_DEV_RELEASE_FILE` set and `NODE_ENV` exactly `development` or `test`, the answer is the content of that JSON file (development only, see [ADR 0016](../adr/0016-in-app-android-update.md)). `404` `{ error: "no_release" }` when no release exists, `502` when nothing is known yet.
 
 ## Error shapes
 

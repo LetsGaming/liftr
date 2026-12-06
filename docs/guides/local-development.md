@@ -210,7 +210,7 @@ to offer the newer one:
    `LIFTR_DEV_RELEASE_FILE` in the environment of `android-dev-up.mjs` to a path inside
    `data/agent-<id>/`. The session's server then answers `GET /api/app-release` with that JSON file
    (the same shape as the real answer, with `apkUrl`, `apkDigest` and `apkSize`) instead of asking
-   GitHub. The server ignores the variable when `NODE_ENV` is `production`. The file is read at
+   GitHub. The server honours it only when `NODE_ENV` is exactly `development` or `test`; the dev session scripts start their backend with `development`. The file is read at
    every request, so you can change it while the session runs.
 2. Build the newer APK with a higher version: `./gradlew assembleDebug -PversionName=1.99.0
    -PversionCode=3` in `packages/client/android` (the session built version code 1). Every debug

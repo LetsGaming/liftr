@@ -36,8 +36,12 @@ final class UpdateRules {
 
     private UpdateRules() {}
 
-    private static URI parse(String url) {
-        if (url == null || url.isEmpty() || url.length() > 2048) return null;
+    /** The first address is short. The signed Location of the CDN is 941 characters today (2026-12-06); the bound leaves room for a longer token. */
+    private static final int MAX_FIRST_URL = 2048;
+    private static final int MAX_CDN_URL = 4096;
+
+    private static URI parse(String url, int maxLength) {
+        if (url == null || url.isEmpty() || url.length() > maxLength) return null;
         for (int i = 0; i < url.length(); i++) {
             char c = url.charAt(i);
             if (c <= 0x20 || c >= 0x7f || c == '\\') return null;
@@ -60,7 +64,7 @@ final class UpdateRules {
     static boolean isAllowedApkUrl(String url, boolean debuggable) {
         if (url == null) return false;
         if (debuggable && url.startsWith("http://localhost:")) return isDebugApkUrl(url);
-        URI uri = parse(url);
+        URI uri = parse(url, MAX_FIRST_URL);
         if (uri == null) return false;
         return (
             "https".equals(uri.getScheme()) &&
@@ -98,12 +102,17 @@ final class UpdateRules {
     static boolean isAllowedRedirect(String url, boolean debuggable) {
         if (url == null) return false;
         if (debuggable && url.startsWith("http://localhost:")) return isDebugApkUrl(url);
-        URI uri = parse(url);
+        URI uri = parse(url, MAX_CDN_URL);
         if (uri == null || !"https".equals(uri.getScheme())) return false;
         String path = uri.getRawPath();
         if (path == null || path.isEmpty() || !path.startsWith("/")) return false;
         if (CDN_HOST.equals(uri.getHost())) return true;
-        return ASSET_HOST.equals(uri.getHost()) && uri.getRawQuery() == null && ASSET_PATH.matcher(path).matches();
+        return (
+            ASSET_HOST.equals(uri.getHost()) &&
+            url.length() <= MAX_FIRST_URL &&
+            uri.getRawQuery() == null &&
+            ASSET_PATH.matcher(path).matches()
+        );
     }
 
     /** The lowercase hex of "sha256:<64 hex>", or null for anything else. */
@@ -178,6 +187,21 @@ final class UpdateRules {
         int n = 0;
         for (File f : files) if (f.isFile() && f.delete()) n++;
         return n;
+    }
+
+    /** True when an install result belongs to the session that this app committed last. */
+    static boolean isCurrentSession(int current, int reported) {
+        return current >= 0 && current == reported;
+    }
+
+    static boolean isNoSpaceCause(Throwable err) {
+        return err instanceof IOException && isNoSpace((IOException) err);
+    }
+
+    /** A write that failed because the device is full. */
+    static boolean isNoSpace(IOException err) {
+        String m = err.getMessage();
+        return m != null && (m.contains("ENOSPC") || m.contains("No space left"));
     }
 
     /** Where Chromium keeps the service worker registrations and caches of the app's web view. */

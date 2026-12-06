@@ -398,6 +398,30 @@ describe("ProfilePage", () => {
     expect(useAppUpdateFlow().sheetOpen.value).toBe(true);
   });
 
+  it("disables the update button and says why when the update check is switched off", async () => {
+    isAndroidMock.mockReturnValue(true);
+    localStorage.setItem("liftr.token", "session-token");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ tag: "v1.2.0", apkUrl: "https://gh.example/liftr.apk", apkDigest: null }),
+      }),
+    );
+    const wrapper = mountWithProviders(ProfilePage);
+    await flushPromises();
+    const section = wrapper.findAll("section").find((s) => s.findAll(".eyebrow").some((e) => e.text() === "Version"))!;
+    const button = () => section.findAll("button").find((b) => b.text() === "Aktualisieren")!;
+    expect(button().attributes("disabled")).toBeUndefined();
+
+    await section.find("input[type=checkbox]").setValue(false);
+
+    expect(button().attributes("disabled")).toBeDefined();
+    expect(section.text()).toContain("Die Update-Suche ist aus");
+    await section.find("input[type=checkbox]").setValue(true);
+  });
+
   it("re-checks for an update on demand", async () => {
     isAndroidMock.mockReturnValue(true);
     localStorage.setItem("liftr.token", "session-token");

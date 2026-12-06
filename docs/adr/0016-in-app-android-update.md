@@ -45,8 +45,14 @@ the app fetch or install another file, so the plugin checks again:
   exactly. No user info, no port, no query, no fragment, no `..`, no encoded characters. The name is
   what `release.yml` uploads (`liftr-<version>.apk`).
 - **Redirects.** Followed by hand, at most 5, each one checked: `https` and the host
-  `release-assets.githubusercontent.com` (any path, GitHub signs the query), or the asset path on
-  `github.com`. Anything else stops the download.
+  `release-assets.githubusercontent.com` (any path, GitHub signs the query, at most 4096 characters),
+  or the asset path on `github.com` (no query, at most 2048). Anything else stops the download. The
+  real answer of github.com for `liftr-1.10.0.apk` was read with one `curl -sI` on 2026-12-06: a
+  `302` to `release-assets.githubusercontent.com/github-production-release-asset/<id>/<uuid>` with a
+  941 character query (`sp sv sr spr se rscd rsct skoid sktid skt ske sks skv sig jwt` and two
+  `response-content-*` parameters; `%3A %2F %3B %3D %20` and one `+`, valid for one hour). The
+  redacted shape is the fixture of `UpdateRulesTest`. `java.net.URI` accepts it unchanged, so the
+  parser needed no wider form.
 - **Digest.** `sha256:<64 hex>` from the release. The file is hashed after the download. A mismatch
   deletes the file. A release without a digest is refused before any byte is downloaded: it is a bug
   of the release process (see `docs/guides/releasing.md`).
@@ -142,8 +148,8 @@ applied" note is therefore kept until the user closes it.
 ### Dev-only release override
 
 `LIFTR_DEV_RELEASE_FILE` names a JSON file in the shape of the `GET /api/app-release` answer. The
-server then serves that file instead of asking GitHub. It is honoured only when `NODE_ENV` is not
-`production` (the Docker compose file sets it) and only when the variable is set; tests cover both
+server then serves that file instead of asking GitHub. It fails closed: it is honoured only when `NODE_ENV` is exactly
+`development` or `test` (the Dockerfile and the compose file set `production`) and the variable is set; tests cover both
 (`tests/server/routes/externalProxy.test.ts`). It adds nothing for a client: the relay's answer was
 always untrusted data, and the plugin checks it again. A debuggable build of the app additionally
 accepts `http://localhost:<port>/liftr-X.Y.Z.apk` (the emulator reaches the host through

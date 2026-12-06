@@ -14,6 +14,7 @@ const h = vi.hoisted(() => {
     verify: vi.fn(),
     install: vi.fn(),
     openInstallSettings: vi.fn(),
+    openPendingInstaller: vi.fn(),
     cleanup: vi.fn(),
     addListener: vi.fn(async (event: string, listener: (payload: unknown) => void) => {
       listeners.set(event, listener);
@@ -124,8 +125,41 @@ describe.each(["de", "en"] as const)("AppUpdateSheet (%s)", (locale) => {
     await flow.start();
     await flushPromises();
     expect(wrapper.find("[data-state]").attributes("data-state")).toBe("confirm");
-    expect(wrapper.text()).toMatch(locale === "de" ? /Android fragt gleich noch einmal nach/ : /Android will ask once more/);
+    expect(wrapper.text()).toMatch(locale === "de" ? /Android fragt gegebenenfalls noch einmal nach/ : /Android may ask once more/);
     expect(wrapper.findAll("button").map((b) => b.text())).toContain(locale === "de" ? "Installieren" : "Install");
+  });
+
+  it("says that the app opens by itself only if Android allows it", async () => {
+    const { wrapper, flow } = await mountSheet(locale);
+    flow.refreshAvailability();
+    await flow.start();
+    await flushPromises();
+    expect(wrapper.text()).toMatch(locale === "de" ? /nur von selbst, wenn Android das erlaubt/ : /only if Android allows it/);
+    expect(wrapper.text()).toMatch(locale === "de" ? /Benachrichtigung/ : /notification/);
+  });
+
+  it("offers the installer and Later when the Android dialog never appeared", async () => {
+    vi.useFakeTimers();
+    const { wrapper, flow } = await mountSheet(locale);
+    flow.refreshAvailability();
+    await flow.start();
+    await flow.install();
+    vi.advanceTimersByTime(21_000);
+    await flushPromises();
+    vi.useRealTimers();
+    const labels = wrapper.findAll("button").map((b) => b.text());
+    expect(labels).toContain(locale === "de" ? "Installer öffnen" : "Open installer");
+    expect(labels).toContain(locale === "de" ? "Später" : "Later");
+  });
+
+  it("shows the storage message with a retry", async () => {
+    h.plugin.download.mockRejectedValue(rejection("storage"));
+    const { wrapper, flow } = await mountSheet(locale);
+    flow.refreshAvailability();
+    await flow.start();
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toMatch(locale === "de" ? /zu wenig Speicher/ : /too little free storage/);
+    expect(wrapper.findAll("button").map((b) => b.text())).toContain(locale === "de" ? "Erneut versuchen" : "Try again");
   });
 
   it("shows the checksum message and no install button when the checksum does not match", async () => {

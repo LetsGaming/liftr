@@ -13,7 +13,7 @@ import SheetModal from "../patterns/SheetModal.vue";
 
 const { t } = useI18n();
 const flow = useAppUpdateFlow();
-const { state, progress, errorMessageKey, canRetry, systemDialog, appliedVersion, latestVersion, releaseNotes, apkSize } = flow;
+const { state, progress, errorMessageKey, canRetry, systemDialog, installStalled, appliedVersion, latestVersion, releaseNotes, apkSize } = flow;
 
 const percent = computed(() => {
   const { done, total } = progress.value;
@@ -107,6 +107,13 @@ const title = computed(() => {
       <template v-else-if="state === 'installing'">
         <p>{{ systemDialog ? t("update.systemDialog") : t("update.installing") }}</p>
         <p class="hint">{{ t("update.restartHint") }}</p>
+        <template v-if="installStalled">
+          <p class="hint" role="status">{{ t("update.stalledHint") }}</p>
+          <div class="actions">
+            <Button variant="secondary" @click="flow.later">{{ t("update.later") }}</Button>
+            <Button @click="flow.openInstaller">{{ t("update.openInstaller") }}</Button>
+          </div>
+        </template>
       </template>
 
       <template v-else-if="state === 'failed'">

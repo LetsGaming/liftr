@@ -78,7 +78,7 @@ export interface ExternalProxyOptions {
   fetchBudget?: { perUser: number; global: number; floor?: number };
   evictIntervalMs?: number;
   /** Development only: a JSON file in the shape of the /api/app-release answer, served instead of the
-   *  GitHub release. Honoured only when `nodeEnv` is not "production". */
+   *  GitHub release. Honoured only when `nodeEnv` is exactly "development" or "test". */
   devReleaseFile?: string;
   nodeEnv?: string;
 }
@@ -366,7 +366,8 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
 
   // Never in production, and only when a file is named. It lets a test session serve a release that
   // GitHub does not have. The phone still checks the download URL itself (AppUpdatePlugin).
-  const devReleaseFile = opts.nodeEnv !== "production" && opts.devReleaseFile ? opts.devReleaseFile : null;
+  // Fails closed: an unset or unknown NODE_ENV does not count as development.
+  const devReleaseFile = (opts.nodeEnv === "development" || opts.nodeEnv === "test") && opts.devReleaseFile ? opts.devReleaseFile : null;
   if (devReleaseFile) app.log.warn("app-release: serving a development release file instead of GitHub");
 
   async function refreshRelease(): Promise<void> {

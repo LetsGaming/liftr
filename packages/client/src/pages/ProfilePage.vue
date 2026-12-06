@@ -725,11 +725,12 @@ async function saveWeight() {
           <p v-if="appUpdateAvailable" class="update-line">{{ t("profile.accountApp.update.available", { version: appLatestVersion }) }}</p>
           <p v-else-if="appUpdateError" class="error">{{ appUpdateError }}</p>
           <p v-else-if="appUpdateLastChecked" class="hint">{{ t("profile.update.upToDate") }}</p>
+          <p v-if="appUpdateAvailable && !updateCheckEnabled" class="hint">{{ t("update.cardDisabledHint") }}</p>
           <div class="server-actions">
             <Button variant="secondary" :disabled="appUpdateChecking || !updateCheckEnabled" @click="checkForAppUpdateManually">
               {{ appUpdateChecking ? t("profile.checkingEllipsis") : t("profile.accountApp.update.check") }}
             </Button>
-            <Button v-if="appUpdateAvailable" @click="openAppUpdateSheet">
+            <Button v-if="appUpdateAvailable" :disabled="!updateCheckEnabled" @click="openAppUpdateSheet">
               {{ appUpdateFlow.state.value === "available" ? t("update.cardOpen") : t("update.cardProgress") }}
             </Button>
           </div>

@@ -46,6 +46,14 @@ public class AppUpdatePlugin extends Plugin {
     /** The file that passed verify(), and its digest. install() hashes the bytes again while it copies them. */
     private static volatile File verifiedFile;
     private static volatile String verifiedHex;
+    /** The session committed last, so that a late result of an older one is ignored. */
+    private static volatile int currentSessionId = -1;
+    private static volatile long installStartedAt;
+    private static final AtomicBoolean installBusy = new AtomicBoolean(false);
+    /** A commit that Android does not answer within this time no longer blocks a new one. */
+    private static final long INSTALL_BUSY_MAX_MS = 5L * 60 * 1000;
+    /** The system's confirmation screen, kept for a start from the foreground. */
+    private static volatile Intent pendingConfirm;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
@@ -59,6 +67,29 @@ public class AppUpdatePlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         if (instance == this) instance = null;
+        worker.shutdown();
+    }
+
+    static int currentSessionId() {
+        return currentSessionId;
+    }
+
+    static void rememberPendingConfirm(Intent confirm) {
+        pendingConfirm = confirm;
+    }
+
+    static void installFinished() {
+        installBusy.set(false);
+        currentSessionId = -1;
+        pendingConfirm = null;
+    }
+
+    private static boolean claimInstall() {
+        long now = System.currentTimeMillis();
+        if (installBusy.get() && now - installStartedAt > INSTALL_BUSY_MAX_MS) installFinished();
+        if (!installBusy.compareAndSet(false, true)) return false;
+        installStartedAt = now;
+        return true;
     }
 
     static void emitInstallResult(String status, String message) {
@@ -102,8 +133,8 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("the download address is not allowed", "url_rejected");
             return;
         }
-        if (!busy.compareAndSet(false, true)) {
-            call.reject("a download is running", "busy");
+        if (installBusy.get() || !busy.compareAndSet(false, true)) {
+            call.reject("a download or an install is running", "busy");
             return;
         }
         cancelled.set(false);
@@ -132,8 +163,7 @@ public class AppUpdatePlugin extends Plugin {
                 result.put("size", size);
                 call.resolve(result);
             } catch (ApkDownloader.DownloadException err) {
-                if ("cancelled".equals(err.code)) part.delete();
-                else if (!"network".equals(err.code) && !"incomplete".equals(err.code)) part.delete();
+                if (!"network".equals(err.code) && !"incomplete".equals(err.code)) part.delete();
                 call.reject("download failed", err.code);
             } finally {
                 busy.set(false);
@@ -266,6 +296,10 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("installing from this app is not allowed", "install_not_allowed");
             return;
         }
+        if (!claimInstall()) {
+            call.reject("an install is running", "busy");
+            return;
+        }
         worker.execute(() -> {
             PackageInstaller installer = pm.getPackageInstaller();
             int sessionId = -1;
@@ -279,6 +313,7 @@ public class AppUpdatePlugin extends Plugin {
                     params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
                 }
                 sessionId = installer.createSession(params);
+                currentSessionId = sessionId;
                 try (PackageInstaller.Session session = installer.openSession(sessionId)) {
                     MessageDigest md = MessageDigest.getInstance("SHA-256");
                     try (InputStream in = new FileInputStream(file); OutputStream out = session.openWrite("liftr.apk", 0, file.length())) {
@@ -294,6 +329,7 @@ public class AppUpdatePlugin extends Plugin {
                         session.abandon();
                         file.delete();
                         verifiedFile = null;
+                        installFinished();
                         call.reject("the file changed after the check", "digest_mismatch");
                         return;
                     }
@@ -314,6 +350,7 @@ public class AppUpdatePlugin extends Plugin {
                 }
                 call.resolve();
             } catch (IOException | RuntimeException | NoSuchAlgorithmException err) {
+                installFinished();
                 if (sessionId >= 0) {
                     try {
                         installer.abandonSession(sessionId);
@@ -321,9 +358,25 @@ public class AppUpdatePlugin extends Plugin {
                         // already gone
                     }
                 }
-                call.reject("the install did not start", "install_failed");
+                call.reject("the install did not start", UpdateRules.isNoSpaceCause(err) ? "storage" : "install_failed");
             }
         });
+    }
+
+    /** Starts the system's confirmation screen again, from the visible app. */
+    @PluginMethod
+    public void openPendingInstaller(PluginCall call) {
+        Intent confirm = pendingConfirm;
+        if (confirm == null || getActivity() == null) {
+            call.reject("no installer screen is waiting", "no_pending");
+            return;
+        }
+        try {
+            getActivity().startActivity(confirm);
+            call.resolve();
+        } catch (RuntimeException err) {
+            call.reject("the installer screen did not open", "blocked");
+        }
     }
 
     @PluginMethod

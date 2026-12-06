@@ -93,9 +93,11 @@ If a newer release is found, a popup shows the version, the notes and the size. 
 3. The popup asks whether to install. The first time, Android has to allow Liftr to install apps
    (setting "Install unknown apps"): the popup opens that screen, and the install goes on when you
    come back.
-4. Android installs the update. It may ask once more. Liftr restarts. Android does not let an app
-   open itself from the background, so Liftr posts a notification "Liftr updated" instead: tap it.
-   If notifications are off for Liftr, open the app yourself.
+4. Android installs the update. It may ask once more, and on some versions it does not ask. Liftr
+   restarts. Android does not let an app open itself from the background, so Liftr posts a
+   notification "Liftr updated": tap it. If notifications are off for Liftr, open the app yourself.
+   If Android's dialog does not appear after about 20 seconds, the popup offers "Installer öffnen"
+   (Open installer).
 5. The first start shows "Update applied" and runs the new version at once.
 
 **"Später"** (Later) or closing the popup hides it for that release for a day. The Profile page keeps

@@ -25,7 +25,7 @@ final class ApkDownloader {
         void onProgress(long done, long total);
     }
 
-    /** `code` is one of: url_rejected, redirect_rejected, http, too_large, network, incomplete, cancelled. */
+    /** `code` is one of: url_rejected, redirect_rejected, http, too_large, storage, network, incomplete, cancelled. */
     static final class DownloadException extends Exception {
         final String code;
 
@@ -96,6 +96,7 @@ final class ApkDownloader {
             } catch (DownloadException err) {
                 throw err;
             } catch (IOException err) {
+                if (UpdateRules.isNoSpace(err)) throw new DownloadException("storage", err);
                 throw new DownloadException(cancelled.get() ? "cancelled" : "network", err);
             } finally {
                 if (conn != null) conn.disconnect();
