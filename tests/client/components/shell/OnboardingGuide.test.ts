@@ -30,6 +30,7 @@ vi.mock("~client/services/settingsService", () => ({
   saveGymSetup: saveGymSetupMock,
 }));
 
+import { useToast } from "~client/composables/useToast";
 import OnboardingGuide from "~client/components/shell/OnboardingGuide.vue";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 import { stubSheetModal } from "../../helpers/stubSheetModal";
@@ -192,6 +193,34 @@ describe("OnboardingGuide", () => {
     await flushPromises();
 
     expect(saveGymSetupMock).toHaveBeenCalledWith({ barWeights: { barbell: 21 }, plates: [] });
+  });
+});
+
+describe("OnboardingGuide: failed writes", () => {
+  it("skip() still closes the sheet when saving fails offline, and says so", async () => {
+    useToast().toasts.splice(0);
+    saveProfileMock.mockRejectedValue(new Error("offline"));
+    const { wrapper, dismiss } = mountGuide();
+
+    await wrapper.find(".skip-btn").trigger("click");
+    await flushPromises();
+
+    expect(dismiss).toHaveBeenCalledOnce();
+    expect(useToast().toasts.map((x) => x.text)).toEqual(["Einrichtung übersprungen. Du kannst sie später im Profil nachholen."]);
+  });
+
+  it("finish() keeps the sheet open and shows a toast when saving fails", async () => {
+    useToast().toasts.splice(0);
+    saveProfileMock.mockRejectedValue(new Error("offline"));
+    const { wrapper, dismiss } = mountGuide();
+    await advanceToEquipmentStep(wrapper);
+    await clickNext(wrapper); // done
+    await clickNext(wrapper); // finish
+    await flushPromises();
+
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(useToast().toasts.map((x) => x.text)).toEqual(["Speichern fehlgeschlagen. Versuche es erneut."]);
+    expect(wrapper.find(".wizard-actions .btn-primary").attributes("disabled")).toBeUndefined();
   });
 });
 

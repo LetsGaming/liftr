@@ -10,6 +10,7 @@
 import { cardioActivity, isRankEligible, nearestRunCategory, type RankBucket } from "@liftr/shared";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useToast } from "../composables/useToast";
 import { useRoute, useRouter } from "vue-router";
 import { useRunsStore, type RunDetail as RunDetailModel } from "../stores/runsStore";
 import { usePlannedRouteStore } from "../stores/plannedRouteStore";
@@ -28,6 +29,7 @@ import RunReplay from "../components/run/RunReplay.vue";
 import StatTile from "../components/patterns/StatTile.vue";
 
 const { t } = useI18n();
+const { toast } = useToast();
 const route = useRoute();
 const router = useRouter();
 const runId = computed(() => route.params.id as string);
@@ -49,6 +51,8 @@ const deleteConfirm = useConfirmTap(async () => {
     await runsStore.deleteRun(runId.value);
     await Promise.all([runRankStore.loadRanks(), runRankStore.loadPrs()]);
     router.back();
+  } catch {
+    toast(t("common.deleteFailed"));
   } finally {
     deleting.value = false;
   }

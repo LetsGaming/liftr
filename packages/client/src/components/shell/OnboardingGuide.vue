@@ -14,6 +14,7 @@
 import { computed, provide, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { minimizeApp } from "../../composables/useBackButton";
+import { useToast } from "../../composables/useToast";
 import { useSettingsStore } from "../../stores/settingsStore";
 import Button from "../base/Button.vue";
 import AboutStep from "../onboarding/AboutStep.vue";
@@ -28,6 +29,7 @@ import SheetModal from "../patterns/SheetModal.vue";
 
 const emit = defineEmits<{ close: [] }>();
 const { t } = useI18n();
+const { toast } = useToast();
 const settingsStore = useSettingsStore();
 const sheetRef = ref<InstanceType<typeof SheetModal> | null>(null);
 
@@ -122,6 +124,8 @@ async function finish() {
     }
 
     sheetRef.value?.dismiss();
+  } catch {
+    toast(t("common.saveFailed"));
   } finally {
     saving.value = false;
   }
@@ -134,8 +138,11 @@ async function skip() {
   saving.value = true;
   try {
     await settingsStore.saveProfile({});
-    sheetRef.value?.dismiss();
+  } catch {
+    // Offline or a failing server must not trap the user here: the next app start offers setup again.
+    toast(t("shell.onboardingGuide.skipOffline"));
   } finally {
+    sheetRef.value?.dismiss();
     saving.value = false;
   }
 }

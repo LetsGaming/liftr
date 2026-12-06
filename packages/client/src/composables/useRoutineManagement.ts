@@ -6,19 +6,22 @@
  * RouteList.vue.
  */
 import { ref } from "vue";
+import { t } from "../i18n";
 import { useCardMenu } from "./useCardMenu";
 import { useConfirmTap } from "./useConfirmTap";
+import { useToast } from "./useToast";
 import type { useRoutineStore, Routine } from "../stores/routineStore";
 
 export function useRoutineManagement(routineStore: ReturnType<typeof useRoutineStore>) {
   const { openMenuId, toggleMenu, closeMenu } = useCardMenu();
+  const { toast } = useToast();
   const editingRoutine = ref<Routine | null>(null);
   const showBuilder = ref(false);
 
   /** Tap-twice confirm: no native confirm() dialog (those block automation and are jarring on
    *  mobile). */
   const deleteConfirm = useConfirmTap((routineId) => {
-    if (routineId) void routineStore.remove(routineId);
+    if (routineId) routineStore.remove(routineId).catch(() => toast(t("common.deleteFailed")));
   });
 
   function editRoutine(routine: Routine) {
@@ -29,7 +32,11 @@ export function useRoutineManagement(routineStore: ReturnType<typeof useRoutineS
 
   async function duplicateRoutine(routine: Routine) {
     closeMenu();
-    await routineStore.duplicate(routine);
+    try {
+      await routineStore.duplicate(routine);
+    } catch {
+      toast(t("common.saveFailed"));
+    }
   }
 
   function onRoutineCreated() {

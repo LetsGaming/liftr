@@ -6,6 +6,8 @@ import { mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { useToast } from "~client/composables/useToast";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import RunDetailPage from "~client/pages/RunDetailPage.vue";
 import { i18n } from "~client/i18n";
@@ -298,6 +300,21 @@ describe("RunDetailPage", () => {
     expect(runRankStore.loadRanks).toHaveBeenCalledTimes(2);
     expect(runRankStore.loadPrs).toHaveBeenCalledTimes(2);
     expect(backSpy).toHaveBeenCalledOnce();
+  });
+
+  it("shows a toast and stays on the page when deleting the run fails", async () => {
+    loadDetailMock.mockResolvedValue(makeDetail());
+    deleteRunMock.mockRejectedValue(new Error("offline"));
+    useToast().toasts.splice(0);
+    const { wrapper, router } = await mountAtRun("run-1");
+    const backSpy = vi.spyOn(router, "back");
+
+    await wrapper.find(".delete-btn").trigger("click");
+    await wrapper.find(".delete-btn").trigger("click");
+    await flushPromises();
+
+    expect(useToast().toasts.map((x) => x.text)).toEqual(["Löschen fehlgeschlagen. Versuche es erneut."]);
+    expect(backSpy).not.toHaveBeenCalled();
   });
 
   it("shows a 'save as route' action only for a GPS run, and opens the wizard seeded from its points", async () => {

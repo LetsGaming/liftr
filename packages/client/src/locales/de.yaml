@@ -21,6 +21,8 @@ common:
   cancel: Abbrechen
   save: Speichern
   savingEllipsis: "Wird gespeichert…"
+  saveFailed: Speichern fehlgeschlagen. Versuche es erneut.
+  deleteFailed: Löschen fehlgeschlagen. Versuche es erneut.
   workout: Workout
   exerciseCount: "{n} Übung | {n} Übungen"
 workout:
@@ -902,6 +904,7 @@ shell:
   syncIndicator:
     failedTitle: "Synchronisierung fehlgeschlagen: {error}"
   onboardingGuide:
+    skipOffline: Einrichtung übersprungen. Du kannst sie später im Profil nachholen.
     stepLabel:
       welcome: Start
       about: Über dich

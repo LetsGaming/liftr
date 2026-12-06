@@ -32,6 +32,7 @@ vi.mock("~client/lib/shareCard", () => ({
 }));
 
 import { getWorkout, deleteWorkout } from "~client/services/workoutService";
+import { useToast } from "~client/composables/useToast";
 
 const getWorkoutMock = vi.mocked(getWorkout);
 const deleteWorkoutMock = vi.mocked(deleteWorkout);
@@ -243,6 +244,21 @@ describe("WorkoutDetailPage", () => {
 
     expect(deleteWorkoutMock).toHaveBeenCalledWith("w-1");
     expect(backSpy).toHaveBeenCalledOnce();
+  });
+
+  it("shows a toast and stays on the page when deleting the workout fails", async () => {
+    getWorkoutMock.mockResolvedValue(workoutFixture());
+    deleteWorkoutMock.mockRejectedValue(new Error("offline"));
+    useToast().toasts.splice(0);
+    const { wrapper, router } = await mountAtWorkout("w-1");
+    const backSpy = vi.spyOn(router, "back");
+
+    await wrapper.find(".delete-btn").trigger("click");
+    await wrapper.find(".delete-btn").trigger("click");
+    await flushPromises();
+
+    expect(useToast().toasts.map((x) => x.text)).toEqual(["Löschen fehlgeschlagen. Versuche es erneut."]);
+    expect(backSpy).not.toHaveBeenCalled();
   });
 
   it("renders the primary/secondary trained muscles from the catalog's own muscle data", async () => {

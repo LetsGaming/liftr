@@ -5,6 +5,8 @@
 // composable alone. Real composable throughout (not mocked): it's simple and already covered
 // at the composable level; this file only checks that the host renders/removes toasts as that
 // queue changes, including driving the auto-dismiss timing from the component side.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
@@ -19,6 +21,12 @@ afterEach(() => {
 });
 
 describe("ToastHost", () => {
+  it("stacks above Ionic overlays (modals start at z-index 20000)", () => {
+    const source = readFileSync(resolve(__dirname, "../../../../packages/client/src/components/shell/ToastHost.vue"), "utf8");
+    const z = Number(/\.toast-host\s*\{[^}]*z-index:\s*(\d+)/.exec(source)?.[1]);
+    expect(z).toBeGreaterThan(20_000);
+  });
+
   it("renders no toasts when the queue starts empty", async () => {
     const { default: ToastHost } = await import("~client/components/shell/ToastHost.vue");
     const wrapper = mountWithProviders(ToastHost);

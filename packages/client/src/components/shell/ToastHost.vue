@@ -41,7 +41,8 @@ function handleClick(id: number, onClick: () => void) {
   align-items: center;
   gap: var(--sp2);
   pointer-events: none;
-  z-index: 500;
+  /* Ionic overlays (modals, sheets) start at z-index 20000 and count up. */
+  z-index: 100000;
 }
 .toast {
   padding: 10px 18px;

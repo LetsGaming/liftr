@@ -18,6 +18,8 @@ common:
   cancel: Cancel
   save: Save
   savingEllipsis: "Saving…"
+  saveFailed: Couldn't save. Try again.
+  deleteFailed: Couldn't delete. Try again.
   workout: Workout
   exerciseCount: "{n} exercise | {n} exercises"
 workout:
@@ -898,6 +900,7 @@ shell:
   syncIndicator:
     failedTitle: "Sync failed: {error}"
   onboardingGuide:
+    skipOffline: Setup skipped. You can finish it later in your profile.
     stepLabel:
       welcome: Start
       about: About you

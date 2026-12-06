@@ -60,6 +60,8 @@ const deleteConfirm = useConfirmTap(async () => {
     await history.deleteWorkout(workoutId.value);
     await Promise.all([ranksStore.load(), xpStore.load()]);
     router.back();
+  } catch {
+    toast(t("common.deleteFailed"));
   } finally {
     deleting.value = false;
   }

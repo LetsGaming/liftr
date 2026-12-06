@@ -22,8 +22,10 @@ const emit = defineEmits<{ edit: [route: PlannedRoute]; start: [route: PlannedRo
 
 const { t } = useI18n();
 const plannedRouteStore = usePlannedRouteStore();
-const deleteConfirm = useConfirmTap((id) => id && plannedRouteStore.remove(id));
 const { toast } = useToast();
+const deleteConfirm = useConfirmTap((id) => {
+  if (id) plannedRouteStore.remove(id).catch(() => toast(t("common.deleteFailed")));
+});
 const router = useRouter();
 
 /** Drag-to-reorder, same composable/pattern as RoutineList.vue's own reorder. */

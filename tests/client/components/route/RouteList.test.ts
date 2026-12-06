@@ -18,6 +18,7 @@ import { flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RouteList from "~client/components/route/RouteList.vue";
+import { useToast } from "~client/composables/useToast";
 import { usePlannedRouteStore } from "~client/stores/plannedRouteStore";
 import { mountWithProviders } from "../../helpers/mountWithProviders";
 import type { PlannedRoute } from "~client/services/plannedRouteService";
@@ -95,6 +96,19 @@ describe("RouteList load states", () => {
     await wrapper.find("[data-testid='route-load-error'] button").trigger("click");
     await flushPromises();
     expect(wrapper.findAll(".card")).toHaveLength(1);
+  });
+});
+
+describe("RouteList failed writes", () => {
+  it("shows a toast when deleting a route fails", async () => {
+    useToast().toasts.splice(0);
+    const wrapper = await mountWithRoutes([makeRoute()]);
+    deletePlannedRouteMock.mockRejectedValue(new Error("offline"));
+    await wrapper.find(".btn-icon").trigger("click");
+    await wrapper.find(".card-menu button.danger").trigger("click");
+    await wrapper.find(".card-menu button.danger").trigger("click");
+    await flushPromises();
+    expect(useToast().toasts.map((x) => x.text)).toEqual(["Löschen fehlgeschlagen. Versuche es erneut."]);
   });
 });
 

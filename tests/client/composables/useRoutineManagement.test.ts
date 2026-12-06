@@ -4,7 +4,9 @@
 // onUnmounted, so it needs a real component instance (withSetup) and a real DOM (jsdom): see
 // tests/README.md's Environment section and tests/client/helpers/withSetup.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n } from "~client/i18n";
 import { withSetup } from "../helpers/withSetup";
+import { useToast } from "~client/composables/useToast";
 import { useRoutineManagement } from "~client/composables/useRoutineManagement";
 import type { useRoutineStore, Routine } from "~client/stores/routineStore";
 
@@ -27,11 +29,40 @@ function makeStore() {
 }
 
 beforeEach(() => {
+  i18n.global.locale.value = "de";
   vi.useFakeTimers();
 });
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("useRoutineManagement failed writes", () => {
+  it("shows a toast when duplicating a routine fails", async () => {
+    useToast().toasts.splice(0);
+    const store = makeStore();
+    vi.mocked(store.duplicate).mockRejectedValue(new Error("offline"));
+    const { result, unmount } = withSetup(() => useRoutineManagement(store));
+
+    await result.duplicateRoutine(makeRoutine());
+
+    expect(useToast().toasts.map((x) => x.text)).toEqual(["Speichern fehlgeschlagen. Versuche es erneut."]);
+    unmount();
+  });
+
+  it("shows a toast when deleting a routine fails", async () => {
+    useToast().toasts.splice(0);
+    const store = makeStore();
+    vi.mocked(store.remove).mockRejectedValue(new Error("offline"));
+    const { result, unmount } = withSetup(() => useRoutineManagement(store));
+
+    result.deleteConfirm.trigger("routine-1");
+    result.deleteConfirm.trigger("routine-1");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(useToast().toasts.map((x) => x.text)).toEqual(["Löschen fehlgeschlagen. Versuche es erneut."]);
+    unmount();
+  });
 });
 
 describe("useRoutineManagement", () => {

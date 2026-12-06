@@ -45,6 +45,8 @@ export function useProfileForm(settingsStore: ReturnType<typeof useSettingsStore
         workoutsPerWeek: workoutsPerWeek.value,
       });
       toast(t("profile.trainingProfile.saved"));
+    } catch {
+      toast(t("common.saveFailed"));
     } finally {
       profileSaving.value = false;
     }
