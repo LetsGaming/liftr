@@ -765,7 +765,7 @@ rank:
   flipCard:
     flipBackAriaLabel: "{name}: zurück zur Vorderseite"
   tierLadder:
-    stepsLabel: "{n} Stufen"
+    stepsLabel: "{n} Stufe | {n} Stufen"
   lifterSection:
     infoLabel: "Pro Übung · echte Standards wo verfügbar, sonst abgeleitet, nichts gesperrt"
     infoBodyLead: ". Ein"

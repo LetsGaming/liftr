@@ -45,7 +45,7 @@ public class RunRecorderService extends Service implements LocationListener {
 
     private static final String TAG = "RunRecorder";
     private static final String CHANNEL_ID = "run_recording";
-    private static final int NOTIFICATION_ID = 4201;
+    static final int NOTIFICATION_ID = 4201;
     private static final long INTERVAL_MS = 1000;
     /** Only a backstop: the recording ends, and releases the lock, at RecordingRules.MAX_MS. */
     private static final long WAKE_LOCK_TIMEOUT_MS = RecordingRules.MAX_MS + 60_000;

@@ -83,7 +83,7 @@ The script changes these files:
 | Flag | Effect |
 |---|---|
 | `--dry-run` | Prints the plan and the changelog section. Writes nothing, tags nothing. |
-| `--tag` | Commits the changed files as `chore(release): v<version>` and creates the annotated tag `v<version>`. Stops when the tag exists or when other files are uncommitted. If the files are already committed, it only creates the tag. |
+| `--tag` | Commits the changed files as `chore: release v<version>` and creates the annotated tag `v<version>`. Stops when the tag exists or when other files are uncommitted. If the files are already committed, it only creates the tag. |
 | `--push` | Implies `--tag`. Pushes the current branch and then the tag. |
 | `--yes` | Skips the confirmation prompt. |
 | `--short-notes` | Writes only the first sentence of each entry into the release. Off by default. Use it only when you want short release notes, and read the dry run first. |

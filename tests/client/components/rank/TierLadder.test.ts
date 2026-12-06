@@ -66,6 +66,9 @@ describe("TierLadder", () => {
     const eliteRung = wrapper.findAll(".rung").find((r) => r.classes().includes("t-elite"))!;
     expect(eliteRung.find(".rung-count").text()).toBe(`${TIER_DIVISION_COUNT.elite} Stufen`);
 
+    const apexRung = wrapper.findAll(".rung").find((r) => r.classes().includes("t-apex"))!;
+    expect(apexRung.find(".rung-count").text()).toBe("1 Stufe");
+
     const currentRung = wrapper.findAll(".rung").find((r) => r.classes().includes("current"))!;
     expect(currentRung.find(".rung-count").exists()).toBe(false);
   });

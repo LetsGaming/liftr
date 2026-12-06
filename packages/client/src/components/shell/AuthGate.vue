@@ -103,8 +103,11 @@ async function check() {
     }
     // /api/health is intentionally public (see app.ts) and would succeed with no token: check an
     // authenticated route instead, so an owner already existing on the server doesn't skip login.
+    const scopeKnown = currentScope() !== "";
     await refreshOwner();
-    enterApp();
+    // A scope that becomes known only now (first start after an update) lets the stores keep
+    // offline copies: they load once more.
+    if (enterApp() && !scopeKnown && currentScope()) emit("authenticated");
   } catch (err) {
     if ((err instanceof ApiError && err.status === 401) || !getToken()) {
       showLogin();

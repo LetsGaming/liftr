@@ -343,7 +343,7 @@ if (!doTag) {
 // ── Commit + tag (+ push) ─────────────────────────────────────────────────
 if (edits.length > 0) {
   git("add", ...edits.map((e) => e.rel));
-  git("commit", "-m", `chore(release): ${tag}`);
+  git("commit", "-m", `chore: release ${tag}`);
   console.log(`\n  committed ${edits.length} version file(s)`);
 }
 git("tag", "-a", tag, "-m", `Release ${tag}`);

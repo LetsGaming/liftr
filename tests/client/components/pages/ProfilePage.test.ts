@@ -146,7 +146,8 @@ describe("ProfilePage", () => {
     bodyweightState.latest = { id: "bw1", weightKg: 82.4, date: "2026-09-01" };
     await wrapper.vm.$nextTick();
     expect(wrapper.text()).toContain("82,4 kg");
-    expect(wrapper.text()).toContain("2026-09-01");
+    expect(wrapper.text()).toContain("01.09.2026");
+    expect(wrapper.text()).not.toContain("2026-09-01");
   });
 
   it("keeps the bodyweight equipment chip permanently active and never toggles it off", async () => {

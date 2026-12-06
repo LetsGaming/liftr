@@ -5,7 +5,7 @@
 // Split into composables (each owns its own loading/error state) since this page used to mix
 // six+ unrelated concerns directly in its script setup: see composables/use{ProfileForm,
 // GymSetup,HealthConnectImport,DataExport}.ts.
-import { formatDecimal, formatNumber } from "../lib/format";
+import { formatDateShort, formatDecimal, formatNumber } from "../lib/format";
 import BasePage from "../components/patterns/BasePage.vue";
 import { computed, nextTick, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -435,7 +435,7 @@ async function saveWeight() {
         <Button :disabled="!canSave || saving" @click="saveWeight">{{ t("common.save") }}</Button>
       </div>
       <p v-if="bodyweight.latest" class="current">
-        {{ t("profile.bodyweight.current") }} <b class="tnum">{{ formatDecimal(bodyweight.latest.weightKg) }} kg</b> ({{ bodyweight.latest.date }})
+        {{ t("profile.bodyweight.current") }} <b class="tnum">{{ formatDecimal(bodyweight.latest.weightKg) }} kg</b> ({{ formatDateShort(`${bodyweight.latest.date}T12:00:00`) }})
       </p>
       <p v-else class="current" style="color: var(--faint)">
         {{ t("profile.bodyweight.noEntry") }}

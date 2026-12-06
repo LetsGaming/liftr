@@ -72,6 +72,15 @@ describe("AuthGate: session", () => {
     wrapper.unmount();
   });
 
+  it("tells the app when a check learns the user of a stored token", async () => {
+    setToken("token-1");
+    const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
+    await flushPromises();
+    expect(wrapper.find(".protected").exists()).toBe(true);
+    expect(wrapper.emitted("authenticated")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
   it("keeps neither the password nor the workout in memory after a session ends", async () => {
     const wrapper = mountWithProviders(AuthGate, { slots: { default: "<div class='protected'>secret</div>" } });
     await flushPromises();

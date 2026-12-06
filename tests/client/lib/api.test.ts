@@ -374,6 +374,18 @@ describe("api.upload and api.download", () => {
     off();
   });
 
+  it("a 401 without a token does not run the session-ended path", async () => {
+    setToken("");
+    const expired = vi.fn();
+    const off = onSessionExpired(expired);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })));
+
+    await expect(api.get("/api/streak")).rejects.toMatchObject({ status: 401 });
+
+    expect(expired).not.toHaveBeenCalled();
+    off();
+  });
+
   it("returns the blob of a download and keeps the error mapping", async () => {
     const blob = new Blob(["zip"]);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, blob: () => Promise.resolve(blob) }));

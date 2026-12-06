@@ -14,7 +14,7 @@ final class UpdateState {
     static final String PREFS = "liftr_app_update";
     static final String KEY_VERSION_CODE = "versionCode";
     static final String KEY_INSTALL_REQUESTED_AT = "installRequestedAt";
-    static final int NOTIFICATION_ID = 4201;
+    static final int NOTIFICATION_ID = 4203;
     /** An install that Android has not finished in this time is forgotten. */
     static final long INSTALL_WINDOW_MS = 30L * 60 * 1000;
 

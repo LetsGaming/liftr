@@ -96,7 +96,7 @@ function toggleExpand(tier: Tier) {
           </span>
           <span v-if="rungState(tier) === 'current' && peakCaption" class="rung-peak">{{ peakCaption }}</span>
         </span>
-        <span v-if="rungState(tier) === 'ahead'" class="rung-count">{{ t("rank.tierLadder.stepsLabel", { n: TIER_DIVISION_COUNT[tier] }) }}</span>
+        <span v-if="rungState(tier) === 'ahead'" class="rung-count">{{ t("rank.tierLadder.stepsLabel", { n: TIER_DIVISION_COUNT[tier] }, TIER_DIVISION_COUNT[tier]) }}</span>
         <svg class="chevron" :class="{ open: expandedTier === tier }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="M6 9l6 6 6-6" />
         </svg>

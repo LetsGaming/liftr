@@ -761,7 +761,7 @@ rank:
   flipCard:
     flipBackAriaLabel: "{name}: back to front"
   tierLadder:
-    stepsLabel: "{n} steps"
+    stepsLabel: "{n} step | {n} steps"
   lifterSection:
     infoLabel: "Per exercise · real standards where available, otherwise derived, nothing locked"
     infoBodyLead: ". A"

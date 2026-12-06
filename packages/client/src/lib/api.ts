@@ -186,8 +186,8 @@ async function request<T>(path: string, options?: RequestOptions): Promise<T> {
         // Non-JSON or empty error body (e.g. a 429 with no body): no detail/code available.
       }
       // "invalid_credentials" is a 401 too, but means a wrong password, not a dead session. The token
-      // check ignores a late answer to a request of an earlier session.
-      if (res.status === 401 && code === "unauthorized" && token === getToken()) {
+      // check ignores a late answer to a request of an earlier session, and a request sent without any token.
+      if (res.status === 401 && code === "unauthorized" && token && token === getToken()) {
         setToken("");
         void clearResponseCopies().catch((err) => console.warn("removing offline copies failed", err));
         for (const listener of sessionExpiredListeners) listener();
