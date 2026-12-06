@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppDb } from "../db.js";
 import { NotFoundError } from "../lib/errors.js";
 import { userRateLimit } from "../lib/rateLimit.js";
-import { deleteRun, findRecentRuns, findRunById, findRunPoints } from "../repositories/runRepository.js";
+import { findRecentRuns, findRunById, findRunPoints } from "../repositories/runRepository.js";
 import {
   importHealthConnectRun,
   importRunFile,
@@ -11,6 +11,7 @@ import {
   RunParseError,
   UnsupportedFileFormatError,
 } from "../services/runImportService.js";
+import { deleteRunAndRebuild } from "../services/runRankService.js";
 import type { ZodFastifyInstance } from "../types.js";
 import { activityTypeSchema, boundedNumber } from "../schemas.js";
 
@@ -191,24 +192,14 @@ export function registerRunRoutes(app: ZodFastifyInstance, db: AppDb) {
   );
 
   /**
-   * DELETE /api/runs/:id. Cascades to run_points via FK (`PRAGMA foreign_keys = ON`,
-   * db/src/client.ts). Runs *do* feed rank now (see services/runRankService.ts's
-   * `recomputeRunRank`, wired in via runImportService.ts's `persistRun`): but deleting one still
-   * doesn't need a live recompute here, unlike logging one: `runRanks`/`runPrs` are caches of the
-   * *current* best derived from the surviving history, not an append-only ledger that needs
-   * pruning on delete (same reasoning as workout deletion not retroactively undoing past rank
-   * state). The next run logged in that category recomputes from whatever history remains.
-   * Deliberately leaves that date's streak credit alone even if this was the day's only run: the
-   * streak's own math (streak.ts) is a simple "was there activity on this date" walk with no
-   * per-source undo, so removing a run doesn't retroactively revoke the streak credit it earned.
+   * DELETE /api/runs/:id. Cascades to run_points via FK and rebuilds the rank bucket the run counted
+   * in. Leaves that date's streak credit alone even if this was the day's only run.
    */
   app.delete(
     "/api/runs/:id",
     { schema: { params: runIdParams, response: { 200: okResponse } } },
     async (req) => {
-      const existing = await findRunById(db, req.userId, req.params.id);
-      if (!existing) throw new NotFoundError();
-      await deleteRun(db, req.userId, req.params.id);
+      await deleteRunAndRebuild(db, req.userId, req.params.id);
       return { ok: true as const };
     },
   );

@@ -96,7 +96,7 @@ export function patchWorkout(
   return db.update(workouts).set(patch).where(and(eq(workouts.userId, userId), eq(workouts.id, id)));
 }
 
-export function deleteWorkout(db: LiftrDb, userId: string, id: string) {
+export function deleteWorkout(db: DbClient, userId: string, id: string) {
   return db.delete(workouts).where(and(eq(workouts.userId, userId), eq(workouts.id, id)));
 }
 

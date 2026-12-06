@@ -32,7 +32,13 @@ import {
   findWorkoutExerciseById,
   patchWorkout,
 } from "../repositories/workoutRepository.js";
-import { getCurrentBodyweightKg, getUserSex, recomputeRankInTransaction } from "./rankService.js";
+import { PR_ELIGIBILITY_FLOOR } from "./rankAlgorithm.js";
+import {
+  getCurrentBodyweightKg,
+  getUserSex,
+  rebuildExerciseInTransaction,
+  recomputeRankInTransaction,
+} from "./rankService.js";
 
 /**
  * The heart of offline support. The client queues mutations locally while offline, each
@@ -375,7 +381,14 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
   const ranks: RankVerdict[] = [];
   for (const { exerciseId } of touched) {
     const result = recomputeRankInTransaction(tx, userId, exerciseId, plausibility.multiplier, plausibility.reason);
-    if (result) ranks.push({ exerciseId, ...result, plausibilityReason: plausibility.reason });
+    if (!result) continue;
+    // Another finish may have counted these sets while this workout was open and not yet judged.
+    if (plausibility.multiplier < PR_ELIGIBILITY_FLOOR) {
+      rebuildExerciseInTransaction(tx, userId, exerciseId);
+      const { tier, division, lp } = findRankByExerciseId(tx, userId, exerciseId).sync()!;
+      Object.assign(result, { tier, division, lp });
+    }
+    ranks.push({ exerciseId, ...result, plausibilityReason: plausibility.reason });
   }
 
   return {

@@ -13,21 +13,34 @@
  * additionally gated on `isRankEligible`: a run below that activity's minimum distance/duration
  * never enters the aggregate (still earns XP/streak, just not rank). See cardioActivities.ts.
  */
+import { isDeepStrictEqual } from "node:util";
 import { users, type LiftrDb } from "@liftr/db";
 import {
   cardioActivity,
   isRankEligible,
+  nearestRunCategory,
   nextTargetAtOrdinal,
   rankedCardioActivities,
   runRankValue,
   RUN_CATEGORY_DISTANCE_M,
   ordinal,
+  type PeakSnapshot,
   type StandardThreshold,
   type RunPlausibilityReason,
   type RankBucket,
   type RankedActivityType,
 } from "@liftr/shared";
-import { computeRankCore } from "./rankAlgorithm.js";
+import { NotFoundError } from "../lib/errors.js";
+import {
+  computeRankCore,
+  diffRows,
+  keepClimbBack,
+  PEAK_ELIGIBILITY_FLOOR,
+  PR_ELIGIBILITY_FLOOR,
+  replayHistory,
+  summarizeHistory,
+  type ScoredEntry,
+} from "./rankAlgorithm.js";
 import type { DbClient } from "../repositories/dbClient.js";
 import {
   findRunStandardsForBucket,
@@ -37,8 +50,14 @@ import {
   findBestRunPrByKind,
   insertRunPr,
   insertRunRankEvent,
+  findRunRankEventsForBucket,
+  findRunPrsForBucket,
+  deleteRunRank,
+  deleteRunRankEventsById,
+  deleteRunPrsById,
 } from "../repositories/runRankRepository.js";
-import { getUserSex, PEAK_ELIGIBILITY_FLOOR, PR_ELIGIBILITY_FLOOR, type RecomputeResult } from "./rankService.js";
+import { deleteRun, findRunById } from "../repositories/runRepository.js";
+import { getUserSex, type RecomputeResult } from "./rankService.js";
 
 /** A run's rank-comparable speed (m/s), dispatched by the activity's rank mode: Riegel-normalized
  *  onto the bucket's exact distance for a "distance-ladder" activity (running), or a plain
@@ -69,6 +88,57 @@ export async function recomputeRunRank(
   );
 }
 
+type LoggedRun = ReturnType<typeof findLoggedRunsForBucket>[number];
+type ScoredRun = LoggedRun & ScoredEntry;
+
+/** The bucket's thresholds and this user's rank-eligible runs in it, scored by speed. */
+function loadBucket(db: DbClient, userId: string, bucket: RankBucket, activityType: RankedActivityType) {
+  const sex = getUserSex(db, userId);
+  const thresholds: StandardThreshold[] = findRunStandardsForBucket(db, bucket, activityType)
+    .sync()
+    .filter((t) => t.sex === sex)
+    .map((t) => ({ tier: t.tier, division: t.division, threshold: t.threshold, trust: t.trust }));
+
+  const runs: ScoredRun[] = findLoggedRunsForBucket(db, userId, bucket, activityType, { rankEligibleOnly: true })
+    // Single-speed activities additionally gate on the activity's minimum distance/duration: a
+    // short walk still earns XP/streak, it just never enters the rank aggregate.
+    .filter((r) => isRankEligible(activityType, r.distanceM, r.durationS))
+    .map((r) => {
+      const speedMps = cardioSpeedMps(activityType, r.distanceM, r.durationS);
+      return { ...r, value: speedMps, metric: speedMps, at: r.startedAt, multiplier: r.plausibilityMultiplier ?? 1 };
+    })
+    // A degenerate historical row (distanceM<=0 or durationS<=0) produces a non-finite speed:
+    // skip it so one bad row can't poison this bucket's whole rank with a NaN.
+    .filter((r) => Number.isFinite(r.value));
+
+  return { thresholds, runs };
+}
+
+function daysSince(runs: ScoredRun[]): number {
+  const latestMs = runs.reduce((max, r) => Math.max(max, r.at.getTime()), 0);
+  return Math.floor((Date.now() - latestMs) / (24 * 60 * 60 * 1000));
+}
+
+function peakColumns(peak: PeakSnapshot | null) {
+  return {
+    peakTier: peak?.tier ?? null,
+    peakDivision: peak?.division ?? null,
+    peakLp: peak?.lp ?? null,
+    peakSpeedMps: peak?.e1rm ?? null,
+    peakAchievedAt: peak ? new Date(peak.achievedAt) : null,
+  };
+}
+
+/** The PR rows that one record run stands for. The "time" PR only exists for a distance-ladder
+ *  bucket, where there is a fixed distance to divide by. It is the reciprocal of the normalized
+ *  speed, not the run's wall-clock duration: an 8000m run in the "10k" bucket must not store its
+ *  8K time as a 10K record. */
+function recordsFor(run: ScoredRun, bucket: RankBucket, activityType: RankedActivityType) {
+  const speed = { kind: "speed" as "speed" | "time", value: run.metric, runId: run.id, achievedAt: run.at };
+  if (cardioActivity(activityType).rank.mode !== "distance-ladder" || bucket === "all") return [speed];
+  return [speed, { ...speed, kind: "time" as const, value: RUN_CATEGORY_DISTANCE_M[bucket] / run.metric }];
+}
+
 /** `recomputeRunRank` for a caller that already holds a transaction. Synchronous, because
  *  better-sqlite3 commits as soon as the transaction callback returns. */
 export function recomputeRunRankInTransaction(
@@ -79,64 +149,25 @@ export function recomputeRunRankInTransaction(
   plausibilityMultiplier = 1,
   plausibilityReason: RunPlausibilityReason | null = null,
 ): RecomputeResult | null {
-  const def = cardioActivity(activityType);
-
-  const sex = getUserSex(tx, userId);
-  const thresholdRows = findRunStandardsForBucket(tx, bucket, activityType).sync().filter((t) => t.sex === sex);
-  if (thresholdRows.length === 0) {
+  const { thresholds, runs } = loadBucket(tx, userId, bucket, activityType);
+  if (thresholds.length === 0) {
     // A missing threshold table means every recompute for this bucket silently no-ops (import
     // still succeeds, XP/streak still credit: just no rank row) with no other trace anywhere,
     // so this is the only diagnostic signal an operator gets.
     console.warn(`recomputeRunRank: no standards rows for activityType=${activityType} bucket=${bucket}`);
     return null;
   }
-
-  const thresholds: StandardThreshold[] = thresholdRows.map((t) => ({
-    tier: t.tier,
-    division: t.division,
-    threshold: t.threshold,
-    trust: t.trust,
-  }));
-
-  const allLoggedRuns = findLoggedRunsForBucket(tx, userId, bucket, activityType, { rankEligibleOnly: true });
-  // Single-speed activities additionally gate on the activity's minimum distance/duration: a
-  // short walk still earns XP/streak (see runImportService.ts), it just never enters the rank
-  // aggregate. Running has no such floor (isRankEligible returns true for every distance-ladder
-  // activity).
-  const loggedRuns = allLoggedRuns.filter((r) => isRankEligible(activityType, r.distanceM, r.durationS));
-  if (loggedRuns.length === 0) return null;
-
-  let bestSpeedMps = -Infinity;
-  let bestRun: (typeof loggedRuns)[number] | null = null;
-  // Peak corroboration: every run's rank-comparable speed + calendar day is recorded here in the
-  // same pass, mirroring rankService.ts's `dailyBest` map exactly.
-  const dailyBest = new Map<string, number>(); // day key -> that day's best speedMps
-
-  for (const run of loggedRuns) {
-    const speedMps = cardioSpeedMps(activityType, run.distanceM, run.durationS);
-    // A degenerate historical row (distanceM<=0 or durationS<=0, e.g. from a malformed GPX/FIT
-    // import that skipped manual-entry's `.positive()` validation) produces a non-finite speed:
-    // skip it here so one bad row can't poison this bucket's whole rank with a NaN that would
-    // otherwise flow into resolveRank and get persisted on the runRanks row.
-    if (!Number.isFinite(speedMps)) continue;
-    if (speedMps > bestSpeedMps) {
-      bestSpeedMps = speedMps;
-      bestRun = run;
-    }
-    const dayKey = run.startedAt.toISOString().slice(0, 10);
-    const prevDayBest = dailyBest.get(dayKey);
-    if (prevDayBest == null || speedMps > prevDayBest) dailyBest.set(dayKey, speedMps);
-  }
-  if (!bestRun) return null;
-
-  const bestDayKey = bestRun.startedAt.toISOString().slice(0, 10);
+  const history = summarizeHistory(runs);
+  if (!history) return null;
+  const { best, bestDayKey, dailyBest } = history;
+  // As in rankService.ts: a flagged triggering run never moves the peak or reports a record.
+  const peakEligible = history.peakEligible && plausibilityMultiplier >= PEAK_ELIGIBILITY_FLOOR;
+  const recordBest = plausibilityMultiplier >= PR_ELIGIBILITY_FLOOR ? history.recordBest : null;
 
   const previousRank = findRunRankByBucket(tx, userId, bucket, activityType).sync();
 
-  // Ratchet-only peak snapshot, reconstructed from the prior runRanks row: same nullable-until-
-  // fully-populated convention as rankService.ts's `storedPeak`. `e1rm` here holds the
-  // rank-comparable speed (m/s); `ratchetPeak`'s PeakSnapshot type is metric-agnostic (it just
-  // compares tier/division/lp and carries one extra numeric field through untouched).
+  // Ratchet-only peak snapshot, reconstructed from the prior runRanks row. `e1rm` here holds the
+  // rank-comparable speed (m/s): PeakSnapshot is metric-agnostic.
   const storedPeak =
     previousRank?.peakTier != null &&
     previousRank.peakDivision != null &&
@@ -152,43 +183,27 @@ export function recomputeRunRankInTransaction(
         }
       : null;
 
-  // Same eligibility floors as strength, imported (not re-declared) from rankService.ts.
-  const peakEligible = plausibilityMultiplier >= PEAK_ELIGIBILITY_FLOOR;
-  const prEligible = plausibilityMultiplier >= PR_ELIGIBILITY_FLOOR;
-
-  // Current-rank decay/recovery, using the run's own startedAt for "days since last trained":
-  // days since the most recent rank-eligible run in this bucket.
-  const lastTrainedAtMs = loggedRuns.reduce((max, r) => Math.max(max, r.startedAt.getTime()), 0);
-  const daysSinceLastTrained = Math.floor((Date.now() - lastTrainedAtMs) / (24 * 60 * 60 * 1000));
-
   const previousCurrentBand = previousRank
     ? { tier: previousRank.tier, division: previousRank.division, lp: previousRank.lp }
     : null;
 
-  // Resolve/corroborate/ratchet/decay: identical mechanics to rankService.ts's
-  // `recomputeRankForExercise`, factored out into rankAlgorithm.ts's `computeRankCore`. Running
-  // has a single metric (speed), so `bestValue` and `peakMetricValue` are the same number here,
-  // unlike strength where rank-score and e1RM diverge.
+  // Same mechanics as strength. Running has a single metric (speed), so `bestValue` and
+  // `peakMetricValue` are the same number.
   const { rank, peak, rankedUp, currentBand } = computeRankCore({
     thresholds,
     dailyBest,
-    bestValue: bestSpeedMps,
-    peakMetricValue: bestSpeedMps,
+    bestValue: best.value,
+    peakMetricValue: best.metric,
     bestDayKey,
-    bestAchievedAtMs: bestRun.startedAt.getTime(),
+    bestAchievedAtMs: best.at.getTime(),
     storedPeak,
     previousCurrentBand,
     peakEligible,
     plausibilityMultiplier,
-    daysSinceLastTrained,
+    daysSinceLastTrained: daysSince(runs),
   });
 
-  // Next-target prediction follows the decayed current band, same as rankService.ts. Running has
-  // a single metric (speed): no load_ratio/reps split, so no nextLoadTarget/nextRepTarget
-  // conversion is needed; the raw threshold speed IS the next target.
-  const currentOrdinal = ordinal(currentBand.tier, currentBand.division);
-  const decayedNextTarget = nextTargetAtOrdinal(thresholds, currentOrdinal);
-  const nextTargetSpeedMps = decayedNextTarget?.threshold ?? null;
+  const nextTarget = nextTargetAtOrdinal(thresholds, ordinal(currentBand.tier, currentBand.division));
 
   if (rankedUp && peak) {
     insertRunRankEvent(tx, userId, {
@@ -196,65 +211,27 @@ export function recomputeRunRankInTransaction(
       category: bucket,
       tier: peak.tier,
       division: peak.division,
-      occurredAt: bestRun.startedAt,
+      occurredAt: best.at,
       plausibilityReason,
     }).run();
   }
 
   upsertRunRank(tx, userId, bucket, activityType, {
-    tier: currentBand.tier,
-    division: currentBand.division,
-    lp: currentBand.lp,
-    bestSpeedMps,
+    ...currentBand,
+    bestSpeedMps: best.value,
     trust: rank.trust,
-    nextTargetSpeedMps,
-    peakTier: peak?.tier ?? null,
-    peakDivision: peak?.division ?? null,
-    peakLp: peak?.lp ?? null,
-    peakSpeedMps: peak?.e1rm ?? null,
-    peakAchievedAt: peak ? new Date(peak.achievedAt) : null,
+    nextTargetSpeedMps: nextTarget?.threshold ?? null,
+    ...peakColumns(peak),
   }).run();
 
-  // PR detection: independently gated by prEligible, mirroring rankService.ts's PR hard-block:
-  // a badly-flagged run cannot produce a PR record at all.
+  // PR detection, only from runs that clear PR_ELIGIBILITY_FLOOR.
   let newPr: RecomputeResult["newPr"] = null;
-  if (prEligible) {
-    const existingSpeedPr = findBestRunPrByKind(tx, userId, bucket, activityType, "speed").sync();
-    if (!existingSpeedPr || bestSpeedMps > existingSpeedPr.value) {
-      insertRunPr(tx, userId, {
-        activityType,
-        category: bucket,
-        kind: "speed",
-        value: bestSpeedMps,
-        runId: bestRun.id,
-        achievedAt: bestRun.startedAt,
-      }).run();
-      newPr = { kind: "speed", value: bestSpeedMps };
-    }
-
-    // The "time" PR only makes sense for a distance-ladder bucket, where there's a fixed exact
-    // distance (RUN_CATEGORY_DISTANCE_M) to divide by: a single-speed bucket ("all") has no such
-    // distance, so it gets a speed PR only. The category-equivalent time is the exact reciprocal
-    // of the already-computed (Riegel-normalized) bestSpeedMps: not the run's raw wall-clock
-    // durationS. For an exact-category-distance run these are numerically identical (the Riegel
-    // adjustment is a no-op), but for an off-distance run storing the raw duration produces a
-    // materially false record (e.g. an 8000m run bucketed into "10k" would otherwise store its
-    // raw 8K time as a "10K" record).
-    if (def.rank.mode === "distance-ladder" && bucket !== "all") {
-      const equivalentTimeS = RUN_CATEGORY_DISTANCE_M[bucket] / bestSpeedMps;
-      const existingTimePr = findBestRunPrByKind(tx, userId, bucket, activityType, "time").sync();
-      if (!existingTimePr || equivalentTimeS < existingTimePr.value) {
-        insertRunPr(tx, userId, {
-          activityType,
-          category: bucket,
-          kind: "time",
-          value: equivalentTimeS,
-          runId: bestRun.id,
-          achievedAt: bestRun.startedAt,
-        }).run();
-        if (!newPr) newPr = { kind: "time", value: equivalentTimeS };
-      }
-    }
+  for (const record of recordBest ? recordsFor(recordBest, bucket, activityType) : []) {
+    const existing = findBestRunPrByKind(tx, userId, bucket, activityType, record.kind).sync();
+    const beats = !existing || (record.kind === "time" ? record.value < existing.value : record.value > existing.value);
+    if (!beats) continue;
+    insertRunPr(tx, userId, { activityType, category: bucket, ...record }).run();
+    newPr ??= { kind: record.kind, value: record.value };
   }
 
   return {
@@ -265,6 +242,120 @@ export function recomputeRunRankInTransaction(
     lp: currentBand.lp,
     prevLp: previousRank?.lp ?? 0,
   };
+}
+
+/** The run analog of rankService.ts's `rebuildExercise`: one user's rank, peak, rank events and PRs
+ *  for one bucket, derived from the runs that exist. Running it again changes nothing. */
+export async function rebuildRunBucket(
+  db: LiftrDb,
+  userId: string,
+  activityType: RankedActivityType,
+  category: RankBucket,
+): Promise<void> {
+  db.transaction((tx) => rebuildRunBucketInTransaction(tx, userId, activityType, category), { behavior: "immediate" });
+}
+
+export function rebuildRunBucketInTransaction(
+  tx: DbClient,
+  userId: string,
+  activityType: RankedActivityType,
+  bucket: RankBucket,
+): void {
+  const { thresholds, runs } = loadBucket(tx, userId, bucket, activityType);
+  // History without thresholds cannot be judged, so what is stored stays.
+  if (thresholds.length === 0 && runs.length > 0) return;
+
+  const storedRank = findRunRankByBucket(tx, userId, bucket, activityType).sync();
+  const storedEvents = findRunRankEventsForBucket(tx, userId, bucket, activityType).sync();
+  const storedPrs = findRunPrsForBucket(tx, userId, bucket, activityType).sync();
+
+  const history = summarizeHistory(runs);
+  const inOrder = [...runs].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id));
+  const replay = replayHistory(
+    inOrder.length,
+    (count) => ({ entries: inOrder.slice(0, count), multiplier: inOrder[count - 1]!.multiplier }),
+    thresholds,
+  );
+
+  const events = diffRows(
+    storedEvents,
+    replay.rankUps,
+    (e) => `${e.occurredAt.getTime()}|${e.tier}|${e.division}`,
+    (u) => `${u.entry.at.getTime()}|${u.tier}|${u.division}`,
+  );
+  if (events.staleIds.length > 0) deleteRunRankEventsById(tx, userId, events.staleIds).run();
+  for (const { entry, tier, division } of events.missing) {
+    const replaced = storedEvents.find((e) => e.tier === tier && e.division === division);
+    insertRunRankEvent(tx, userId, {
+      activityType,
+      category: bucket,
+      tier,
+      division,
+      occurredAt: entry.at,
+      plausibilityReason: replaced?.plausibilityReason ?? null,
+    }).run();
+  }
+
+  const prKey = (p: { runId: string; kind: string; value: number }) => `${p.runId}|${p.kind}|${p.value}`;
+  const records = diffRows(
+    storedPrs,
+    replay.records.flatMap((run) => recordsFor(run, bucket, activityType)),
+    prKey,
+    prKey,
+  );
+  if (records.staleIds.length > 0) deleteRunPrsById(tx, userId, records.staleIds).run();
+  for (const record of records.missing) {
+    insertRunPr(tx, userId, { activityType, category: bucket, ...record }).run();
+  }
+
+  if (!history) {
+    deleteRunRank(tx, userId, bucket, activityType).run();
+    return;
+  }
+
+  const { best, bestDayKey, dailyBest } = history;
+  const { rank, currentBand } = computeRankCore({
+    thresholds,
+    dailyBest,
+    bestValue: best.value,
+    peakMetricValue: best.metric,
+    bestDayKey,
+    bestAchievedAtMs: best.at.getTime(),
+    storedPeak: replay.peak,
+    previousCurrentBand: null,
+    // The replay already settled the peak. This call only places the current band.
+    peakEligible: false,
+    plausibilityMultiplier: 1,
+    daysSinceLastTrained: daysSince(runs),
+  });
+  const band = keepClimbBack(currentBand, storedRank);
+  const row = {
+    ...band,
+    bestSpeedMps: best.value,
+    trust: rank.trust,
+    nextTargetSpeedMps: nextTargetAtOrdinal(thresholds, ordinal(band.tier, band.division))?.threshold ?? null,
+    ...peakColumns(replay.peak),
+  };
+  if (!storedRank || !isDeepStrictEqual({ ...storedRank, ...row }, storedRank)) {
+    upsertRunRank(tx, userId, bucket, activityType, row).run();
+  }
+}
+
+/** Deletes one run and rebuilds the rank bucket it counted in. A manual run never counts. */
+export async function deleteRunAndRebuild(db: LiftrDb, userId: string, id: string): Promise<void> {
+  db.transaction(
+    (tx) => {
+      const run = findRunById(tx, userId, id).sync();
+      if (!run) throw new NotFoundError();
+      deleteRun(tx, userId, id).run();
+
+      const { mode } = cardioActivity(run.activityType).rank;
+      if (mode === "none" || run.source === "manual") return;
+      const bucket: RankBucket = mode === "distance-ladder" ? nearestRunCategory(run.distanceM) : "all";
+      rebuildRunBucketInTransaction(tx, userId, run.activityType as RankedActivityType, bucket);
+    },
+    { behavior: "immediate" },
+  );
 }
 
 /**

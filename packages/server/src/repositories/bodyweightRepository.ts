@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { bodyweightLogs, type LiftrDb } from "@liftr/db";
 import type { DbClient } from "./dbClient.js";
 
@@ -11,6 +11,10 @@ export function findRecentBodyweightLogs(db: LiftrDb, userId: string, limit = 60
 
 export function findLatestBodyweightLog(db: DbClient, userId: string) {
   return db.query.bodyweightLogs.findFirst({ where: eq(bodyweightLogs.userId, userId), orderBy: desc(bodyweightLogs.date) });
+}
+
+export function findAllBodyweightLogs(db: DbClient, userId: string) {
+  return db.query.bodyweightLogs.findMany({ where: eq(bodyweightLogs.userId, userId), orderBy: asc(bodyweightLogs.date) });
 }
 
 /** Upsert-by-date: logging twice on the same day corrects that day's entry rather than

@@ -140,6 +140,14 @@ it never punishes specialization. `syncService.ts` also returns the actual `newM
 (not just the count) so the client's finish sequence can name them ("Schultern zum ersten Mal seit
 letztem Training") rather than showing a bare number.
 
+### Deleting a workout or run
+
+XP is summed from what exists, so a delete takes away the XP of the deleted sets or run, and with a
+workout also its own two frozen bonuses. The bonuses of other workouts stay as they were frozen,
+even where the deleted workout fed their streak length or muscle comparison. The XP of remaining
+sets can change in both directions, because it depends on the current rank tier of the exercise and
+on the repeat count. A delete does not remove the day from the streak.
+
 ## Level curve
 
 `computeLevel(totalXp)` in `xp.ts`: `level = floor((totalXp / LEVEL_XP_SCALE) ^

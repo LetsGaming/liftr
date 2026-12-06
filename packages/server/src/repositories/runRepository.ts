@@ -8,7 +8,7 @@ export function findRecentRuns(db: LiftrDb, userId: string, limit = 50) {
   return db.query.runs.findMany({ where: eq(runs.userId, userId), orderBy: desc(runs.startedAt), limit });
 }
 
-export function findRunById(db: LiftrDb, userId: string, id: string) {
+export function findRunById(db: DbClient, userId: string, id: string) {
   return db.query.runs.findFirst({ where: and(eq(runs.userId, userId), eq(runs.id, id)) });
 }
 
@@ -22,7 +22,7 @@ export function findRunPoints(db: LiftrDb, runId: string) {
   return db.query.runPoints.findMany({ where: eq(runPoints.runId, runId), orderBy: runPoints.idx });
 }
 
-export function deleteRun(db: LiftrDb, userId: string, id: string) {
+export function deleteRun(db: DbClient, userId: string, id: string) {
   return db.delete(runs).where(and(eq(runs.userId, userId), eq(runs.id, id)));
 }
 

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, ne } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, ne } from "drizzle-orm";
 import { runPoints, runPrs, runRankEvents, runRanks, runs, runStandards, type LiftrDb } from "@liftr/db";
 import { nearestRunCategory, type RankBucket, type RankedActivityType } from "@liftr/shared";
 import type { DbClient } from "./dbClient.js";
@@ -133,6 +133,36 @@ export function findAllRunPrs(db: LiftrDb, userId: string, activityType?: Ranked
 /** History row for a genuine run rank-up: mirrors rankRepository.ts's `insertRankEvent`. */
 export function insertRunRankEvent(db: DbClient, userId: string, values: Omit<typeof runRankEvents.$inferInsert, "userId">) {
   return db.insert(runRankEvents).values({ ...values, userId });
+}
+
+export function findRunRankEventsForBucket(db: DbClient, userId: string, bucket: RankBucket, activityType: RankedActivityType) {
+  return db.query.runRankEvents.findMany({
+    where: and(
+      eq(runRankEvents.userId, userId),
+      eq(runRankEvents.activityType, activityType),
+      eq(runRankEvents.category, bucket),
+    ),
+  });
+}
+
+export function findRunPrsForBucket(db: DbClient, userId: string, bucket: RankBucket, activityType: RankedActivityType) {
+  return db.query.runPrs.findMany({
+    where: and(eq(runPrs.userId, userId), eq(runPrs.activityType, activityType), eq(runPrs.category, bucket)),
+  });
+}
+
+export function deleteRunRank(db: DbClient, userId: string, bucket: RankBucket, activityType: RankedActivityType) {
+  return db
+    .delete(runRanks)
+    .where(and(eq(runRanks.userId, userId), eq(runRanks.activityType, activityType), eq(runRanks.category, bucket)));
+}
+
+export function deleteRunRankEventsById(db: DbClient, userId: string, ids: string[]) {
+  return db.delete(runRankEvents).where(and(eq(runRankEvents.userId, userId), inArray(runRankEvents.id, ids)));
+}
+
+export function deleteRunPrsById(db: DbClient, userId: string, ids: string[]) {
+  return db.delete(runPrs).where(and(eq(runPrs.userId, userId), inArray(runPrs.id, ids)));
 }
 
 /** Every computed rank for this user within one activity type's ladder: for Overall Runner Rank

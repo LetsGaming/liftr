@@ -939,11 +939,9 @@ usable route nor a distance/duration fallback was present. `detail` is a machine
 `serverErrorMessage()`.
 
 ### `DELETE /api/runs/:id`
-Cascades to `run_points` via FK. GPS-tracked runs *do* feed rank now (see
-[Run ranks](#run-ranks-runranksts) above), but deletion still doesn't trigger a live recompute here:
-`runRanks`/`runPrs` are derived caches of the *current* best, not an append-only ledger that
-needs pruning, same reasoning as workout deletion not retroactively undoing past rank state. The
-next rank-eligible run logged in that category recomputes from whatever history remains.
+Cascades to `run_points` via FK. For a GPS-tracked run, the rank, peak, rank events and PRs of its
+bucket (see [Run ranks](#run-ranks-runranksts) above) are
+[rebuilt from the remaining runs](../concepts/rank-engine.md#rebuild-from-history).
 Deliberately leaves that date's streak credit alone even if this was the day's only run.
 
 Params: `{ id: string }` · Response `200`: `{ ok: true }` · `404` if the run doesn't exist.
@@ -1182,7 +1180,9 @@ hardcoded this to `false`).
 Notable statuses: `404 { error: "not_found" }` if the workout doesn't exist.
 
 ### `DELETE /api/workouts/:id`
-Deletes the workout; cascades to its exercises/sets and triggers a rank recompute: see
+Deletes the workout and cascades to its exercises and sets. The rank, peak, rank events and PRs of
+each exercise it counted for are
+[rebuilt from the remaining history](../concepts/rank-engine.md#rebuild-from-history): see
 [`services/workoutService.ts`](../../packages/server/src/services/workoutService.ts).
 
 Params: `{ id: string }` · Response `200`: `{ ok: true }` · `404` if the workout doesn't exist.

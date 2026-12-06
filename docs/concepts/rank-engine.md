@@ -104,6 +104,27 @@ That monotonicity used to be a real bug for bodyweight-relative exercises: becau
 fix: a permanent, ratchet-only **peak** snapshot decoupled from any retroactive bodyweight
 recompute: is the subject of the next section.
 
+## Rebuild from history
+
+A finish only adds to what is stored: peak ratchets up, rank events and PRs append. That cannot
+take anything back, so two cases rebuild instead:
+
+- a workout or a GPS-tracked run is deleted;
+- a finished workout falls below `PR_ELIGIBILITY_FLOOR`, because another finish may have counted
+  its sets while it was open and not yet judged.
+
+`rebuildExercise` (`services/rankService.ts`) and `rebuildRunBucket` (`services/runRankService.ts`)
+work on one user and one exercise or run bucket, in one transaction. They replay the history that
+exists, oldest session first, and derive peak, rank events and PRs from it alone, so they can lower
+them. No history means no rank, event or PR. Running a rebuild again changes nothing. Points that
+differ from a normal recompute:
+
+- Each replayed step values the sets up to then at the bodyweight on record on that step's day, as
+  the finish did, so a later weight gain does not shrink an old peak.
+- A current rank that is still below its stored peak (a climb back from decay) is never raised.
+- A rank event that stays keeps its plausibility reason.
+- An exercise or bucket that has history but no standards keeps what is stored.
+
 ## Trust tiers: being honest about the numbers
 
 Every threshold carries a `trust` tier, and the UI is expected to never claim more precision than
@@ -270,12 +291,15 @@ The gate is computed once per finished workout (`syncService.ts`'s `applyFinishW
 | Peak eligibility | `PEAK_ELIGIBILITY_FLOOR` (0.3) | Peak cannot advance this session at all |
 | PR eligibility | `PR_ELIGIBILITY_FLOOR` (0.5) | Stricter: PRs are individually-displayed, permanent claims |
 
+Peak and PR eligibility stick to the session. Every later recompute and rebuild reads the stored
+multiplier of each set's workout (or of each run) and leaves ineligible ones out, so a flagged
+set does not become a record after a later clean session. A session below `PEAK_ELIGIBILITY_FLOOR`
+counts for the current rank only while it is the only history.
+
 PR eligibility is deliberately the strictest of the three: a PR is a permanent, high-stakes claim
 ("you hit X on this exact date"), not a continuously-recomputable derived value the way peak and
-current rank are: see `rankService.ts`'s comment above `PR_ELIGIBILITY_FLOOR` for the exact
-math this works out to. That comment describes the ceiling check's *practical effect* on the PR
-floor as "a hard 0/1, not a gradient": `computeWorkoutPlausibility` doesn't literally special-case
-it that way in code; `ceilingSeverity` is the same continuous ramp shape as the pace and
+current rank are. In practice the ceiling check acts on the PR floor almost like a hard 0/1:
+`computeWorkoutPlausibility` does not special-case it in code; `ceilingSeverity` is the same continuous ramp shape as the pace and
 improbable-jump heuristics (see [above](#the-plausibility-gate)). It just reaches a severity of 0.5
 (enough to fail the 0.5 PR-eligibility floor) once a session's best ratio clears roughly 1.9x the
 Apex threshold: well before the ramp's own maximal-severity point at 2.5x: so in effect, once a
@@ -347,7 +371,7 @@ by `(userId, activityType, category)`, where `category` is a `RunCategory` or th
   what can be independently checked" spirit of the whole rank engine.
 - **Peak, corroboration, decay, PR eligibility, and the plausibility floors** all reuse the exact
   same primitives lifts use (`ratchetPeak`, `computeCurrentBand`, `applySessionRecoveryGain`,
-  `PEAK_ELIGIBILITY_FLOOR`/`PR_ELIGIBILITY_FLOOR` from `rankService.ts`): cardio doesn't fork any
+  `PEAK_ELIGIBILITY_FLOOR`/`PR_ELIGIBILITY_FLOOR` from `rankAlgorithm.ts`): cardio doesn't fork any
   of that machinery, only the metric (speed) and the recompute's data source (a bucket's activity
   history instead of an exercise's set history) differ. A single-speed activity's PR is
   speed-only: there's no fixed category distance for a "time" PR to divide by.

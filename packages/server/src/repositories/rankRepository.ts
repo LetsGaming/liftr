@@ -1,5 +1,5 @@
-import { and, desc, eq, gte } from "drizzle-orm";
-import { exercises, prs, rankEvents, ranks, sets, standards, workoutExercises, type LiftrDb } from "@liftr/db";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { exercises, prs, rankEvents, ranks, sets, standards, workoutExercises, workouts, type LiftrDb } from "@liftr/db";
 import type { DbClient } from "./dbClient.js";
 
 /** Every computed rank for this user, joined with its exercise (for display fields like slug/name). */
@@ -28,12 +28,22 @@ export function findStandardsForExercise(db: DbClient, exerciseId: string, sex: 
   return db.query.standards.findMany({ where: and(eq(standards.exerciseId, exerciseId), eq(standards.sex, sex)) });
 }
 
-/** All non-warmup sets this user has ever logged for this exercise, across every workout. */
+/** All non-warmup sets this user has ever logged for this exercise, across every workout, with
+ *  their workout's plausibility verdict. */
 export function findLoggedSetsForExercise(db: DbClient, userId: string, exerciseId: string) {
   return db
-    .select({ weightKg: sets.weightKg, reps: sets.reps, id: sets.id, loggedAt: sets.loggedAt })
+    .select({
+      weightKg: sets.weightKg,
+      reps: sets.reps,
+      id: sets.id,
+      loggedAt: sets.loggedAt,
+      workoutId: workouts.id,
+      endedAt: workouts.endedAt,
+      plausibilityMultiplier: workouts.plausibilityMultiplier,
+    })
     .from(sets)
     .innerJoin(workoutExercises, eq(sets.workoutExerciseId, workoutExercises.id))
+    .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
     .where(and(eq(workoutExercises.exerciseId, exerciseId), eq(sets.isWarmup, false), eq(sets.userId, userId)));
 }
 
@@ -82,6 +92,26 @@ export function insertPr(db: DbClient, userId: string, values: Omit<typeof prs.$
 /** History row for a genuine rank-up: mirrors `insertPr` above. */
 export function insertRankEvent(db: DbClient, userId: string, values: Omit<typeof rankEvents.$inferInsert, "userId">) {
   return db.insert(rankEvents).values({ ...values, userId });
+}
+
+export function findRankEventsByExerciseId(db: DbClient, userId: string, exerciseId: string) {
+  return db.query.rankEvents.findMany({ where: and(eq(rankEvents.userId, userId), eq(rankEvents.exerciseId, exerciseId)) });
+}
+
+export function findPrsByExerciseId(db: DbClient, userId: string, exerciseId: string) {
+  return db.query.prs.findMany({ where: and(eq(prs.userId, userId), eq(prs.exerciseId, exerciseId)) });
+}
+
+export function deleteRank(db: DbClient, userId: string, exerciseId: string) {
+  return db.delete(ranks).where(and(eq(ranks.userId, userId), eq(ranks.exerciseId, exerciseId)));
+}
+
+export function deleteRankEventsById(db: DbClient, userId: string, ids: string[]) {
+  return db.delete(rankEvents).where(and(eq(rankEvents.userId, userId), inArray(rankEvents.id, ids)));
+}
+
+export function deletePrsById(db: DbClient, userId: string, ids: string[]) {
+  return db.delete(prs).where(and(eq(prs.userId, userId), inArray(prs.id, ids)));
 }
 
 /** Raw rank-up timestamps (+ plausibility flag) within the window, for this user: the weekday
