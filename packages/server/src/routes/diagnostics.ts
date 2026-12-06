@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { LiftrDb } from "@liftr/db";
 import { requireOwner } from "../lib/requireOwner.js";
 import { findRecentErrorLogs } from "../repositories/errorLogRepository.js";
-import { getInstallHealth } from "../services/installHealthService.js";
+import { getInstallHealth, SEED_STEPS } from "../services/installHealthService.js";
 import type { ZodFastifyInstance } from "../types.js";
 
 const errorLogResponse = z.object({
@@ -32,7 +32,7 @@ export function registerDiagnosticsRoutes(app: ZodFastifyInstance, db: LiftrDb, 
       schema: {
         response: {
           200: z.object({
-            pendingSeedSteps: z.array(z.enum(["catalog", "standards", "runStandards", "images", "muscles"])),
+            pendingSeedSteps: z.array(z.enum(SEED_STEPS)),
             catalog: z.enum(["current", "outdated", "unknown"]),
             recalculation: z.enum(["done", "pending"]),
           }),

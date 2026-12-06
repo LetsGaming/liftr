@@ -38,17 +38,20 @@ async function seedHealthyInstall() {
     .insert(exercises)
     .values({ slug: "back-squat", movementPattern: "squat" })
     .returning({ id: exercises.id });
-  await db
-    .insert(standards)
-    .values({ exerciseId: exercise!.id, metric: "load_ratio", tier: "initiate", division: 3, threshold: 0.5, trust: "real" });
-  await db
-    .insert(runStandards)
-    .values({ category: "5k", sex: "male", tier: "initiate", division: 3, threshold: 2, trust: "real" });
+  for (const sex of ["male", "female"] as const) {
+    await db
+      .insert(standards)
+      .values({ exerciseId: exercise!.id, sex, metric: "load_ratio", tier: "initiate", division: 3, threshold: 0.5, trust: "real" });
+    await db
+      .insert(runStandards)
+      .values({ category: "5k", sex, tier: "initiate", division: 3, threshold: 2, trust: "real" });
+  }
   writeFileSync(path.join(imagesDir, ".seeded-images"), "");
   writeFileSync(path.join(imagesDir, ".seeded-muscles"), "");
   await db.insert(appMeta).values([
     { key: "catalogCurrent", value: "1" },
     { key: "rulesVersion", value: "2" },
+    { key: "seedPending", value: "" },
   ]);
 }
 
@@ -80,6 +83,21 @@ describe("GET /api/diagnostics/health", () => {
     const res = await buildApp(db).inject({ method: "GET", url: "/api/diagnostics/health" });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingSeedSteps).toEqual(["standards", "images"]);
+  });
+
+  it("lists standards that exist for one sex only", async () => {
+    await seedHealthyInstall();
+    await db.delete(standards).where(eq(standards.sex, "female"));
+    await db.delete(runStandards).where(eq(runStandards.sex, "female"));
+    const res = await buildApp(db).inject({ method: "GET", url: "/api/diagnostics/health" });
+    expect(res.json().pendingSeedSteps).toEqual(["standards", "runStandards"]);
+  });
+
+  it("adds the steps that the last start left pending", async () => {
+    await seedHealthyInstall();
+    await db.update(appMeta).set({ value: "standards,equipment,images" }).where(eq(appMeta.key, "seedPending"));
+    const res = await buildApp(db).inject({ method: "GET", url: "/api/diagnostics/health" });
+    expect(res.json().pendingSeedSteps).toEqual(["standards", "equipment", "images"]);
   });
 
   it("lists every step on an empty install", async () => {

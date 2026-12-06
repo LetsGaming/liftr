@@ -4,7 +4,7 @@
  * new catalog. Everything written here stays in the database and in `imagesDir`: the production
  * container's filesystem is read-only elsewhere.
  */
-import { exercises, runStandards, standards, type LiftrDb } from "@liftr/db";
+import { appMeta, exercises, runStandards, SEED_PENDING_KEY, standards, type LiftrDb } from "@liftr/db";
 import { eq } from "drizzle-orm";
 import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -127,7 +127,28 @@ async function retryEquipment(db: LiftrDb, entries: CatalogEntry[], steps: Netwo
 const resolveForStart = (entries: CatalogEntry[]) =>
   resolveCatalog(entries, entries.every((e) => e.equipment) ? [] : undefined);
 
-export async function runBootstrap({ db, catalogPath, imagesDir, network }: BootstrapOptions): Promise<void> {
+/** Diagnostics shows this. A failure to store it must not fail the start. */
+async function recordPendingSteps(db: LiftrDb, entries: CatalogEntry[], imagesDir: string) {
+  const value = (await pendingSeedSteps(db, entries, imagesDir)).join(",");
+  db.insert(appMeta)
+    .values({ key: SEED_PENDING_KEY, value })
+    .onConflictDoUpdate({ target: appMeta.key, set: { value } })
+    .run();
+}
+
+export async function runBootstrap(options: BootstrapOptions): Promise<void> {
+  try {
+    await seedMissingSteps(options);
+  } finally {
+    try {
+      await recordPendingSteps(options.db, await loadCatalog(options.catalogPath), options.imagesDir);
+    } catch (err) {
+      console.error("bootstrap: could not record the pending seed steps.", err);
+    }
+  }
+}
+
+async function seedMissingSteps({ db, catalogPath, imagesDir, network }: BootstrapOptions): Promise<void> {
   const steps: NetworkSteps = {
     resolveCatalog: resolveForStart,
     ingestImages: (list, dir) => ingestImages(list, dir, { timeLimitMs: IMAGES_TIME_LIMIT_MS }),

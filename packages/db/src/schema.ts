@@ -142,6 +142,10 @@ const userId = () =>
  *  one that this version ships, and to "0" when its update failed. */
 export const CATALOG_CURRENT_KEY = "catalogCurrent";
 
+/** `app_meta` key that every bootstrap rewrites with the seed steps still pending at its end: a comma
+ *  list of step names, empty when none. It reflects the last start, not the present. */
+export const SEED_PENDING_KEY = "seedPending";
+
 export const appMeta = sqliteTable("app_meta", {
   key: text("key").primaryKey(),
   value: text("value"),

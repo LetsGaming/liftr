@@ -18,10 +18,16 @@ export async function ensureCatalogImages(catalogPath: string, imagesDir: string
   // assets as one atomic unit: a machine that got exercise photos but was interrupted before
   // muscle assets (or vice versa) would skip the missing half forever. Check each independently.
   const hasExerciseImages = () =>
-    fs.existsSync(imagesDir) && fs.readdirSync(imagesDir).some((name) => name !== "muscles" && name !== ".lock");
-  // The same marker files bootstrap writes. Diagnostics reads them to tell a complete install from a partial one.
+    fs.existsSync(imagesDir) && fs.readdirSync(imagesDir).some((name) => name !== "muscles" && !name.startsWith("."));
+  // The same marker files bootstrap writes. Diagnostics reads them to tell a complete install from a
+  // partial one. Callers use this only after a check that ignores dot files, so a marker or the lock
+  // cannot make a partial image set look complete. A failed write must not abort dev-up.
   const markSeeded = () => {
-    for (const name of [".seeded-images", ".seeded-muscles"]) fs.writeFileSync(path.join(imagesDir, name), "");
+    try {
+      for (const name of [".seeded-images", ".seeded-muscles"]) fs.writeFileSync(path.join(imagesDir, name), "");
+    } catch (err) {
+      console.warn(`  ! could not write the seed markers: ${(err as Error).message}`);
+    }
   };
   const hasMuscleAssets = () => fs.existsSync(path.join(imagesDir, "muscles", "front-body.svg"));
   if (hasExerciseImages() && hasMuscleAssets()) {

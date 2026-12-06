@@ -504,21 +504,23 @@ diagnosticsPage:
     copyFailed: Kopieren fehlgeschlagen.
   install:
     heading: Installation
-    hint: "Ob der Übungskatalog und seine Daten auf diesem Server vollständig sind."
-    allSeeded: Es fehlt nichts.
+    hint: "Stand des letzten Serverstarts. Er zeigt, ob der Übungskatalog und seine Daten vollständig sind."
+    allSeeded: Beim letzten Start fehlte nichts.
     steps:
       catalog: Der Übungskatalog fehlt.
       standards: Die Kraftstandards fehlen.
       runStandards: Die Laufstandards fehlen.
-      images: Die Übungsbilder fehlen.
-      muscles: Die Muskelgrafiken fehlen.
+      equipment: Die Geräteangaben sind noch nicht vollständig.
+      images: Die Übungsbilder sind nicht bestätigt.
+      muscles: Die Muskelgrafiken sind nicht bestätigt.
     catalog:
       current: Der Katalog ist aktuell.
       outdated: Das letzte Katalog-Update wurde nicht abgeschlossen. Der Server versucht es beim nächsten Start erneut.
       unknown: Der Katalogstand ist noch nicht gespeichert.
     recalculation:
       done: Die einmalige Neuberechnung der Ränge ist gelaufen.
-      pending: Die einmalige Neuberechnung der Ränge steht noch aus.
+      pending: Die einmalige Neuberechnung der Ränge ist nicht abgeschlossen. Sie wartet auf den nächsten Start.
+      pendingCatalog: Die einmalige Neuberechnung der Ränge ist nicht abgeschlossen. Sie wartet auf den nächsten Start und auf ein erfolgreiches Katalog-Update.
   errors:
     heading: Serverfehler
     hint: "Die letzten unerwarteten Serverfehler. Hilfreich, falls mal etwas nicht funktioniert."

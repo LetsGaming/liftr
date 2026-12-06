@@ -43,6 +43,13 @@ const rescanBusy = ref<30 | 90 | null>(null);
 
 const installHealth = ref<InstallHealth | null>(null);
 
+function recalculationKey(h: InstallHealth): string {
+  if (h.recalculation === "done") return "diagnosticsPage.install.recalculation.done";
+  return h.catalog === "outdated"
+    ? "diagnosticsPage.install.recalculation.pendingCatalog"
+    : "diagnosticsPage.install.recalculation.pending";
+}
+
 const errorLogs = ref<ErrorLogEntry[]>([]);
 const errorLogsOpen = ref(false);
 const errorLogsLoading = ref(false);
@@ -244,7 +251,7 @@ function formatAt(iso: string): string {
             {{ t(`diagnosticsPage.install.catalog.${installHealth.catalog}`) }}
           </li>
           <li :class="{ 'is-problem': installHealth.recalculation === 'pending' }">
-            {{ t(`diagnosticsPage.install.recalculation.${installHealth.recalculation}`) }}
+            {{ t(recalculationKey(installHealth)) }}
           </li>
         </ul>
       </section>

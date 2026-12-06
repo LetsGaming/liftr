@@ -69,7 +69,7 @@ export function getRecentErrors(): Promise<ErrorLogEntry[]> {
   return api.get<ErrorLogEntry[]>("/api/diagnostics/errors");
 }
 
-export type PendingSeedStep = "catalog" | "standards" | "runStandards" | "images" | "muscles";
+export type PendingSeedStep = "catalog" | "standards" | "equipment" | "runStandards" | "images" | "muscles";
 
 export interface InstallHealth {
   pendingSeedSteps: PendingSeedStep[];

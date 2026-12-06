@@ -500,21 +500,23 @@ diagnosticsPage:
     copyFailed: Copy failed.
   install:
     heading: Installation
-    hint: "Whether the exercise catalog and its data are complete on this server."
-    allSeeded: Nothing is missing.
+    hint: "State at the last server start. It shows whether the exercise catalog and its data are complete."
+    allSeeded: Nothing was missing at the last start.
     steps:
       catalog: The exercise catalog is missing.
       standards: The strength standards are missing.
       runStandards: The running standards are missing.
-      images: The exercise photos are missing.
-      muscles: The muscle diagrams are missing.
+      equipment: The equipment details are not complete yet.
+      images: The exercise photos are not confirmed.
+      muscles: The muscle diagrams are not confirmed.
     catalog:
       current: The catalog is up to date.
       outdated: The last catalog update did not finish. The server tries again at the next start.
       unknown: The catalog state is not recorded yet.
     recalculation:
       done: The one-time recalculation of ranks has run.
-      pending: The one-time recalculation of ranks is still pending.
+      pending: The one-time recalculation of ranks has not finished. It waits for the next start.
+      pendingCatalog: The one-time recalculation of ranks has not finished. It waits for the next start and for a successful catalog update.
   errors:
     heading: Server errors
     hint: "The most recent unexpected server errors. Useful if something isn't working."

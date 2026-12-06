@@ -183,6 +183,28 @@ describe("DiagnosticsPage: install health", () => {
     expect(health.text()).toContain("Kraftstandards");
     expect(health.text()).toContain("bungsbilder");
     expect(health.text()).not.toContain("Muskelgrafiken");
+    expect(health.text()).toContain("nicht bestätigt");
+    expect(health.text()).toContain("letzten Serverstarts");
+  });
+
+  it("says that the recalculation also waits for the catalog when it is outdated", async () => {
+    getMeMock.mockResolvedValue({ id: "u1", role: "owner" });
+    getInstallHealthMock.mockResolvedValue({ pendingSeedSteps: [], catalog: "outdated", recalculation: "pending" });
+    const wrapper = mountWithProviders(DiagnosticsPage);
+    await flushPromises();
+
+    expect(wrapper.find("[data-test='install-health']").text()).toContain("nächsten Start");
+    expect(wrapper.find("[data-test='install-health']").text()).toContain("erfolgreiches Katalog-Update");
+  });
+
+  it("does not mention the catalog for a recalculation that only waits for the next start", async () => {
+    getMeMock.mockResolvedValue({ id: "u1", role: "owner" });
+    getInstallHealthMock.mockResolvedValue({ pendingSeedSteps: [], catalog: "current", recalculation: "pending" });
+    const wrapper = mountWithProviders(DiagnosticsPage);
+    await flushPromises();
+
+    expect(wrapper.find("[data-test='install-health']").text()).toContain("nächsten Start");
+    expect(wrapper.find("[data-test='install-health']").text()).not.toContain("erfolgreiches Katalog-Update");
   });
 
   it("shows no missing step on a healthy install", async () => {

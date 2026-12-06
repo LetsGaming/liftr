@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appMeta, CATALOG_CURRENT_KEY, exercises, runStandards, standards } from "@liftr/db";
+import { appMeta, CATALOG_CURRENT_KEY, exercises, runStandards, SEED_PENDING_KEY, standards } from "@liftr/db";
 import { catalogVersion } from "~ingest/catalogUpdate.js";
 import { loadCatalog, resolveCatalog } from "~ingest/ingestCatalog.js";
 import type { CatalogEntry } from "~ingest/catalogSchema.js";
@@ -230,6 +230,50 @@ describe("runBootstrap catalog state", () => {
     await runBootstrap({ db, catalogPath, imagesDir, network: { ...network, resolveCatalog: failing } });
 
     expect(await flag(db)).toBe("0");
+  });
+});
+
+describe("runBootstrap seed state", () => {
+  const stored = async (db: ReturnType<typeof createTestDb>) =>
+    (await db.select().from(appMeta).where(eq(appMeta.key, SEED_PENDING_KEY)))[0]?.value;
+
+  it("stores an empty list after a complete start", async () => {
+    const db = createTestDb();
+    stubFetch();
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    expect(await stored(db)).toBe("");
+  });
+
+  it("stores the steps that are still pending after a failed download", async () => {
+    const db = createTestDb();
+    stubFetch({ musclesFail: true });
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    expect(await stored(db)).toBe("muscles");
+  });
+
+  it("rewrites a stale list at a start with nothing to seed", async () => {
+    const db = createTestDb();
+    stubFetch();
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+    await db.update(appMeta).set({ value: "images,muscles" }).where(eq(appMeta.key, SEED_PENDING_KEY));
+
+    await runBootstrap({ db, catalogPath, imagesDir, network });
+
+    expect(await stored(db)).toBe("");
+  });
+
+  it("stores the pending steps when bootstrap fails", async () => {
+    const db = createTestDb();
+    stubFetch();
+    const failing = async () => {
+      throw new Error("catalog broke");
+    };
+
+    await expect(runBootstrap({ db, catalogPath, imagesDir, network: { resolveCatalog: failing } })).rejects.toThrow();
+
+    expect(await stored(db)).toBe("catalog,standards,runStandards,images,muscles");
   });
 });
 
