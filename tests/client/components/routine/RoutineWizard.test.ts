@@ -450,6 +450,19 @@ describe("RoutineWizard: saving", () => {
     expect(wrapper.emitted("created")).toHaveLength(1);
   });
 
+  it("creates a routine when crypto.randomUUID does not exist", async () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal("crypto", { getRandomValues: real.getRandomValues.bind(real) });
+    try {
+      const wrapper = await reachFastPathWithOneExercise("Legs");
+      await wrapper.find(".save-btn").trigger("click");
+      await flush();
+      expect(createMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("update-saves against the existing routine id in edit mode", async () => {
     const routine = makeRoutine();
     const wrapper = mountWizard({ routine });

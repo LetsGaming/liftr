@@ -24,6 +24,7 @@ import { useRoutineStore, type Routine, type RoutineExerciseInput, type SetTarge
 import ArrangeStep from "./ArrangeStep.vue";
 import FastPathStep from "./FastPathStep.vue";
 import PathChooser from "./PathChooser.vue";
+import { randomId } from "../../lib/id";
 import PickStepManual from "./PickStepManual.vue";
 import PickStepMuscles from "./PickStepMuscles.vue";
 import ReviewStep from "./ReviewStep.vue";
@@ -51,7 +52,7 @@ export interface DraftExercise {
 }
 
 const name = ref("");
-/** Keyed by a per-selection entryId (crypto.randomUUID()), NOT exerciseId: a routine can hold the
+/** Keyed by a per-selection entryId (randomId()), NOT exerciseId: a routine can hold the
  *  same exercise more than once (e.g. a warm-up ramp and the working sets as separate entries, or
  *  a drop-set block right after the main sets), so exerciseId can't be the map key. Each
  *  DraftExercise carries its own exerciseId instead. The pick step still toggles by exerciseId
@@ -90,7 +91,7 @@ async function applySuggestions(muscleSlugs: string[]) {
   try {
     const suggestions = await routineStore.suggest(muscleSlugs);
     for (const s of suggestions) {
-      const entryId = crypto.randomUUID();
+      const entryId = randomId();
       selected.set(entryId, {
         exerciseId: s.exerciseId,
         sets: s.targetSets.map((set) => ({ ...set })),
@@ -129,7 +130,7 @@ function hydrateFrom(routine: Routine | null | undefined) {
   for (let i = 0; i < ordered.length; i++) {
     const re = ordered[i]!;
     const next = ordered[i + 1];
-    selected.set(crypto.randomUUID(), {
+    selected.set(randomId(), {
       exerciseId: re.exerciseId,
       sets: re.targetSets.map((s) => ({ ...s })),
       linkNext: re.supersetGroup != null && next?.supersetGroup === re.supersetGroup,
@@ -170,7 +171,7 @@ function toggleSelect(exerciseId: string) {
   // turning weight tracking on for a bodyweight exercise (weighted dips/pull-ups).
   const isBodyweight = catalog.byId(exerciseId)?.isBodyweight ?? false;
   const weightKg = isBodyweight ? null : 0;
-  const entryId = crypto.randomUUID();
+  const entryId = randomId();
   selected.set(entryId, {
     exerciseId,
     sets: [
@@ -304,7 +305,7 @@ function duplicateExercise(entryId: string) {
   const entries = selectedOrder.value.slice();
   const index = entries.findIndex(([id]) => id === entryId);
   if (index === -1) return;
-  const newEntryId = crypto.randomUUID();
+  const newEntryId = randomId();
   const clone: DraftExercise = {
     exerciseId: cfg.exerciseId,
     sets: cfg.sets.map((s) => ({ ...s })),

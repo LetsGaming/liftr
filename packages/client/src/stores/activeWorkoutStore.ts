@@ -24,6 +24,7 @@ import { requestNotificationPermission } from "../lib/notificationPermission";
 import { recordScope, resolveScope, scopedKey } from "../lib/ownerScope";
 import { cancelRestAlert, scheduleRestAlert } from "../lib/restAlert";
 import { setKindLabel } from "../lib/setKindLabels";
+import { randomId } from "../lib/id";
 import { computeAdvanceAfterLog } from "../lib/supersetAdvance";
 import { claimWriter, lostWriter, releaseWriter } from "../lib/tabLock";
 import { useSyncStore, type RankVerdict } from "./syncStore";
@@ -388,7 +389,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       if (this.isActive) return false;
 
       scope = recordScope();
-      const workoutId = crypto.randomUUID();
+      const workoutId = randomId();
       const startedAt = Date.now();
 
       this.$patch({
@@ -404,7 +405,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
         rest: null,
         finishing: false,
         exercises: inputs.map((input) => {
-          const workoutExerciseId = crypto.randomUUID();
+          const workoutExerciseId = randomId();
           return {
             workoutExerciseId,
             exerciseId: input.exerciseId,
@@ -421,7 +422,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       const sync = useSyncStore();
       await sync.enqueue(
         {
-          clientId: crypto.randomUUID(),
+          clientId: randomId(),
           type: "start_workout",
           payload: {
             id: workoutId,
@@ -567,7 +568,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       // other path.
       if (set.reps <= 0) return null;
 
-      const clientId = crypto.randomUUID();
+      const clientId = randomId();
       set.logged = true;
       set.loggedAt = Date.now();
       set.clientId = clientId;
@@ -638,7 +639,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
 
       try {
         await useSyncStore().enqueue(
-          { clientId: crypto.randomUUID(), type: "delete_set", payload: { workoutId: this.workoutId, setClientId } },
+          { clientId: randomId(), type: "delete_set", payload: { workoutId: this.workoutId, setClientId } },
           snapshot(this.$state),
           ownScope(this.$state),
         );
@@ -718,7 +719,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
      */
     async addExercise(input: StartExerciseInput) {
       if (this.finishing || writesElsewhere(this.$state)) return;
-      const workoutExerciseId = crypto.randomUUID();
+      const workoutExerciseId = randomId();
       const orderIndex = this.exercises.length;
       const exercise: ActiveExercise = {
         workoutExerciseId,
@@ -737,7 +738,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       try {
         await sync.enqueue(
           {
-            clientId: crypto.randomUUID(),
+            clientId: randomId(),
             type: "add_exercise",
             payload: { id: workoutExerciseId, workoutId: this.workoutId!, exerciseId: input.exerciseId, orderIndex },
           },
@@ -828,7 +829,7 @@ export const useActiveWorkoutStore = defineStore("activeWorkout", {
       try {
         result = await sync.enqueueAndAwaitFlush(
           {
-            clientId: crypto.randomUUID(),
+            clientId: randomId(),
             type: "finish_workout",
             payload: {
               workoutId,

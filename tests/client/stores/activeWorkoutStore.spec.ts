@@ -159,6 +159,23 @@ describe("activeWorkoutStore: workout-level notes (Task 2)", () => {
   });
 });
 
+describe("activeWorkoutStore: plain http page", () => {
+  it("starts a workout when crypto.randomUUID does not exist", async () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal("crypto", { getRandomValues: real.getRandomValues.bind(real) });
+    try {
+      const store = useActiveWorkoutStore();
+      await store.start(null, "Test", [
+        { exerciseId: "ex-1", name: "Bench Press", isBodyweight: false, targetSets: [{ reps: 8, weightKg: null }] },
+      ]);
+      expect(store.workoutId).toMatch(/^[0-9a-f]{32}$/);
+      expect(store.exercises[0]!.workoutExerciseId).toMatch(/^[0-9a-f]{32}$/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 // Bug fix (user report): reps was defaulting to last time's *actual* reps performed, which could
 // silently drift the target down (e.g. a failed/short set became the new "default" forever):
 // unlike weightKg, reps should always start at the routine's prescribed target, editable from
