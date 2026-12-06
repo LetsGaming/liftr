@@ -1,8 +1,8 @@
 /** Map tile providers the server relays. The server and the client share this table: the server
  *  picks the upstream per tile, the client shows the matching credit. */
-import { boxContains, tileBounds, tileCenter } from "./geo.js";
+import { boxContains, tileBounds, tileCenter, type GeoBox } from "./geo.js";
 import { stateAt, type StateId } from "./germanyStates.js";
-import { SATELLITE_CREDIT_EOX, STATE_IMAGERY, STATE_MIN_Z } from "./stateImagery.js";
+import { BERLIN_CREDIT_FOR_BB, SATELLITE_CREDIT_EOX, STATE_IMAGERY, STATE_MIN_Z } from "./stateImagery.js";
 
 export const TILE_PROVIDERS = ["osm", "satellite"] as const;
 export type TileProvider = (typeof TILE_PROVIDERS)[number];
@@ -46,15 +46,30 @@ export function tileStatePlan(z: number, x: number, y: number): TileStatePlan {
   const border = found.some((s) => s === null) || states.length > 1;
   const covered = states.filter((id) => {
     const e = STATE_IMAGERY[id];
+    if (!e.enabled) return false;
     return e.kind === "xyz" ? boxContains(e.coverage, c.lat, c.lng) : e.layers.some((l) => boxContains(l.coverage, c.lat, c.lng));
   });
   return { states: covered, border };
 }
 
-/** The credit for the imagery around a point, for the map's attribution line. */
-export function satelliteCreditAt(lat: number, lng: number, zoom: number = STATE_MIN_Z): string {
+/** The credit for the imagery in a map view, for the attribution line: the credit of every enabled
+ *  state found at the centre, the corners and the edge midpoints of the view, then the EOX credit.
+ *  Below STATE_MIN_Z only the EOX credit applies. Brandenburg's service covers Berlin, and its licence
+ *  asks for a Berlin credit when Berlin data is shown, so that credit is added when both are in view. */
+export function satelliteCreditFor(view: GeoBox, zoom: number): string {
   if (zoom < STATE_MIN_Z) return SATELLITE_CREDIT_EOX;
-  const state = stateAt(lat, lng);
-  const entry = state ? STATE_IMAGERY[state] : null;
-  return entry?.enabled ? `${entry.attribution}, ${SATELLITE_CREDIT_EOX}` : SATELLITE_CREDIT_EOX;
+  const midLat = (view.north + view.south) / 2;
+  const midLng = (view.west + view.east) / 2;
+  const lats = [midLat, view.north, view.south];
+  const lngs = [midLng, view.west, view.east];
+  const found: StateId[] = [];
+  for (const lat of lats) {
+    for (const lng of lngs) {
+      const id = stateAt(lat, lng);
+      if (id && !found.includes(id)) found.push(id);
+    }
+  }
+  const credits = found.filter((id) => STATE_IMAGERY[id].enabled).map((id) => STATE_IMAGERY[id].attribution);
+  if (found.includes("BB") && found.includes("BE") && STATE_IMAGERY.BB.enabled) credits.push(BERLIN_CREDIT_FOR_BB);
+  return [...credits, SATELLITE_CREDIT_EOX].join(", ");
 }

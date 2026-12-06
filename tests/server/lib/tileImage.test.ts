@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLANK_IMAGE_MAX_BYTES, judgeStateTile, pngCoverage } from "~server/lib/tileImage.js";
+import { BLANK_IMAGE_MAX_BYTES, judgeStateTile, pngCoverage, pngDominantShare } from "~server/lib/tileImage.js";
 import { makePng } from "../helpers/png.js";
 
 const JPEG = (n: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, 3)]);
@@ -50,5 +50,34 @@ describe("judgeStateTile", () => {
     expect(judgeStateTile(makePng(), "image/png")).toBe("good");
     expect(judgeStateTile(makePng({ alpha: () => 0 }), "image/png")).toBe("blank");
     expect(judgeStateTile(makePng({ alpha: (x) => (x < 32 ? 0 : 255) }), "image/png")).toBe("partial");
+  });
+});
+
+describe("opaque fill of a border tile", () => {
+  const leftThird = (x: number) => x < 22;
+  it("measures the share of the most common colour", () => {
+    expect(pngDominantShare(makePng({ colorType: 6, solid: (x) => x < 32 }))).toBeGreaterThanOrEqual(0.5);
+    expect(pngDominantShare(makePng({ colorType: 2, solid: (x) => x < 32 }))).toBeGreaterThanOrEqual(0.5);
+    expect(pngDominantShare(makePng({ colorType: 6 }))).toBeLessThan(0.05);
+  });
+
+  it("calls an opaque border tile with a fill of 25 percent or more partial, and keeps interior tiles", () => {
+    const filled = makePng({ colorType: 6, solid: (x) => leftThird(x) || x < 26 });
+    const rgb = makePng({ colorType: 2, solid: (x) => x < 20 });
+    expect(judgeStateTile(filled, "image/png", true)).toBe("partial");
+    expect(judgeStateTile(rgb, "image/png", true)).toBe("partial");
+    expect(judgeStateTile(filled, "image/png", false)).toBe("good");
+    expect(judgeStateTile(makePng(), "image/png", true)).toBe("good");
+  });
+
+  it("keeps a tile whose most common colour stays under 25 percent", () => {
+    expect(judgeStateTile(makePng({ solid: (x) => x < 10 }), "image/png", true)).toBe("good");
+  });
+});
+
+describe("decoder size limit", () => {
+  it("decodes a 512 px tile and refuses a larger one", () => {
+    expect(pngCoverage(makePng({ size: 512 }))).toBe("full");
+    expect(pngCoverage(makePng({ size: 513 }))).toBe("invalid");
   });
 });

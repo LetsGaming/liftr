@@ -4,7 +4,7 @@ import {
   STATE_IMAGERY,
   STATE_MIN_Z,
   mercatorBbox,
-  satelliteCreditAt,
+  satelliteCreditFor,
   stateAt,
   stateTileRequest,
   tileBounds,
@@ -201,14 +201,47 @@ describe("per-state rules", () => {
 });
 
 describe("map credit", () => {
+  const around = (lat: number, lng: number, d = 0.004) => ({ west: lng - d, south: lat - d, east: lng + d, north: lat + d });
+
   it("shows the state credit with the EOX credit from zoom 15, and EOX alone below or abroad", () => {
-    expect(satelliteCreditAt(48.1374, 11.5755, 17)).toBe(`${STATE_IMAGERY.BY.attribution}, ${SATELLITE_CREDIT_EOX}`);
-    expect(satelliteCreditAt(48.1374, 11.5755, STATE_MIN_Z - 1)).toBe(SATELLITE_CREDIT_EOX);
-    expect(satelliteCreditAt(48.8566, 2.3522, 17)).toBe(SATELLITE_CREDIT_EOX);
+    expect(satelliteCreditFor(around(48.1374, 11.5755), 17)).toBe(`${STATE_IMAGERY.BY.attribution}, ${SATELLITE_CREDIT_EOX}`);
+    expect(satelliteCreditFor(around(48.1374, 11.5755), STATE_MIN_Z - 1)).toBe(SATELLITE_CREDIT_EOX);
+    expect(satelliteCreditFor(around(48.8566, 2.3522), 17)).toBe(SATELLITE_CREDIT_EOX);
+  });
+
+  it("names every state in view, so a view across a border shows both credits", () => {
+    const credit = satelliteCreditFor(around(53.6805, 10.0, 0.02), 16);
+    expect(credit).toContain(STATE_IMAGERY.HH.attribution);
+    expect(credit).toContain(STATE_IMAGERY.SH.attribution);
+    expect(credit.endsWith(SATELLITE_CREDIT_EOX)).toBe(true);
+  });
+
+  it("names a state that is in a corner of the view but not at its centre", () => {
+    const credit = satelliteCreditFor({ west: 9.95, south: 53.67, east: 10.05, north: 53.7 }, 15);
+    expect(credit).toContain(STATE_IMAGERY.SH.attribution);
+    expect(credit).toContain(STATE_IMAGERY.HH.attribution);
+  });
+
+  it("adds the Berlin credit that Brandenburg's licence asks for when Berlin is in the view", () => {
+    const credit = satelliteCreditFor({ west: 13.0, south: 52.3, east: 13.5, north: 52.6 }, 15);
+    expect(credit).toContain(STATE_IMAGERY.BB.attribution);
+    expect(credit).toContain("© Geoportal Berlin, dl-de/by-2-0");
+    expect(satelliteCreditFor(around(52.3906, 13.0645, 0.003), 17)).not.toContain("Geoportal Berlin");
   });
 
   it("shows EOX alone where the state service is switched off", () => {
     expect(STATE_IMAGERY.ST.enabled).toBe(false);
-    expect(satelliteCreditAt(52.1205, 11.6276, 17)).toBe(SATELLITE_CREDIT_EOX);
+    expect(satelliteCreditFor(around(52.1205, 11.6276), 17)).toBe(SATELLITE_CREDIT_EOX);
+  });
+
+  it("prints no guessed year for Mecklenburg-Vorpommern", () => {
+    expect(STATE_IMAGERY.MV.attribution).toBe("© GeoBasis-DE/M-V");
+  });
+});
+
+describe("tile plan and switched-off states", () => {
+  it("never lists a switched-off state, so it cannot use up an attempt", () => {
+    const t = tileOf(52.1205, 11.6276, 17);
+    expect(tileStatePlan(17, t.x, t.y).states).toEqual([]);
   });
 });

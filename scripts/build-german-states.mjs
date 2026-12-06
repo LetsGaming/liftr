@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 const SOURCE_URL = "https://daten.gdz.bkg.bund.de/produkte/vg/vg2500/aktuell/vg2500_12-31.utm32s.shape.zip";
 const OUT = fileURLToPath(new URL("../packages/shared/src/map/germanyStates.json", import.meta.url));
 const USER_AGENT = "Liftr maintainer script (+https://github.com/LetsGaming/liftr)";
+// Rings under 2 km2 are dropped, so Helgoland (about 1 km2) gets no state and uses EOX.
 const MIN_RING_AREA_M2 = 2e6;
 
 const STATE_BY_CODE = {

@@ -18,6 +18,10 @@ const fakeMap = {
   on: vi.fn(),
   getCenter: vi.fn(() => ({ lat: 52.5, lng: 13.4 })),
   getZoom: vi.fn(() => 16),
+  getBounds: vi.fn(() => {
+    const c = fakeMap.getCenter();
+    return { getWest: () => c.lng - 0.003, getEast: () => c.lng + 0.003, getSouth: () => c.lat - 0.003, getNorth: () => c.lat + 0.003 };
+  }),
   attributionControl: { addAttribution: vi.fn(), removeAttribution: vi.fn() },
 };
 
@@ -201,6 +205,15 @@ describe("LeafletMapBase", () => {
     fakeMap.getCenter.mockReturnValue({ lat: 50.94, lng: 6.96 });
     moveend();
     expect(fakeMap.attributionControl.addAttribution).toHaveBeenLastCalledWith(`Geobasis NRW, ${eox}`);
+
+    // a view across the Hamburg and Schleswig-Holstein border names both services
+    fakeMap.getCenter.mockReturnValue({ lat: 53.6805, lng: 10.0 });
+    fakeMap.getBounds.mockReturnValueOnce({ getWest: () => 9.98, getEast: () => 10.02, getSouth: () => 53.67, getNorth: () => 53.69 });
+    moveend();
+    const border = fakeMap.attributionControl.addAttribution.mock.calls.at(-1)![0] as string;
+    expect(border).toContain("Landesbetrieb Geoinformation und Vermessung");
+    expect(border).toContain("LVermGeo SH");
+    expect(border.endsWith(eox)).toBe(true);
 
     fakeMap.getZoom.mockReturnValue(12);
     moveend();

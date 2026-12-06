@@ -24,6 +24,8 @@ export interface PngOptions {
   /** Filter byte of every row: 0 none, 1 sub, 2 up, 3 average, 4 paeth. */
   filter?: 0 | 1 | 2 | 3 | 4;
   withTrns?: boolean;
+  /** Pixels for which this returns true are one exact colour (an opaque fill). */
+  solid?: (x: number, y: number) => boolean;
 }
 
 /** A small valid PNG. For filters other than 0 the rows are filtered for real, so the decoder's
@@ -40,6 +42,7 @@ export function makePng(opts: PngOptions = {}): Buffer {
     const row = new Array<number>(size * channels);
     for (let x = 0; x < size; x++) {
       for (let c = 0; c < channels; c++) row[x * channels + c] = rand();
+      if (opts.solid?.(x, y)) for (let c = 0; c < Math.min(channels, 3); c++) row[x * channels + c] = 255;
       if (colorType === 6) row[x * 4 + 3] = opts.alpha ? opts.alpha(x, y) : 255;
       if (colorType === 4) row[x * 2 + 1] = opts.alpha ? opts.alpha(x, y) : 255;
     }

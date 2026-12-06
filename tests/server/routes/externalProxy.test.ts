@@ -578,16 +578,20 @@ describe("satellite fallback to EOX", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps a coverage fallback for the long lifetime", async () => {
+  it("keeps a coverage fallback for about a day", async () => {
     fetchMock.mockImplementation(async (url: string | URL) =>
       nrwHost(url) ? imageResponse(RGBA_PNG_BIG) : imageResponse(JPEG, "image/jpeg"),
     );
     const t = await tokenFor();
     await app.inject({ method: "GET", url: `${SAT_NRW}?t=${t}` });
-    now += 6 * DAY;
+    now += 23 * 3600_000;
     const t2 = await tokenFor();
     await app.inject({ method: "GET", url: `${SAT_NRW}?t=${t2}` });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    now += 2 * 3600_000;
+    const t3 = await tokenFor();
+    await app.inject({ method: "GET", url: `${SAT_NRW}?t=${t3}` });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it.each([
@@ -947,7 +951,7 @@ describe("satellite imagery of the German states", () => {
     expect(urls().map((u) => new URL(u).host)).toEqual(["dienste.gdi-sh.de", "geodienste.hamburg.de", "tiles.maps.eox.at"]);
   });
 
-  it("a border tile that is settled is not asked again for days", async () => {
+  it("a border tile that is settled is not asked again for about a day", async () => {
     const partial = makePng({ alpha: (x) => (x < 32 ? 0 : 255) });
     fetchMock.mockImplementation(async (url: string | URL) =>
       isEox(url) ? imageResponse(EOX_JPEG, "image/jpeg") : imageResponse(partial),
@@ -956,11 +960,15 @@ describe("satellite imagery of the German states", () => {
     const t = await tokenFor();
     await app.inject({ method: "GET", url: `${edge}?t=${t}` });
     const calls = fetchMock.mock.calls.length;
-    now += 6 * DAY;
+    now += 23 * 3600_000;
     const t2 = await tokenFor();
     const again = await app.inject({ method: "GET", url: `${edge}?t=${t2}` });
     expect(again.rawPayload.equals(EOX_JPEG)).toBe(true);
     expect(fetchMock.mock.calls.length).toBe(calls);
+    now += 2 * 3600_000;
+    const t3 = await tokenFor();
+    await app.inject({ method: "GET", url: `${edge}?t=${t3}` });
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
   });
 
   it.each([
@@ -1040,6 +1048,96 @@ describe("satellite imagery of the German states", () => {
     const t = await tokenFor();
     await Promise.all([9.72, 9.73, 9.74].map((lng) => app.inject({ method: "GET", url: `${satUrl(52.3759, lng)}?t=${t}` })));
     expect(peak).toBe(1);
+  });
+
+  it.each([
+    ["a tiny blank JPEG", () => imageResponse(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(600, 1)]), "image/jpeg")],
+    ["a fully transparent PNG", () => imageResponse(makePng({ alpha: () => 0 }))],
+    ["a broken PNG", () => imageResponse(Buffer.concat([PNG, Buffer.alloc(3000, 2)]))],
+  ])("keeps the EOX stand-in for %s for about a day, not for a week", async (_label, blank) => {
+    fetchMock.mockImplementation(async (url: string | URL) => (isEox(url) ? imageResponse(EOX_JPEG, "image/jpeg") : blank()));
+    const hannover = satUrl(52.3759, 9.732);
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `${hannover}?t=${t}` });
+    const calls = fetchMock.mock.calls.length;
+    now += 23 * 3600_000;
+    await app.inject({ method: "GET", url: `${hannover}?t=${await tokenFor()}` });
+    expect(fetchMock.mock.calls.length).toBe(calls);
+    now += 2 * 3600_000;
+    await app.inject({ method: "GET", url: `${hannover}?t=${await tokenFor()}` });
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it("one exception document does not skip the state for the next tile", async () => {
+    let stateCalls = 0;
+    fetchMock.mockImplementation(async (url: string | URL) => {
+      if (isEox(url)) return imageResponse(EOX_JPEG, "image/jpeg");
+      stateCalls++;
+      return stateCalls === 1
+        ? imageResponse(Buffer.from("<ServiceExceptionReport/>"), "application/vnd.ogc.se_xml")
+        : imageResponse(STATE_JPEG, "image/jpeg");
+    });
+    const t = await tokenFor();
+    const first = await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.732)}?t=${t}` });
+    expect(first.rawPayload.equals(EOX_JPEG)).toBe(true);
+    const second = await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.7345)}?t=${t}` });
+    expect(second.rawPayload.equals(STATE_JPEG)).toBe(true);
+    expect(stateCalls).toBe(2);
+    // the stand-in of the bad tile is short lived
+    now += 11 * 60_000;
+    const again = await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.732)}?t=${await tokenFor()}` });
+    expect(again.rawPayload.equals(STATE_JPEG)).toBe(true);
+  });
+
+  it("an oversized answer from the state is a bad tile, not a reason to skip the state", async () => {
+    let stateCalls = 0;
+    fetchMock.mockImplementation(async (url: string | URL) => {
+      if (isEox(url)) return imageResponse(EOX_JPEG, "image/jpeg");
+      stateCalls++;
+      return stateCalls === 1 ? imageResponse(Buffer.concat([JPEG, Buffer.alloc(300 * 1024, 1)]), "image/jpeg") : imageResponse(STATE_JPEG, "image/jpeg");
+    });
+    const t = await tokenFor();
+    await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.732)}?t=${t}` });
+    const second = await app.inject({ method: "GET", url: `${satUrl(52.3759, 9.7345)}?t=${t}` });
+    expect(second.rawPayload.equals(STATE_JPEG)).toBe(true);
+  });
+
+  it("a saturated state queue sends the tile to EOX instead of answering 503", async () => {
+    await app.close();
+    app = await build({ stateLimits: { concurrency: 1, perMinute: 100 }, queueWaitMs: 50 });
+    fetchMock.mockImplementation(async (url: string | URL) => {
+      if (isEox(url)) return imageResponse(EOX_JPEG, "image/jpeg");
+      await new Promise((r) => setTimeout(r, 300));
+      return imageResponse(STATE_JPEG, "image/jpeg");
+    });
+    const t = await tokenFor();
+    const all = await Promise.all([9.72, 9.73, 9.74].map((lng) => app.inject({ method: "GET", url: `${satUrl(52.3759, lng)}?t=${t}` })));
+    expect(all.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+    expect(all.filter((r) => r.rawPayload.equals(EOX_JPEG)).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("a border tile with an opaque fill is partial and is not used", async () => {
+    const filled = makePng({ colorType: 2, solid: (x) => x < 24 });
+    const good = makePng({ colorType: 2 });
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      String(url).includes("geodienste.hamburg.de") ? imageResponse(good) : isEox(url) ? imageResponse(EOX_JPEG, "image/jpeg") : imageResponse(filled),
+    );
+    const t = await tokenFor();
+    const res = await app.inject({ method: "GET", url: `${satUrl(53.6805, 10.0)}?t=${t}` });
+    expect(res.rawPayload.equals(good)).toBe(true);
+  });
+
+  it("Bayern, which fills ground outside its state with white, is not asked for a border tile", async () => {
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      isEox(url) ? imageResponse(EOX_JPEG, "image/jpeg") : imageResponse(STATE_JPEG, "image/jpeg"),
+    );
+    const t = await tokenFor();
+    // Neu-Ulm on the Danube at z16: the tile centre is in Bayern, the river is the state border
+    const edge = await app.inject({ method: "GET", url: `${satUrl(48.4, 9.9985, 16)}?t=${t}` });
+    expect(edge.rawPayload.equals(EOX_JPEG)).toBe(true);
+    expect(urls().some((u) => u.includes("bayernwolke"))).toBe(false);
+    const inside = await app.inject({ method: "GET", url: `${satUrl(48.1374, 11.5755, 16)}?t=${t}` });
+    expect(inside.rawPayload.equals(STATE_JPEG)).toBe(true);
   });
 
   it("every enabled state service is on the host allow-list, and no switched-off one is asked", async () => {

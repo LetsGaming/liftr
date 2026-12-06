@@ -254,8 +254,8 @@ The reasons, the provider licences read on 2026-12-06 and what was rejected are 
   because an image tag cannot send headers. The tile route checks it with a constant-time compare
   and rejects a missing, malformed, expired, tampered or deleted-user token with 401. A token grants
   map tiles only and is not revoked by logging out.
-- **No open relay.** The upstream URL is built from a fixed table of three tile hosts and
-  `api.github.com`; nothing from the request goes into a host or a path except integers checked
+- **No open relay.** The upstream URL is built from a fixed table of hosts (OpenStreetMap, EOX, the official
+  state orthophoto services listed in the outbound table) and `api.github.com`; nothing from the request goes into a host or a path except integers checked
   against the zoom (provider `osm` 0 to 19, `satellite` 0 to 18). https only, redirects refused,
   5 second timeout, 200 KB cap (512 KB for a transparent PNG of a border tile) that also holds when upstream hides the length, content type
   `image/png` or `image/jpeg` and bytes that match it.
@@ -280,12 +280,16 @@ The reasons, the provider licences read on 2026-12-06 and what was rejected are 
   small committed table of simplified state borders (`packages/shared/src/map/germanyStates.json`,
   built by `scripts/build-german-states.mjs` from BKG VG2500, never downloaded at runtime) and asks that
   state's official orthophoto service. Below zoom 15, abroad and for a switched-off state, EOX answers. A
-  tile near a border is asked as a transparent PNG: an empty or partly empty answer is not a tile, the
-  neighbour state is asked (up to three services), then EOX. A WMS exception document, a non-image, a
-  tiny blank image and a transparent PNG are never stored as a tile. A service fault (5xx, 429, timeout,
-  exception) makes the EOX stand-in live for 10 minutes only, and that state is skipped for one minute. Each
-  state service has its own cap: 3 requests at once and 120 a minute, so one state cannot be hammered
-  (a WMS renders every tile at the state). NRW answers JPEG for covered ground and PNG for none.
+  tile near a border is asked as a transparent PNG: an empty, partly empty or colour-filled answer is not
+  a tile, the neighbour state is asked (up to three services), then EOX. A WMS exception document, a
+  non-image, a tiny blank image and a transparent PNG are never stored as a tile. A tile that a state
+  answered with nothing usable keeps its EOX stand-in for 24 hours; a failure keeps it for 10 minutes. Only an
+  unreachable service (timeout, network error, 5xx, 429) makes the server skip that state for one
+  minute: one bad answer affects one tile only. Each state service has its own cap, 3 requests at once
+  and 120 a minute, so one state cannot be hammered (a WMS renders every tile at the state); beyond it
+  EOX answers. One tile uses one unit of the fetch budget but can cause up to four upstream requests
+  (three states and EOX). NRW answers JPEG for covered ground and PNG for none. Bayern is not asked for
+  border tiles (it paints outside ground white). To switch a state on or off, see ADR 0015.
 - **Service worker.** It stores no tiles. Old tile caches are deleted when the new service worker
   activates and when tiles are switched off.
 - **Release check.** `GET /api/app-release` returns the latest release of the project (tag,

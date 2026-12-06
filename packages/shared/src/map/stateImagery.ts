@@ -23,7 +23,11 @@ interface Common {
   reviewed: string;
   /** Who to ask for written confirmation of caching and relay, or why the entry is off. */
   contact: string;
-  /** False when the service cannot be used today. The tile then comes from EOX. */
+  /** False when the service cannot be used today. The tile then comes from EOX.
+   *  To switch a state on: fix the entry here (URL, layer), set `enabled` to true, make sure its host is
+   *  in ALLOWED_UPSTREAM_HOSTS (packages/server/src/lib/upstreamFetch.ts), list the host in the outbound
+   *  tables of README.md and docs/SECURITY.md, and delete the server's `tile-cache/satellite` folder so
+   *  the EOX stand-ins cached for that state disappear. See docs/adr/0015-tile-and-release-relay.md. */
   enabled: boolean;
   disabledReason?: string;
 }
@@ -45,6 +49,10 @@ export interface XyzImagery extends Common {
   coverage: GeoBox;
   /** True when a PNG answer means "no imagery here" (the service sends JPEG for real tiles). */
   pngMeansEmpty?: boolean;
+  /** True when the service paints ground outside its state in one opaque colour (measured for Bayern:
+   *  white). A JPEG cannot be checked for that without a decoder, so the service is not asked for a
+   *  border tile. */
+  fillsOutside?: boolean;
 }
 
 export type StateImagery = WmsImagery | XyzImagery;
@@ -60,6 +68,8 @@ const link = (href: string, text: string) => `<a href="${href}" target="_blank" 
 const DL_BY = link("https://www.govdata.de/dl-de/by-2-0", "dl-de/by-2-0");
 const CC_BY = link("https://creativecommons.org/licenses/by/4.0/deed.de", "CC BY 4.0");
 const box = (west: number, south: number, east: number, north: number): GeoBox => ({ west, south, east, north });
+/** Brandenburg's licence asks for this extra credit when Berlin data is shown. Its service covers the Berlin area. */
+export const BERLIN_CREDIT_FOR_BB = "© Geoportal Berlin, dl-de/by-2-0";
 const REVIEWED = "2026-12-06: capabilities read, one tile fetched with the Liftr user agent";
 
 export const STATE_IMAGERY: Record<StateId, StateImagery> = {
@@ -85,6 +95,7 @@ export const STATE_IMAGERY: Record<StateId, StateImagery> = {
     kind: "xyz",
     template: "https://wmtsod1.bayernwolke.de/wmts/by_dop/smerc/{z}/{x}/{y}",
     coverage: box(8.945, 47.248, 13.909, 50.58),
+    fillsOutside: true,
     licence: "Creative Commons Namensnennung 4.0 (CC BY 4.0)",
     licenceUrl: "https://creativecommons.org/licenses/by/4.0/deed.de",
     attribution: `© Datenquellen: Bayerische Vermessungsverwaltung, Europäische Union, enthält Copernicus Sentinel-2 Daten 2018, verarbeitet durch das Bundesamt für Kartographie und Geodäsie (BKG), ${CC_BY}`,
@@ -232,10 +243,10 @@ export const STATE_IMAGERY: Record<StateId, StateImagery> = {
     layers: [{ name: "mv_dop", coverage: box(10.339, 53.039, 14.477, 54.821) }],
     licence: "Creative Commons Namensnennung 4.0 (CC BY 4.0)",
     licenceUrl: "https://creativecommons.org/licenses/by/4.0/deed.de",
-    attribution: `© GeoBasis-DE/M-V 2026`,
+    attribution: "© GeoBasis-DE/M-V",
     nativeMaxZoom: 19,
     reviewed: `${REVIEWED}; adv_dop only: the dop_wmts service has the access constraint "copyright" and is not used`,
-    contact: "geodatenservice@laiv-mv.de (ask which year of last delivery the credit must carry)",
+    contact: "geodatenservice@laiv-mv.de (ask which year of last delivery the credit must carry, then add it to the attribution)",
     enabled: true,
   },
   ST: {

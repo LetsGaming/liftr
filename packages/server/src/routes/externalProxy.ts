@@ -44,9 +44,11 @@ const DAY_MS = 24 * 3600_000;
 /** OSM asks for at least 7 days when a cache cannot read the headers; every provider gets it. */
 const MIN_TILE_TTL_MS = 7 * DAY_MS;
 const MAX_TILE_TTL_MS = 30 * DAY_MS;
-/** A fallback that follows a failure of a state service is kept briefly, so a recovered service is used again. */
+/** A fallback that follows a failure of a state service or a bad answer is kept briefly, so a recovered service is used again. */
 const FALLBACK_TTL_MS = 10 * 60_000;
-/** After a failure the server skips that state for this long instead of waiting for it on every tile. */
+/** An EOX tile that replaces an answer the state gave (blank, partly empty, not found) is kept this long. */
+const SETTLED_TTL_MS = DAY_MS;
+/** After the service is unreachable (timeout, network, 5xx, 429) the server skips that state for this long instead of waiting for it on every tile. */
 const STATE_SKIP_MS = 60_000;
 /** A tile asks at most this many state services (its own, then neighbours) before EOX answers. */
 const MAX_STATE_ATTEMPTS = 3;
@@ -140,8 +142,8 @@ class TileUnavailable extends Error {}
 class TileBusy extends Error {}
 
 interface FetchedTile extends UpstreamBody {
-  /** Set for a stand-in that should not live long. */
-  short?: boolean;
+  /** Set for a stand-in that should not live as long as a real tile. */
+  ttlMs?: number;
 }
 
 export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb, opts: ExternalProxyOptions): void {
@@ -192,10 +194,16 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
 
   type StateAnswer =
     | { tile: UpstreamBody }
-    // The service has no usable imagery here: the next candidate or EOX is asked.
+    // The service answered and has no usable imagery here: the next candidate or EOX is asked, and
+    // the answer is remembered for about a day.
     | { miss: "none" }
-    // The service failed or is over its own cap: the stand-in is kept only briefly.
-    | { miss: "fault" };
+    // Nothing was asked (no layer covers the tile).
+    | { miss: "unasked" }
+    // This tile failed, or the state is over its own cap: the stand-in is kept only briefly.
+    | { miss: "short" };
+
+  /** The global upstream queue refusing a request. It differs from a state's own queue refusing. */
+  class GlobalBusy extends Error {}
 
   async function askState(
     id: StateId,
@@ -206,25 +214,38 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
     user: string,
   ): Promise<StateAnswer> {
     const entry = STATE_IMAGERY[id];
-    if (!entry.enabled) return { miss: "none" };
-    if (now() < (skipUntil.get(id) ?? 0)) return { miss: "fault" };
+    if (!entry.enabled) return { miss: "unasked" };
+    if (border && entry.kind === "xyz" && entry.fillsOutside) return { miss: "unasked" };
+    if (now() < (skipUntil.get(id) ?? 0)) return { miss: "short" };
     const c = tileCenter(z, x, y);
     // Only a WMS can be asked for a transparent PNG; the XYZ services send JPEG or an empty answer.
     const transparent = border && entry.kind === "wms";
     const url = stateTileRequest(entry, z, x, y, c.lat, c.lng, transparent);
-    if (!url) return { miss: "none" };
-    if (!stateRate.take(id)) return { miss: "fault" };
+    if (!url) return { miss: "unasked" };
+    if (!stateRate.take(id)) return { miss: "short" };
     try {
-      const got = await slotsOf(id)(() => getImage(url, user, undefined, transparent ? MAX_PNG_TILE_BYTES : MAX_TILE_BYTES), user);
+      const got = await slotsOf(id)(async () => {
+        try {
+          return await getImage(url, user, undefined, transparent ? MAX_PNG_TILE_BYTES : MAX_TILE_BYTES);
+        } catch (err) {
+          if (err instanceof UpstreamError && err.kind === "busy") throw new GlobalBusy();
+          throw err;
+        }
+      }, user);
       if (entry.kind === "xyz" && entry.pngMeansEmpty && got.contentType === "image/png") return { miss: "none" };
-      return judgeStateTile(got.body, got.contentType as "image/png" | "image/jpeg") === "good" ? { tile: got } : { miss: "none" };
+      return judgeStateTile(got.body, got.contentType as "image/png" | "image/jpeg", border) === "good" ? { tile: got } : { miss: "none" };
     } catch (err) {
-      // Not found means no coverage. Our own queues refusing a request say nothing about the
-      // service. Anything else is a fault of the service.
-      if (err instanceof UpstreamError && err.kind === "busy") throw err;
-      if (err instanceof UpstreamError && err.kind === "not_found") return { miss: "none" };
+      if (err instanceof GlobalBusy) throw new UpstreamError("busy", 503);
+      if (err instanceof UpstreamError) {
+        // The state's own queue is full: EOX answers this tile, the state is not at fault.
+        if (err.kind === "busy") return { miss: "short" };
+        if (err.kind === "not_found") return { miss: "none" };
+        // An exception document, a wrong or oversized body: a bad answer for this tile only.
+        if (err.kind === "rejected") return { miss: "short" };
+      }
+      // Timeout, network error, 5xx, 429: the service is down, skip it for a minute.
       skipUntil.set(id, now() + STATE_SKIP_MS);
-      return { miss: "fault" };
+      return { miss: "short" };
     }
   }
 
@@ -238,14 +259,17 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
   ): Promise<FetchedTile> {
     if (provider === "osm") return getImage(osmUrl(z, x, y), user, etag);
     let short = false;
+    let settled = false;
     const plan = tileStatePlan(z, x, y);
     for (const id of plan.states.slice(0, MAX_STATE_ATTEMPTS)) {
       const answer = await askState(id, z, x, y, plan.border, user);
       if ("tile" in answer) return answer.tile;
-      if (answer.miss === "fault") short = true;
+      if (answer.miss === "short") short = true;
+      if (answer.miss === "none") settled = true;
     }
     const eox = await getImage(eoxUrl(z, x, y), user);
-    return short ? { ...eox, short } : eox;
+    if (short) return { ...eox, ttlMs: FALLBACK_TTL_MS };
+    return settled ? { ...eox, ttlMs: SETTLED_TTL_MS } : eox;
   }
 
   function resolveTile(provider: TileProvider, z: number, x: number, y: number, user: string) {
@@ -259,8 +283,8 @@ export function registerExternalProxyRoutes(app: ZodFastifyInstance, db: LiftrDb
       }
       try {
         const got = await fetchTile(provider, z, x, y, user, provider === "osm" ? (cached?.etag ?? undefined) : undefined);
-        const ttl = got.short
-          ? FALLBACK_TTL_MS
+        const ttl = got.ttlMs
+          ? got.ttlMs
           : Math.min(MAX_TILE_TTL_MS, Math.max(MIN_TILE_TTL_MS, (got.maxAgeSeconds ?? 0) * 1000));
         const tile: CachedTile = {
           body: got.body,
