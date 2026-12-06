@@ -12,6 +12,7 @@
  * can't do. Staying pinned via `position: sticky` inside whichever scrolling container the host
  * provides works the same for both hosts without them needing to cooperate on layout.
  */
+import { formatNumber } from "../../lib/format";
 import { estimateE1rm, missingByTier, type EquipmentRequirement, type TieredRequirement } from "@liftr/shared";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -191,7 +192,7 @@ function missingBadge(req: TieredRequirement): string | null {
       <ProgressChart class="wide-chart" :sets="historySets" :is-bodyweight="exercise.isBodyweight" />
       <div class="stat-row">
         <StatTile :value="bestStatLabel" :label="t('exerciseUi.detail.statBest')" />
-        <StatTile :value="`${Math.round(lifetimeVolumeKg).toLocaleString('de-DE')} kg`" :label="t('exerciseUi.detail.statVolume')" />
+        <StatTile :value="`${formatNumber(lifetimeVolumeKg)} kg`" :label="t('exerciseUi.detail.statVolume')" />
         <StatTile :value="totalSetsLogged" :label="t('exerciseUi.detail.statSets')" />
       </div>
     </div>

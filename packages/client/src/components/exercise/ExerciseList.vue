@@ -9,6 +9,7 @@
  *     get a checkmark badge + highlighted border so "what's picked" is visible at a glance
  *     alongside "what is this exercise" (the thumbnail).
  */
+import { compareNames } from "../../lib/format";
 import { canPerform, missingByTier, type EquipmentRequirement, type TieredRequirement } from "@liftr/shared";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -87,7 +88,7 @@ const filtered = computed(() =>
       // Only a required-tier gap deprioritizes; a recommended-only gap (e.g. no mat) doesn't.
       const doableDiff = Number(missingRequiredFor(a).length > 0) - Number(missingRequiredFor(b).length > 0);
       if (doableDiff !== 0) return doableDiff;
-      return exerciseName(a.slug, a.name).localeCompare(exerciseName(b.slug, b.name), "de");
+      return compareNames(exerciseName(a.slug, a.name), exerciseName(b.slug, b.name));
     }),
 );
 

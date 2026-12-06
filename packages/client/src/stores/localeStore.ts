@@ -14,9 +14,9 @@ export { LOCALES, type Locale };
 const LOCALE_KEY = "liftr.locale";
 
 export function getStoredLocale(): Locale {
-  const stored = localStorage.getItem(LOCALE_KEY);
+  const stored = typeof localStorage === "undefined" ? null : localStorage.getItem(LOCALE_KEY);
   if (isLocale(stored)) return stored;
-  const browser = navigator.language?.toLowerCase();
+  const browser = typeof navigator === "undefined" ? undefined : navigator.language?.toLowerCase();
   return LOCALES.find((code) => code !== SOURCE_LOCALE && browser?.startsWith(code)) ?? SOURCE_LOCALE;
 }
 

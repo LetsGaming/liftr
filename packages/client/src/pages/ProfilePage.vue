@@ -5,6 +5,7 @@
 // Split into composables (each owns its own loading/error state) since this page used to mix
 // six+ unrelated concerns directly in its script setup: see composables/use{ProfileForm,
 // GymSetup,HealthConnectImport,DataExport}.ts.
+import { formatNumber } from "../lib/format";
 import BasePage from "../components/patterns/BasePage.vue";
 import { computed, nextTick, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -536,7 +537,7 @@ async function saveWeight() {
       <p class="hint">{{ t("profile.xp.hint") }}</p>
       <div v-if="xp.loaded" class="stat-row">
         <StatTile :value="t('profile.xp.levelValue', { level: xp.level })" :label="t('profile.xp.levelLabel')" />
-        <StatTile :value="xp.totalXp.toLocaleString('de-DE')" :label="t('profile.xp.totalLabel')" />
+        <StatTile :value="formatNumber(xp.totalXp)" :label="t('profile.xp.totalLabel')" />
       </div>
       <div class="bw-row">
         <span style="flex: 1">{{ xp.showXp ? t("profile.xp.visible") : t("profile.xp.hidden") }}</span>

@@ -31,7 +31,7 @@ import TierLadder from "../components/rank/TierLadder.vue";
 import WorkoutClock from "../components/workout/WorkoutClock.vue";
 import { DIVISION_LABEL, tierLabel, type RankTier } from "../lib/tierIcons";
 import { aggregateMuscles } from "../lib/muscles";
-import { formatDistanceKm } from "../lib/format";
+import { formatDistanceKm, formatMonthDay, formatNumber } from "../lib/format";
 import { lpExplainer } from "../copy/rankCopy";
 import { activityLabel } from "../copy/runCopy";
 import { useExerciseName } from "../composables/useExerciseName";
@@ -135,7 +135,7 @@ async function onRefresh(ev: CustomEvent) {
 }
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "short" });
+  return formatMonthDay(iso);
 }
 
 function xpLabel(item: { kind: string; meta: Record<string, unknown> }) {
@@ -146,7 +146,7 @@ function xpLabel(item: { kind: string; meta: Record<string, unknown> }) {
 function volumeLabel(item: { kind: string; meta: Record<string, unknown> }) {
   if (item.kind !== "workout") return "";
   const v = item.meta.volumeKg as number | undefined;
-  return v != null ? `${Math.round(v).toLocaleString("de-DE")} kg` : "";
+  return v != null ? `${formatNumber(v)} kg` : "";
 }
 function runLabel(item: { kind: string; meta: Record<string, unknown> }) {
   if (item.kind !== "run") return "";
@@ -344,15 +344,15 @@ function retryFailed() {
                     class="volume-bar"
                     :class="{ current: i === 7, selected: i === selectedWeekIndex }"
                     :style="{ height: `${Math.max(4, (v / maxWeeklyVolume) * 100)}%` }"
-                    :title="`${weekLabel(i)}: ${Math.round(v).toLocaleString('de-DE')} kg`"
-                    :aria-label="`${weekLabel(i)}: ${Math.round(v).toLocaleString('de-DE')} kg`"
+                    :title="`${weekLabel(i)}: ${formatNumber(v)} kg`"
+                    :aria-label="`${weekLabel(i)}: ${formatNumber(v)} kg`"
                     @click="selectedWeekIndex = i"
                     @mouseenter="selectedWeekIndex = i"
                   />
                 </div>
                 <div class="volume-caption">
                   <span>{{ weekLabel(selectedWeekIndex) }}</span>
-                  <b class="tnum">{{ Math.round(weeklyVolume[selectedWeekIndex] ?? 0).toLocaleString("de-DE") }} kg</b>
+                  <b class="tnum">{{ formatNumber(weeklyVolume[selectedWeekIndex] ?? 0) }} kg</b>
                 </div>
               </template>
               <EmptyNote v-else align="start" class="tile-empty">{{ t("overview.tiles.volumeEmpty") }}</EmptyNote>

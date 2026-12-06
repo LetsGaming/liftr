@@ -50,6 +50,7 @@ cut.
 
 ### Fixed
 
+- Numbers, dates and the sort order of exercise names now follow the language you chose, also on the share card. English uses a comma between thousands and German uses a point. The map button and the labels of the run replay were German only and are now translated.
 - Clearing the weight or reps field no longer sets it to 0: an empty field keeps the old value.
 - Importing the same GPX or FIT file again no longer creates a second run: the app now says that the file was already imported and keeps the first run. The check works on the content of the file, so a renamed copy counts as the same file, and every person on the server keeps their own run. Runs that you imported before this update have no file mark, so importing their file once more still adds one run, and after that it is recognized.
 - A routine save that fails no longer wipes the exercises of that routine. The server now checks every exercise first, answers an unknown exercise or another person's custom exercise with a clear error, and changes the routine and its exercises, or a mesocycle and its replacement, all or nothing.

@@ -9,7 +9,8 @@
 // code. `document`/`navigator`/`URL`/`File` are true browser boundaries, so this runs under jsdom
 // with those globals stubbed per test rather than under the default node environment.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { canCopyToClipboard, canvasToBlob, copyBlobToClipboard, shareOrDownloadBlob } from "~client/lib/shareCard";
+import { canCopyToClipboard, canvasToBlob, copyBlobToClipboard, shareCardStats, shareOrDownloadBlob } from "~client/lib/shareCard";
+import { i18n } from "~client/i18n";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -168,5 +169,25 @@ describe("shareOrDownloadBlob", () => {
     expect(clickMock).toHaveBeenCalledTimes(1);
     expect(anchor.href).toContain("blob:mock-url");
     expect(anchor.download).toBe("card.png");
+  });
+});
+
+describe("shareCardStats", () => {
+  const model = { durationLabel: "42 min", volumeKg: 12345.6, setCount: 18, prCount: 2 };
+
+  afterEach(() => {
+    i18n.global.locale.value = "de";
+  });
+
+  it("formats the volume and labels in German", () => {
+    i18n.global.locale.value = "de";
+    const [, volume] = shareCardStats(model);
+    expect(volume).toEqual(["12.346 kg", "Volumen"]);
+  });
+
+  it("formats the volume and labels in English after switching the language", () => {
+    i18n.global.locale.value = "en";
+    const [, volume] = shareCardStats(model);
+    expect(volume).toEqual(["12,346 kg", "Volume"]);
   });
 });

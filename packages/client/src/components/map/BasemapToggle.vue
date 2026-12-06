@@ -5,6 +5,7 @@
  * to clear Leaflet's own control panes). Purely a dumb button: the shared preference itself lives
  * in useBasemap.ts so every mounted map can react to it at once.
  */
+import { t } from "../../i18n";
 import AppIcon from "../base/AppIcon.vue";
 import { useBasemap } from "../../composables/useBasemap";
 import { useThirdPartyRequests } from "../../composables/useThirdPartyRequests";
@@ -20,7 +21,7 @@ const { mapTilesEnabled } = useThirdPartyRequests();
     class="basemap-toggle"
     :class="{ active: basemap === 'satellite' }"
     :aria-pressed="basemap === 'satellite'"
-    :aria-label="basemap === 'satellite' ? 'Kartenansicht' : 'Satellitenansicht'"
+    :aria-label="basemap === 'satellite' ? t('map.standardView') : t('map.satelliteView')"
     @click="toggle"
   >
     <AppIcon name="layers" :size="20" />

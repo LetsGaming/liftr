@@ -98,10 +98,11 @@ itself.
 
 ## Known limits
 
-- Dates and numbers are still formatted for `de-DE`, whatever the language. A new language sees
-  German formats in `packages/client/src/lib/format.ts`, `OverviewPage.vue` (dates and volume),
-  `shareCard.ts` (volume on the share card) and the exercise detail volume tile. `ExerciseList.vue`
-  sorts names with German collation (`"de"`), so a new language sorts by German rules.
+- Dates, numbers and name sorting follow the active language through the `INTL_TAGS` table in
+  `packages/client/src/lib/format.ts`. A new language needs one line there (`fr: "fr-FR"`), or it
+  uses the German tag. `tests/client/architecture/localeLiterals.test.ts` fails when a locale tag
+  appears anywhere else in the client. Decimals that use `toFixed` (pace, speed and distance in
+  `format.ts`) still print a decimal point in every language.
 - The web app manifest `lang` (`packages/client/vite.config.ts`) and the `<html lang>` in
   `packages/client/index.html` are static `de`. Only `applyLocale` updates `<html lang>` at
   runtime, after the app starts.

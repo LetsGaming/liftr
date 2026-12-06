@@ -27,7 +27,7 @@ import {
 } from "../health/healthConnect";
 import { refreshCardioDerivedStores } from "../composables/useCardioDerivedStores";
 import { clearSyncLog, readSyncLog, type SyncLogEntry } from "../lib/syncLog";
-import { formatDistanceKm } from "../lib/format";
+import { formatDateTime, formatDistanceKm } from "../lib/format";
 import { useToast } from "../composables/useToast";
 import { useConfirmTap } from "../composables/useConfirmTap";
 
@@ -164,7 +164,7 @@ function copyReport(entry: SyncLogEntry) {
 }
 
 function formatAt(iso: string): string {
-  return new Date(iso).toLocaleString("de-DE");
+  return formatDateTime(iso);
 }
 </script>
 
@@ -269,7 +269,7 @@ function formatAt(iso: string): string {
           </EmptyNote>
           <div v-for="entry in errorLogs" :key="entry.id" class="error-log-row">
             <div class="error-log-meta">
-              <span class="tnum">{{ new Date(entry.occurredAt).toLocaleString("de-DE") }}</span>
+              <span class="tnum">{{ formatDateTime(entry.occurredAt) }}</span>
               <span>{{ entry.method }} {{ entry.url }}</span>
             </div>
             <div class="error-log-message">{{ entry.message }}</div>

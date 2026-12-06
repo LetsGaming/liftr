@@ -944,6 +944,8 @@ shell:
     joinFailed: Invalid invite code or username already taken.
 map:
   tilesOff: "Map tiles are off (Profile)"
+  standardView: Map view
+  satelliteView: Satellite view
 route:
   routeWizard:
     titlePlaceholder: Route name
@@ -974,6 +976,11 @@ route:
 run:
   runReplay:
     play: Play
+    playbackSpeed: Playback speed
+    pace: Pace
+    speed: Speed
+    heartRate: Heart rate
+    cadence: Cadence
     reduceMotionNote: "Autoplay disabled (reduced motion). Manual scrubbing still works."
   liveRunScreen:
     freeRun: Free run

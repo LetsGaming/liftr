@@ -164,7 +164,7 @@ function fmt(ms: number): string {
       </div>
 
       <div class="speed-row">
-        <span class="eyebrow">Geschwindigkeit</span>
+        <span class="eyebrow">{{ t("run.runReplay.playbackSpeed") }}</span>
         <button v-for="s in [1, 2, 4, 8]" :key="s" class="speed-btn" :class="{ active: speed === s }" @click="speed = s">
           {{ s }}×
         </button>
@@ -172,19 +172,19 @@ function fmt(ms: number): string {
 
       <div class="readouts">
         <div class="readout">
-          <span class="eyebrow">Pace</span>
+          <span class="eyebrow">{{ t("run.runReplay.pace") }}</span>
           <span class="tnum">{{ formatPace(currentFrame?.paceSPerKm ?? null) }}</span>
         </div>
         <div class="readout">
-          <span class="eyebrow">Tempo</span>
+          <span class="eyebrow">{{ t("run.runReplay.speed") }}</span>
           <span class="tnum">{{ formatSpeedKmh(currentFrame?.speedKmh ?? null) }}</span>
         </div>
         <div v-if="hasHr" class="readout">
-          <span class="eyebrow">Puls</span>
+          <span class="eyebrow">{{ t("run.runReplay.heartRate") }}</span>
           <span class="tnum">{{ currentFrame?.hr != null ? Math.round(currentFrame.hr) + " bpm" : "–" }}</span>
         </div>
         <div v-if="hasCadence" class="readout">
-          <span class="eyebrow">Kadenz</span>
+          <span class="eyebrow">{{ t("run.runReplay.cadence") }}</span>
           <span class="tnum">{{ currentFrame?.cadence ?? "–" }}</span>
         </div>
       </div>

@@ -5,6 +5,7 @@
  * exists yet, since it's still useful to exercise the loop on a fresh install before you've
  * built anything.
  */
+import { formatNumber } from "../lib/format";
 import BasePage from "../components/patterns/BasePage.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -532,7 +533,7 @@ const WORKOUT_RUNS_TABS = computed(() => [
 
         <div class="stat-row">
           <StatTile :value="finishedSummary.durationLabel" :label="t('workout.finished.duration')" />
-          <StatTile :value="`${Math.round(finishedSummary.volumeKg).toLocaleString('de-DE')} kg`" :label="t('workout.finished.volume')" />
+          <StatTile :value="`${formatNumber(finishedSummary.volumeKg)} kg`" :label="t('workout.finished.volume')" />
           <StatTile :value="finishedSummary.setCount" :label="t('workout.finished.setsLabel')" />
         </div>
 

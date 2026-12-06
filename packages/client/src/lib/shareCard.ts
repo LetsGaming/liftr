@@ -33,6 +33,7 @@ import {
 } from "@liftr/shared";
 import { i18n, t } from "../i18n";
 import { apiBase } from "./api";
+import { formatNumber } from "./format";
 import { MUSCLE_META } from "./muscles";
 import { buildTierEmblem, wingReachUnits, type EmblemGradientDef, type EmblemShape } from "./tierEmblem";
 import { DIVISION_LABEL, tierLabel, type RankTier } from "./tierIcons";
@@ -547,6 +548,18 @@ const EXERCISE_ROW_H = 164;
 const EXERCISE_ROW_GAP = 16;
 const EXERCISE_COL_GAP = 20;
 
+/** Value and label of each stat card, in the active language. */
+export function shareCardStats(
+  model: Pick<WorkoutCardModel, "durationLabel" | "volumeKg" | "setCount" | "prCount">,
+): [string, string][] {
+  return [
+    [model.durationLabel, t("workout.finished.duration")],
+    [`${formatNumber(model.volumeKg)} kg`, t("workout.finished.volume")],
+    [String(model.setCount), t("workout.finished.setsLabel")],
+    [String(model.prCount), t("shareCard.prsLabel")],
+  ];
+}
+
 export async function drawWorkoutCard(canvas: HTMLCanvasElement, model: WorkoutCardModel): Promise<void> {
   // tokens.css's @font-face blocks are declared app-wide, but the browser only actually fetches
   // a face once something on the page requests it: waiting here avoids the first share ever
@@ -674,12 +687,7 @@ export async function drawWorkoutCard(canvas: HTMLCanvasElement, model: WorkoutC
   // ---- Stat cards ----
   const statCount = 4;
   const statCardW = (width - pad * 2 - STAT_GAP * (statCount - 1)) / statCount;
-  const stats: [string, string][] = [
-    [model.durationLabel, t("workout.finished.duration")],
-    [`${Math.round(model.volumeKg).toLocaleString("de-DE")} kg`, t("workout.finished.volume")],
-    [String(model.setCount), t("workout.finished.setsLabel")],
-    [String(model.prCount), t("shareCard.prsLabel")],
-  ];
+  const stats = shareCardStats(model);
   stats.forEach(([value, label], i) => {
     const x = pad + i * (statCardW + STAT_GAP);
     drawStatCard(ctx, x, y, statCardW, STAT_CARD_H, value!, label!, STAT_COLORS[i]!);

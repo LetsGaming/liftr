@@ -1,8 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { i18n } from "../../../packages/client/src/i18n";
 import {
   formatClock,
   formatClockLong,
   formatDateLong,
+  formatDateShort,
+  formatDateTime,
+  formatMonthDay,
+  formatNumber,
+  compareNames,
   formatDurationMinutes,
   formatPace,
   formatSpeedKmh,
@@ -56,8 +62,59 @@ describe("formatDurationMinutes", () => {
   });
 });
 
+beforeEach(() => {
+  i18n.global.locale.value = "de";
+});
+
 describe("formatDateLong", () => {
   it("formats an ISO date as a German long date", () => {
     expect(formatDateLong("2026-09-16T12:00:00.000Z")).toMatch(/^16\. September 2026$/);
+  });
+
+  it("follows the active locale without a reload", () => {
+    i18n.global.locale.value = "en";
+    expect(formatDateLong("2026-09-16T12:00:00.000Z")).toBe("16 September 2026");
+  });
+});
+
+describe("formatNumber", () => {
+  it("uses the German thousands separator", () => {
+    expect(formatNumber(12345.6)).toBe("12.346");
+  });
+
+  it("uses the English thousands separator after switching the locale", () => {
+    i18n.global.locale.value = "en";
+    expect(formatNumber(12345.6)).toBe("12,346");
+  });
+
+  it("honours fraction digits with the locale decimal mark", () => {
+    expect(formatNumber(1234.5, { maximumFractionDigits: 1 })).toBe("1.234,5");
+    i18n.global.locale.value = "en";
+    expect(formatNumber(1234.5, { maximumFractionDigits: 1 })).toBe("1,234.5");
+  });
+});
+
+describe("formatDateShort, formatMonthDay and formatDateTime", () => {
+  const iso = "2026-09-16T12:00:00.000Z";
+
+  it("gives German forms", () => {
+    expect(formatDateShort(iso)).toBe("16.09.2026");
+    expect(formatMonthDay(iso)).toBe("16. Sept.");
+    expect(formatDateTime(iso)).toMatch(/^16\.9\.2026, \d{1,2}:\d{2}:\d{2}$/);
+  });
+
+  it("gives English forms", () => {
+    i18n.global.locale.value = "en";
+    expect(formatDateShort(iso)).toBe("16/09/2026");
+    expect(formatMonthDay(iso)).toBe("16 Sept");
+    expect(formatDateTime(iso)).toMatch(/^16\/09\/2026, \d{2}:\d{2}:\d{2}$/);
+  });
+});
+
+describe("compareNames", () => {
+  it("sorts umlauts by the active locale rules", () => {
+    expect(["Zug", "Äpfel", "Apfel"].sort(compareNames)).toEqual(["Apfel", "Äpfel", "Zug"]);
+    i18n.global.locale.value = "en";
+    expect(["Zug", "Äpfel", "Apfel"].sort(compareNames)).toEqual(["Apfel", "Äpfel", "Zug"]);
   });
 });

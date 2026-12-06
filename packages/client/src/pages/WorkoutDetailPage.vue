@@ -16,7 +16,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useConfirmTap } from "../composables/useConfirmTap";
 import { useExerciseName } from "../composables/useExerciseName";
 import { useToast } from "../composables/useToast";
-import { formatDateLong, formatDurationMinutes } from "../lib/format";
+import { formatDateLong, formatDurationMinutes, formatNumber } from "../lib/format";
 import { canvasToBlob, drawWorkoutCard, shareOrDownloadBlob } from "../lib/shareCard";
 import AppIcon from "../components/base/AppIcon.vue";
 import BasePage from "../components/patterns/BasePage.vue";
@@ -161,7 +161,7 @@ async function share() {
 
       <div class="stat-row">
         <StatTile :value="durationLabel" :label="t('workout.finished.duration')" />
-        <StatTile :value="`${Math.round(totalVolumeKg).toLocaleString('de-DE')} kg`" :label="t('workout.finished.volume')" />
+        <StatTile :value="`${formatNumber(totalVolumeKg)} kg`" :label="t('workout.finished.volume')" />
         <StatTile :value="totalSets" :label="t('workout.finished.setsLabel')" />
         <StatTile :value="orderedExercises.length" :label="t('workoutDetailPage.exercises')" />
       </div>

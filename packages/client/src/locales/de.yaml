@@ -948,6 +948,8 @@ shell:
     joinFailed: Einladungscode ungültig oder Benutzername bereits vergeben.
 map:
   tilesOff: "Kartenkacheln sind aus (Profil)"
+  standardView: Kartenansicht
+  satelliteView: Satellitenansicht
 route:
   routeWizard:
     titlePlaceholder: Name der Strecke
@@ -978,6 +980,11 @@ route:
 run:
   runReplay:
     play: Abspielen
+    playbackSpeed: Geschwindigkeit
+    pace: Pace
+    speed: Tempo
+    heartRate: Puls
+    cadence: Kadenz
     reduceMotionNote: "Automatisches Abspielen deaktiviert (reduzierte Bewegung). Manuell scrubben funktioniert weiterhin."
   liveRunScreen:
     freeRun: Freier Lauf

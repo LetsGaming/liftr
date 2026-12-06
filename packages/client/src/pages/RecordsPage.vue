@@ -20,7 +20,7 @@ import Button from "../components/base/Button.vue";
 import EmptyNote from "../components/base/EmptyNote.vue";
 import ListRow from "../components/patterns/ListRow.vue";
 import { useExerciseName } from "../composables/useExerciseName";
-import { formatClockLong, formatDateShort, formatPace } from "../lib/format";
+import { formatClockLong, formatDateShort, formatNumber, formatPace } from "../lib/format";
 import { usePrStore } from "../stores/prStore";
 import { useRunRankStore, type RunPrListItem } from "../stores/runRankStore";
 import { activityLabel, runCategoryLabel } from "../copy/runCopy";
@@ -87,7 +87,7 @@ function isRecentlyAchieved(iso: string): boolean {
 
 function formatValue(kind: string, value: number): string {
   if (kind === "reps") return t("recordsPage.repsValue", { n: Math.round(value) });
-  if (kind === "volume") return `${Math.round(value).toLocaleString("de-DE")} kg`;
+  if (kind === "volume") return `${formatNumber(value)} kg`;
   // "weight" and "e1rm": e1rm in particular is computed (epley formula: weightKg * (1 +
   // reps/30)) and routinely lands on a non-terminating decimal (e.g. 100kg x 8 reps ->
   // 126.66666666666667), which rendered here unrounded as "126.66666666666667 kg". Round to a
