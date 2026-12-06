@@ -23,6 +23,7 @@ import {
   PEAK_ELIGIBILITY_FLOOR,
   PR_ELIGIBILITY_FLOOR,
   keepClimbBack,
+  replacedEvent,
   replayHistory,
   summarizeHistory,
   type RankBandPosition,
@@ -310,24 +311,36 @@ export function recomputeRankInTransaction(
   };
 }
 
-/** The sets of each workout, oldest workout first, with the time the workout counted. */
+/**
+ * The finished workouts, oldest first, each with the sets that its finish counted first. Sets of a
+ * workout that is still open or was cancelled count from the next finished session on, as in the
+ * live path. Without such a session they do not count.
+ */
 function sessionsInOrder(loggedSets: LoggedSet[]) {
-  const byWorkout = new Map<string, LoggedSet[]>();
-  for (const set of loggedSets) byWorkout.set(set.workoutId, [...(byWorkout.get(set.workoutId) ?? []), set]);
-  return [...byWorkout.entries()]
-    .map(([workoutId, sets]) => ({
-      workoutId,
-      sets,
-      multiplier: sets[0]!.plausibilityMultiplier ?? 1,
-      at: sets[0]!.endedAt ?? new Date(Math.max(...sets.map((s) => s.loggedAt.getTime()))),
-    }))
-    .sort((a, b) => a.at.getTime() - b.at.getTime() || a.workoutId.localeCompare(b.workoutId));
+  const finished = new Map<string, { at: Date; multiplier: number; sets: LoggedSet[] }>();
+  const unfinished: LoggedSet[] = [];
+  for (const set of loggedSets) {
+    if (!set.endedAt) {
+      unfinished.push(set);
+      continue;
+    }
+    const session = finished.get(set.workoutId);
+    if (session) session.sets.push(set);
+    else finished.set(set.workoutId, { at: set.endedAt, multiplier: set.plausibilityMultiplier ?? 1, sets: [set] });
+  }
+
+  const sessions = [...finished.entries()]
+    .sort(([idA, a], [idB, b]) => a.at.getTime() - b.at.getTime() || idA.localeCompare(idB))
+    .map(([, session]) => session);
+  for (const set of unfinished) sessions.find((s) => s.at >= set.loggedAt)?.sets.push(set);
+  return sessions;
 }
 
 /**
  * Derives one user's rank, peak, rank events and PRs for one exercise from the history that exists,
  * for use after history was removed or judged implausible. Unlike a recompute it takes no peak, event
- * or PR on trust from the stored rows, so it can lower them. Running it again changes nothing.
+ * or PR on trust from the stored rows, so it can lower them. On the same history it gives the same
+ * peak, events and PRs again. Only the current band can move later, with decay.
  */
 export async function rebuildExercise(db: LiftrDb, userId: string, exerciseId: string): Promise<void> {
   db.transaction((tx) => rebuildExerciseInTransaction(tx, userId, exerciseId), { behavior: "immediate" });
@@ -336,26 +349,27 @@ export async function rebuildExercise(db: LiftrDb, userId: string, exerciseId: s
 export function rebuildExerciseInTransaction(tx: DbClient, userId: string, exerciseId: string): void {
   const loggedSets = findLoggedSetsForExercise(tx, userId, exerciseId).all();
   const ranked = loadRankedExercise(tx, userId, exerciseId);
-  // History without thresholds cannot be judged, so what is stored stays.
-  if (!ranked && loggedSets.length > 0) return;
+  const storedPrs = findPrsByExerciseId(tx, userId, exerciseId).sync();
+  // History without thresholds cannot be judged, so what is stored stays, except a PR whose set is
+  // gone.
+  if (!ranked && loggedSets.length > 0) {
+    const orphaned = storedPrs.filter((p) => p.setId == null).map((p) => p.id);
+    if (orphaned.length > 0) deletePrsById(tx, userId, orphaned).run();
+    return;
+  }
 
   const storedRank = findRankByExerciseId(tx, userId, exerciseId).sync();
   const storedEvents = findRankEventsByExerciseId(tx, userId, exerciseId).sync();
-  const storedPrs = findPrsByExerciseId(tx, userId, exerciseId).sync();
 
   const bodyweightKg = getCurrentBodyweightKg(tx, userId);
   const bodyweightKgOn = bodyweightKgByDay(tx, userId);
-  const score = (rows: LoggedSet[], kg: number) => (ranked ? rows.map((s) => scoreSet(s, ranked, kg)) : []);
-  const entries = score(loggedSets, bodyweightKg);
+  const sessions = ranked ? sessionsInOrder(loggedSets) : [];
+  const score = (set: LoggedSet, kg: number) => scoreSet(set, ranked!, kg);
+  const entries = sessions.flatMap((s) => s.sets).map((set) => score(set, bodyweightKg));
   const history = summarizeHistory(entries);
-  const sessions = sessionsInOrder(loggedSets);
   const replay = replayHistory(
-    ranked ? sessions.length : 0,
-    (count) => {
-      const done = sessions.slice(0, count);
-      const { at, multiplier } = done.at(-1)!;
-      return { entries: score(done.flatMap((s) => s.sets), bodyweightKgOn(at)), multiplier };
-    },
+    sessions.map((s) => ({ ...s, kg: bodyweightKgOn(s.at) })),
+    score,
     ranked?.thresholds ?? [],
   );
 
@@ -368,7 +382,7 @@ export function rebuildExerciseInTransaction(tx: DbClient, userId: string, exerc
   if (events.staleIds.length > 0) deleteRankEventsById(tx, userId, events.staleIds).run();
   for (const { entry, tier, division } of events.missing) {
     // The reason is stored on the event only, so a replaced event hands it on.
-    const replaced = storedEvents.find((e) => e.tier === tier && e.division === division);
+    const replaced = replacedEvent(storedEvents, entry.at);
     insertRankEvent(tx, userId, {
       exerciseId,
       tier,

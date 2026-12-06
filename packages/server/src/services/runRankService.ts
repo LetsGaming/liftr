@@ -35,6 +35,7 @@ import {
   computeRankCore,
   diffRows,
   keepClimbBack,
+  replacedEvent,
   PEAK_ELIGIBILITY_FLOOR,
   PR_ELIGIBILITY_FLOOR,
   replayHistory,
@@ -245,7 +246,8 @@ export function recomputeRunRankInTransaction(
 }
 
 /** The run analog of rankService.ts's `rebuildExercise`: one user's rank, peak, rank events and PRs
- *  for one bucket, derived from the runs that exist. Running it again changes nothing. */
+ *  for one bucket, derived from the runs that exist. On the same runs it gives the same peak, events
+ *  and PRs again. Only the current band can move later, with decay. */
 export async function rebuildRunBucket(
   db: LiftrDb,
   userId: string,
@@ -271,9 +273,10 @@ export function rebuildRunBucketInTransaction(
 
   const history = summarizeHistory(runs);
   const inOrder = [...runs].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id));
+  // A run's speed does not depend on the bodyweight.
   const replay = replayHistory(
-    inOrder.length,
-    (count) => ({ entries: inOrder.slice(0, count), multiplier: inOrder[count - 1]!.multiplier }),
+    inOrder.map((run) => ({ sets: [run], multiplier: run.multiplier, kg: 0 })),
+    (run) => run,
     thresholds,
   );
 
@@ -285,7 +288,7 @@ export function rebuildRunBucketInTransaction(
   );
   if (events.staleIds.length > 0) deleteRunRankEventsById(tx, userId, events.staleIds).run();
   for (const { entry, tier, division } of events.missing) {
-    const replaced = storedEvents.find((e) => e.tier === tier && e.division === division);
+    const replaced = replacedEvent(storedEvents, entry.at);
     insertRunRankEvent(tx, userId, {
       activityType,
       category: bucket,

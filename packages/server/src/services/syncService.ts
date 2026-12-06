@@ -14,7 +14,12 @@ import type { LiftrDb } from "@liftr/db";
 import type { FastifyBaseLogger } from "fastify";
 import { findSetByClientId, insertSet } from "../repositories/setRepository.js";
 import type { DbClient } from "../repositories/dbClient.js";
-import { findExerciseById, findRankByExerciseId, findStandardsForExercise } from "../repositories/rankRepository.js";
+import {
+  findExerciseById,
+  findRankByExerciseId,
+  findRankEventsByExerciseId,
+  findStandardsForExercise,
+} from "../repositories/rankRepository.js";
 import { creditStreak, findAllStreakDates } from "../repositories/streakRepository.js";
 import { readJsonSetting } from "../repositories/settingsRepository.js";
 import { advanceMesocycleInTransaction } from "./mesocycleService.js";
@@ -379,14 +384,23 @@ function applyFinishWorkout(tx: DbClient, userId: string, item: FinishWorkoutIte
   // verdicts come back together so the client can build a single end-of-workout reward beat
   // instead of one popping mid-set.
   const ranks: RankVerdict[] = [];
+  const eventIds = (exerciseId: string) =>
+    new Set(
+      findRankEventsByExerciseId(tx, userId, exerciseId)
+        .sync()
+        .map((e) => e.id),
+    );
   for (const { exerciseId } of touched) {
+    const eventsBefore = eventIds(exerciseId);
     const result = recomputeRankInTransaction(tx, userId, exerciseId, plausibility.multiplier, plausibility.reason);
     if (!result) continue;
     // Another finish may have counted these sets while this workout was open and not yet judged.
     if (plausibility.multiplier < PR_ELIGIBILITY_FLOOR) {
+      const added = [...eventIds(exerciseId)].filter((id) => !eventsBefore.has(id));
       rebuildExerciseInTransaction(tx, userId, exerciseId);
+      const kept = eventIds(exerciseId);
       const { tier, division, lp } = findRankByExerciseId(tx, userId, exerciseId).sync()!;
-      Object.assign(result, { tier, division, lp });
+      Object.assign(result, { tier, division, lp, rankedUp: result.rankedUp && added.some((id) => kept.has(id)) });
     }
     ranks.push({ exerciseId, ...result, plausibilityReason: plausibility.reason });
   }

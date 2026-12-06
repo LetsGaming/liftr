@@ -22,7 +22,7 @@ async function seedStandards(exerciseId: string) {
 async function insertWorkoutWithSet(exerciseId: string, weightKg: number, reps: number) {
   const [workout] = await db
     .insert(workouts)
-    .values({ userId: OWNER_USER_ID, clientId: `w-${Math.random()}`, startedAt: new Date(), pausedSeconds: 0 })
+    .values({ userId: OWNER_USER_ID, clientId: `w-${Math.random()}`, startedAt: new Date(), endedAt: new Date(), pausedSeconds: 0 })
     .returning();
   const [we] = await db
     .insert(workoutExercises)

@@ -49,14 +49,24 @@ function stronger<T extends ScoredEntry>(best: T | null, entry: T): T {
   return !best || entry.value > best.value || (entry.value === best.value && entry.at > best.at) ? entry : best;
 }
 
+/** A key per UTC calendar day. A replay with bodyweight changes takes it millions of times. */
 function utcDay(at: Date): string {
-  return at.toISOString().slice(0, 10);
+  return String(Math.floor(at.getTime() / 86_400_000));
 }
 
-function addToDailyBest(dailyBest: Map<string, number>, entry: ScoredEntry): void {
-  const day = utcDay(entry.at);
-  const previous = dailyBest.get(day);
-  if (previous == null || entry.value > previous) dailyBest.set(day, entry.value);
+/** The running best entry and the best value of each day. */
+function createTally<T extends ScoredEntry>() {
+  const tally = {
+    best: null as T | null,
+    dailyBest: new Map<string, number>(),
+    add(entry: T) {
+      tally.best = stronger(tally.best, entry);
+      const day = utcDay(entry.at);
+      const previous = tally.dailyBest.get(day);
+      if (previous == null || entry.value > previous) tally.dailyBest.set(day, entry.value);
+    },
+  };
+  return tally;
 }
 
 /**
@@ -67,29 +77,34 @@ function addToDailyBest(dailyBest: Map<string, number>, entry: ScoredEntry): voi
 export function summarizeHistory<T extends ScoredEntry>(entries: T[]) {
   const eligible = entries.filter((e) => e.multiplier >= PEAK_ELIGIBILITY_FLOOR);
   const peakEligible = eligible.length > 0;
-  let best: T | null = null;
+  const tally = createTally<T>();
+  for (const entry of peakEligible ? eligible : entries) tally.add(entry);
   let recordBest: T | null = null;
-  const dailyBest = new Map<string, number>();
-  for (const entry of peakEligible ? eligible : entries) {
-    best = stronger(best, entry);
-    addToDailyBest(dailyBest, entry);
-  }
   for (const entry of entries) {
     if (entry.multiplier >= PR_ELIGIBILITY_FLOOR) recordBest = stronger(recordBest, entry);
   }
+  const { best, dailyBest } = tally;
   return best ? { best, bestDayKey: utcDay(best.at), dailyBest, peakEligible, recordBest } : null;
 }
 
+export interface ReplaySession<R> {
+  sets: R[];
+  /** The session's verdict: it gates what the session's finish may change. */
+  multiplier: number;
+  /** The bodyweight that the session's finish valued the whole history with. */
+  kg: number;
+}
+
 /**
- * Replays history one session at a time and returns the peak, the rank-ups and the records that it
- * supports. Nothing stored is read, so an unsupported peak cannot survive. `step(n)` describes the
- * finish of the n-th session: all entries up to it, scored as that finish scored them (one
- * bodyweight for the whole history, or equal lifts on different days would not corroborate each
- * other), and that session's multiplier, which gates what its finish may change.
+ * Replays history one finished session at a time and returns the peak, the rank-ups and the records
+ * that it supports. Nothing stored is read, so an unsupported peak cannot survive. Each step values
+ * the whole history with one bodyweight, or equal lifts on different days would not corroborate
+ * each other. The history is scored again only when that bodyweight changes: scoring it at every
+ * step blocks the server for tens of seconds on a long history.
  */
-export function replayHistory<T extends ScoredEntry>(
-  sessionCount: number,
-  step: (count: number) => { entries: T[]; multiplier: number },
+export function replayHistory<R, T extends ScoredEntry>(
+  sessions: ReplaySession<R>[],
+  score: (set: R, kg: number) => T,
   thresholds: StandardThreshold[],
 ) {
   let recordMetric = -Infinity;
@@ -97,34 +112,64 @@ export function replayHistory<T extends ScoredEntry>(
   const rankUps: { entry: T; tier: Tier; division: number }[] = [];
   const records: T[] = [];
 
-  for (let count = 1; count <= sessionCount; count++) {
-    const { entries, multiplier } = step(count);
-    const history = summarizeHistory(entries);
-    if (!history) continue;
-    const { best, bestDayKey, dailyBest, peakEligible, recordBest } = history;
-    const result = computeRankCore({
-      thresholds,
-      dailyBest,
-      bestValue: best.value,
-      peakMetricValue: best.metric,
-      bestDayKey,
-      bestAchievedAtMs: best.at.getTime(),
-      storedPeak: peak,
-      previousCurrentBand: null,
-      peakEligible: peakEligible && multiplier >= PEAK_ELIGIBILITY_FLOOR,
-      plausibilityMultiplier: 1,
-      daysSinceLastTrained: 0,
-    });
-    if (result.rankedUp && result.peak) {
-      rankUps.push({ entry: best, tier: result.peak.tier, division: result.peak.division });
+  const done: R[] = [];
+  let kg: number | undefined;
+  let eligible = createTally<T>();
+  let recordBest: T | null = null;
+  const count = (set: R) => {
+    const entry = score(set, kg!);
+    if (entry.multiplier >= PEAK_ELIGIBILITY_FLOOR) eligible.add(entry);
+    if (entry.multiplier >= PR_ELIGIBILITY_FLOOR) recordBest = stronger(recordBest, entry);
+  };
+
+  for (const session of sessions) {
+    if (session.kg !== kg) {
+      kg = session.kg;
+      eligible = createTally<T>();
+      recordBest = null;
+      done.forEach(count);
     }
-    peak = result.peak;
-    if (multiplier >= PR_ELIGIBILITY_FLOOR && recordBest && recordBest.metric > recordMetric) {
-      recordMetric = recordBest.metric;
-      records.push(recordBest);
+    for (const set of session.sets) {
+      done.push(set);
+      count(set);
+    }
+
+    const { best, dailyBest } = eligible;
+    if (best && session.multiplier >= PEAK_ELIGIBILITY_FLOOR) {
+      const result = computeRankCore({
+        thresholds,
+        dailyBest,
+        bestValue: best.value,
+        peakMetricValue: best.metric,
+        bestDayKey: utcDay(best.at),
+        bestAchievedAtMs: best.at.getTime(),
+        storedPeak: peak,
+        previousCurrentBand: null,
+        peakEligible: true,
+        plausibilityMultiplier: 1,
+        daysSinceLastTrained: 0,
+      });
+      if (result.rankedUp && result.peak) {
+        rankUps.push({ entry: best, tier: result.peak.tier, division: result.peak.division });
+      }
+      peak = result.peak;
+    }
+    // TypeScript does not see that `count` assigns `recordBest`.
+    const record = recordBest as T | null;
+    if (session.multiplier >= PR_ELIGIBILITY_FLOOR && record && record.metric > recordMetric) {
+      recordMetric = record.metric;
+      records.push(record);
     }
   }
   return { peak, rankUps, records };
+}
+
+/** The stored event whose plausibility reason a new event takes over: the one at the same moment,
+ *  else one of the same day. An event of another day came from another session. */
+export function replacedEvent<E extends { occurredAt: Date }>(stored: E[], at: Date): E | undefined {
+  return (
+    stored.find((e) => e.occurredAt.getTime() === at.getTime()) ?? stored.find((e) => utcDay(e.occurredAt) === utcDay(at))
+  );
 }
 
 /** Which stored rows to delete and which to insert, so that rows that still hold keep their id. */
@@ -161,12 +206,6 @@ function position(band: { tier: Tier; division: number; lp: number }): number {
   return ordinal(band.tier, band.division) * 100 + band.lp;
 }
 
-/**
- * Resolve + corroborate + ratchet + decay/recover one metric's full history into this recompute's
- * rank result. See rankService.ts's `recomputeRankForExercise` for the full rationale behind each
- * step (corroboration, peak-eligibility floor, decay-backlog-gated recovery gain): this function
- * only contains the mechanics, not the "why", to avoid duplicating that documentation.
- */
 /** `rebuilt`, unless the stored row is still below its own peak (a climb back from decay) and below
  *  `rebuilt`: history cannot tell how far that climb got, so the stored band stays. */
 export function keepClimbBack(
@@ -179,6 +218,12 @@ export function keepClimbBack(
   return climbing ? { tier: stored.tier, division: stored.division, lp: stored.lp } : rebuilt;
 }
 
+/**
+ * Resolve + corroborate + ratchet + decay/recover one metric's full history into this recompute's
+ * rank result. See rankService.ts's `recomputeRankForExercise` for the full rationale behind each
+ * step (corroboration, peak-eligibility floor, decay-backlog-gated recovery gain): this function
+ * only contains the mechanics, not the "why", to avoid duplicating that documentation.
+ */
 export function computeRankCore(params: {
   thresholds: StandardThreshold[];
   /** day key (e.g. UTC calendar day) -> that day's best resolved value */
@@ -216,8 +261,15 @@ export function computeRankCore(params: {
   // Corroboration: the candidate must have been reached (or bettered) on at least one OTHER day.
   const candidatePosition = position(rank);
   let isPeakCorroborated = false;
+  // From the first threshold up, a lower value never resolves higher, so most days need no lookup.
+  // The margin covers floating-point rounding at a band edge.
+  const firstThreshold = Math.min(...thresholds.map((t) => t.threshold));
+  const nearBest = bestValue * (1 - 1e-9);
+  // A value below the first threshold shares the first band, so it can reach a candidate inside it.
+  const firstBandEnd = position(resolveRank(firstThreshold, thresholds)) + 100;
   for (const [dayKey, dayBestValue] of dailyBest) {
     if (dayKey === bestDayKey) continue;
+    if (dayBestValue < nearBest && (candidatePosition >= firstBandEnd || dayBestValue >= firstThreshold)) continue;
     const dayRank = resolveRank(dayBestValue, thresholds);
     if (position(dayRank) >= candidatePosition) {
       isPeakCorroborated = true;

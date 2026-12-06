@@ -5,9 +5,11 @@ import {
   prs,
   rankEvents,
   ranks,
+  runPoints,
   runPrs,
   runRankEvents,
   runRanks,
+  runs,
   runStandards,
   sets,
   standards,
@@ -44,6 +46,28 @@ beforeEach(async () => {
     { category: "5k", sex: "male", tier: "athlete", division: 3, threshold: 4.5, trust: "real" },
   ]);
 });
+
+/** A workout that was never finished: still running, or cancelled. */
+async function leaveOpen(weightKg: number, daysBack = 0) {
+  const at = daysAgo(daysBack);
+  const n = ++counter;
+  const [workout] = await db.insert(workouts).values({ userId: OWNER_USER_ID, clientId: `w-${n}`, startedAt: at, pausedSeconds: 0 }).returning();
+  const [we] = await db.insert(workoutExercises).values({ workoutId: workout!.id, exerciseId, orderIndex: 0 }).returning();
+  await db.insert(sets).values({
+    userId: OWNER_USER_ID,
+    workoutExerciseId: we!.id,
+    setIndex: 0,
+    weightKg,
+    reps: 5,
+    kind: "normal",
+    isWarmup: false,
+    loggedAt: at,
+    clientId: `s-${n}`,
+  });
+  return workout!;
+}
+
+const values = (rows: { value: number }[]) => rows.map((r) => Math.round(r.value));
 
 interface WorkoutOptions {
   userId?: string;
@@ -235,6 +259,184 @@ describe("flagged sets", () => {
     expect(rows.prs.map((p) => Math.round(p.value))).toEqual([70]);
     expect(finish!.ranks![0]).toMatchObject({ tier: rows.rank!.tier, lp: rows.rank!.lp, newPr: null });
     expect(rows.rank!.e1rm).toBeCloseTo(70);
+  });
+});
+
+describe("workouts that were not finished", () => {
+  it("cancelled-only history gives no rank, event or PR", async () => {
+    await leaveOpen(400, 2);
+    await leaveOpen(400, 1);
+
+    await rebuildExercise(db, OWNER_USER_ID, exerciseId);
+
+    expect(await strengthRows()).toEqual({ rank: undefined, prs: [], events: [] });
+  });
+
+  it("cancelled sets enter at the next finished session, as in a finish", async () => {
+    await leaveOpen(90, 2);
+    await train(60, { daysAgo: 1 });
+    const live = await strengthRows();
+    expect(values(live.prs)).toEqual([105]);
+
+    await rebuildExercise(db, OWNER_USER_ID, exerciseId);
+
+    const rows = await strengthRows();
+    expect(values(rows.prs)).toEqual([105]);
+    expect(rows.rank).toMatchObject({ tier: live.rank!.tier, e1rm: live.rank!.e1rm, peakTier: live.rank!.peakTier });
+    expect(rows.events).toEqual(live.events);
+  });
+
+  it("a delete while a workout is open records nothing from it", async () => {
+    await train(60, { daysAgo: 3 });
+    await train(60, { daysAgo: 2 });
+    const extra = await train(60, { daysAgo: 1 });
+    await leaveOpen(400);
+
+    await deleteWorkoutAndRecomputeRanks(db, OWNER_USER_ID, extra.id);
+
+    const rows = await strengthRows();
+    expect(values(rows.prs)).toEqual([70]);
+    expect(rows.rank).toMatchObject({ tier: "apprentice", peakTier: "apprentice" });
+    expect(rows.rank!.e1rm).toBeCloseTo(70);
+    expect(rows.events.map((e) => e.tier)).toEqual(["apprentice"]);
+  });
+});
+
+describe("an exercise that lost its standards", () => {
+  it("drops the PR of a deleted set and keeps the rest", async () => {
+    await train(60, { daysAgo: 2 });
+    const best = await train(90, { daysAgo: 1 });
+    const before = await strengthRows();
+    expect(values(before.prs).sort((a, b) => a - b)).toEqual([70, 105]);
+    await db.delete(standards).where(eq(standards.exerciseId, exerciseId));
+
+    await deleteWorkoutAndRecomputeRanks(db, OWNER_USER_ID, best.id);
+
+    const after = await strengthRows();
+    expect(values(after.prs)).toEqual([70]);
+    expect(after.rank).toEqual(before.rank);
+    expect(after.events).toEqual(before.events);
+  });
+});
+
+describe("a replaced rank event", () => {
+  async function eventsWithReason(occurredDaysAgo: number) {
+    await train(60, { daysAgo: 2 });
+    await train(60, { daysAgo: 1 });
+    const [event] = (await strengthRows()).events;
+    const occurredAt = new Date(event!.occurredAt.getTime() - occurredDaysAgo * DAY_MS + 1000);
+    await db.update(rankEvents).set({ plausibilityReason: "pace", occurredAt });
+    await rebuildExercise(db, OWNER_USER_ID, exerciseId);
+    return (await strengthRows()).events;
+  }
+
+  it("hands its plausibility reason to an event of the same day", async () => {
+    expect((await eventsWithReason(0)).map((e) => e.plausibilityReason)).toEqual(["pace"]);
+  });
+
+  it("does not hand it to an event of another day", async () => {
+    expect((await eventsWithReason(5)).map((e) => e.plausibilityReason)).toEqual([null]);
+  });
+});
+
+describe("a flagged finish", () => {
+  it("reports no rank-up when the rebuild removes its event", async () => {
+    await upsertBodyweightLog(db, OWNER_USER_ID, daysAgo(10).toISOString().slice(0, 10), 75);
+    await train(60, { daysAgo: 3 });
+    await train(60, { daysAgo: 2 });
+    // Dated after the finish below: the finish values all sets with it, the replay does not.
+    await upsertBodyweightLog(db, OWNER_USER_ID, daysAgo(-1).toISOString().slice(0, 10), 40);
+    const startedAt = new Date(Date.now() - 60_000);
+
+    const results = await applySyncBatch(db, OWNER_USER_ID, [
+      {
+        clientId: "fast-start",
+        type: "start_workout",
+        payload: { id: "fast-w", startedAt, exercises: [{ id: "fast-we", exerciseId, orderIndex: 0 }] },
+      },
+      {
+        clientId: "fast-set",
+        type: "log_set",
+        payload: { workoutExerciseId: "fast-we", setIndex: 0, weightKg: 60, reps: 5, kind: "normal", loggedAt: startedAt },
+      },
+      {
+        clientId: "fast-finish",
+        type: "finish_workout",
+        // One set in 9.6 s: flagged, but still able to move the peak.
+        payload: { workoutId: "fast-w", endedAt: new Date(startedAt.getTime() + 9600), pausedSeconds: 0 },
+      },
+    ]);
+
+    const [workout] = await db.select().from(workouts).where(eq(workouts.id, "fast-w"));
+    expect(workout!.plausibilityMultiplier).toBeCloseTo(0.4);
+    expect((await strengthRows()).events.map((e) => e.tier)).toEqual(["apprentice"]);
+    expect(results[2]!.ranks![0]!.rankedUp).toBe(false);
+  });
+});
+
+describe("a very long history", () => {
+  // The bound is far above what a linear replay needs (well under a second) and far below what one
+  // that rescans the history at every step needs (tens of seconds).
+  const SESSIONS = 6000;
+  const BOUND_MS = 5000;
+
+  it("rebuilds an exercise in time", { timeout: 120_000 }, async () => {
+    db.transaction((tx) => {
+      for (let i = 0; i < SESSIONS; i++) {
+        const at = daysAgo(SESSIONS - i);
+        tx.insert(workouts).values({ id: `l${i}`, userId: OWNER_USER_ID, clientId: `l${i}`, startedAt: at, endedAt: at }).run();
+        tx.insert(workoutExercises).values({ id: `le${i}`, workoutId: `l${i}`, exerciseId, orderIndex: 0 }).run();
+        tx.insert(sets)
+          .values({
+            userId: OWNER_USER_ID,
+            workoutExerciseId: `le${i}`,
+            setIndex: 0,
+            weightKg: 40 + (i % 50) / 10,
+            reps: 5,
+            kind: "normal",
+            isWarmup: false,
+            loggedAt: at,
+            clientId: `ls${i}`,
+          })
+          .run();
+      }
+    });
+    for (let i = 0; i < SESSIONS; i += 30) {
+      await upsertBodyweightLog(db, OWNER_USER_ID, daysAgo(SESSIONS - i).toISOString().slice(0, 10), 75 + (i % 7) / 10);
+    }
+
+    const started = performance.now();
+    await rebuildExercise(db, OWNER_USER_ID, exerciseId);
+
+    expect(performance.now() - started).toBeLessThan(BOUND_MS);
+    expect((await strengthRows()).rank).toBeDefined();
+  });
+
+  it("rebuilds a run bucket in time", { timeout: 120_000 }, async () => {
+    db.transaction((tx) => {
+      for (let i = 0; i < SESSIONS; i++) {
+        const at = daysAgo(SESSIONS - i);
+        tx.insert(runs)
+          .values({
+            id: `r${i}`,
+            userId: OWNER_USER_ID,
+            clientId: `r${i}`,
+            source: "gpx",
+            activityType: "run",
+            startedAt: at,
+            distanceM: 5000,
+            durationS: 1600 - (i % 50),
+          })
+          .run();
+        tx.insert(runPoints).values({ runId: `r${i}`, idx: 0, t: at, lat: 52, lon: 13 }).run();
+      }
+    });
+
+    const started = performance.now();
+    await rebuildRunBucket(db, OWNER_USER_ID, "run", "5k");
+
+    expect(performance.now() - started).toBeLessThan(BOUND_MS);
+    expect((await runRows()).ranks).toHaveLength(1);
   });
 });
 

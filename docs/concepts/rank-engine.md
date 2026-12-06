@@ -116,14 +116,22 @@ take anything back, so two cases rebuild instead:
 `rebuildExercise` (`services/rankService.ts`) and `rebuildRunBucket` (`services/runRankService.ts`)
 work on one user and one exercise or run bucket, in one transaction. They replay the history that
 exists, oldest session first, and derive peak, rank events and PRs from it alone, so they can lower
-them. No history means no rank, event or PR. Running a rebuild again changes nothing. Points that
-differ from a normal recompute:
+them. No history means no rank, event or PR. Running a rebuild again on the same history gives the
+same peak, events and PRs. Only the current rank can move on a later day, with decay.
+
+Only finished workouts are sessions. Sets of a workout that is still open or was cancelled count from
+the next finished workout of that exercise on, as in a normal finish. Sets with no finished workout
+after them do not count toward the rank, peak, events or PRs of a rebuild.
+
+Points that differ from a normal recompute:
 
 - Each replayed step values the sets up to then at the bodyweight on record on that step's day, as
   the finish did, so a later weight gain does not shrink an old peak.
 - A current rank that is still below its stored peak (a climb back from decay) is never raised.
-- A rank event that stays keeps its plausibility reason.
-- An exercise or bucket that has history but no standards keeps what is stored.
+- A rank event that stays keeps its plausibility reason. A new event takes it only from a stored
+  event of the same day.
+- An exercise or bucket that has history but no standards keeps what is stored, except PRs whose set
+  is gone.
 
 ## Trust tiers: being honest about the numbers
 
