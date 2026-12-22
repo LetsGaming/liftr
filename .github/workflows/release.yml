@@ -33,7 +33,7 @@ jobs:
       already-passed: ${{ steps.check.outputs.already-passed }}
     steps:
       - id: check
-        uses: LetsGaming/workflows/actions/ci-passed@7b408a5d4ba87e125c8b009fb97acab1d1b719d9 # v1
+        uses: LetsGaming/workflows/actions/ci-passed@b266c4d7286eb6f1da6cdf7903882937bcf2f144 # v1
 
   test:
     needs: check-ci
@@ -196,6 +196,6 @@ jobs:
     if: ${{ !cancelled() && needs.build-apk.result == 'success' }}
     permissions:
       contents: write # creates the GitHub Release and attaches the APK
-    uses: LetsGaming/workflows/.github/workflows/release.yml@7b408a5d4ba87e125c8b009fb97acab1d1b719d9 # v1
+    uses: LetsGaming/workflows/.github/workflows/release.yml@b266c4d7286eb6f1da6cdf7903882937bcf2f144 # v1
     with:
       artifact: liftr-${{ needs.build-apk.outputs.version }}.apk
