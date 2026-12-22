@@ -29,7 +29,7 @@ These run from the repo root with `node`, not as `pnpm` scripts:
 | `pnpm icons:gen` | `node scripts/gen-icons.mjs`: regenerates every raster icon and splash image from the SVG masters in `packages/client/public/icons/`. Run it after changing a master. |
 | `node scripts/build-german-states.mjs [--tolerance <m>] [--zip <file>]` | Maintainer tool, run by hand and rarely: rebuilds `packages/shared/src/map/germanyStates.json` (state borders for the orthophoto tile choice) from the BKG data. Never runs at build or at runtime. |
 | `bash scripts/ci-docker-rehearsal.sh` | Not for a dev machine. Run by the Docker CI jobs against a started compose stack: checks the first seed, then backup and restore with the commands from the deployment guide. It replaces that stack's database. |
-| `node scripts/ensure-images.ts`, `scripts/seed-mock-data.ts`, `scripts/changelog-section.mjs` | Called by other tools (`dev-up.mjs` on a seed-cache hit, `dev-up.mjs` for the seed, the release workflow for the release notes). Do not run them by hand, except `changelog-section.mjs <version>` to preview a release body. |
+| `node scripts/ensure-images.ts`, `scripts/seed-mock-data.ts`, `scripts/changelog-section.mjs` | Called by other tools (`dev-up.mjs` on a seed-cache hit, `dev-up.mjs` for the seed). Do not run them by hand. `changelog-section.mjs <version>` is the exception: it has no caller, run it to preview a release body. |
 
 ## Build
 
@@ -78,7 +78,7 @@ and the `v<version>` tag, which starts [`release.yml`](../../.github/workflows/r
 workflow reuses the CI result of the commit or runs [`ci.yml`](../../.github/workflows/ci.yml),
 rehearses the Docker image (`scripts/ci-docker-rehearsal.sh`: first seed, backup and restore),
 builds the signed Android APK and creates the GitHub Release with the version's `CHANGELOG.md`
-section as its body (`scripts/changelog-section.mjs`).
+section as its body (through the shared workflow in LetsGaming/workflows).
 
 [`docker.yml`](../../.github/workflows/docker.yml) builds the image on pushes and pull requests
 that touch the Dockerfile or the dependencies, so a broken build shows up before the tag.

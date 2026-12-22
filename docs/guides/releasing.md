@@ -132,15 +132,17 @@ a routine step.
    `scripts/ci-docker-rehearsal.sh`: first seed, backup and restore with the commands from the
    [deployment guide](../operations/docker-deployment.md).
 4. `build-apk` builds and signs the release APK. The version name comes from the tag. The version
-   code is the run number. It takes this version's section from `CHANGELOG.md` with
-   `scripts/changelog-section.mjs` and creates the GitHub Release with the APK and that section as
-   the body. If it finds no section, the body is a generic line.
+   code is the run number.
+5. `release` calls the shared workflow in
+   [LetsGaming/workflows](https://github.com/LetsGaming/workflows). It takes this version's section
+   from `CHANGELOG.md` and creates the GitHub Release with the APK and that section as the body. If
+   it finds no section, GitHub generates the body.
 
 The workflow does not publish a Docker image. Operators build from the tagged source.
 
 ## 8. Check the result
 
-- The `Release` run is green in all four jobs.
+- The `Release` run is green in all five jobs.
 - The release page for `v<version>` has the file `liftr-<version>.apk`, and the body is the
   changelog section. To compare, run `node scripts/changelog-section.mjs <version>`.
 - The "Require the signing secrets" step passed.
