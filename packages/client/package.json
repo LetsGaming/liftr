@@ -13,24 +13,24 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "@capacitor/android": "^8.6.3",
+    "@capacitor/android": "^8.7.1",
     "@capacitor/app": "^8.1.2",
-    "@capacitor/core": "^8.6.3",
+    "@capacitor/core": "^8.7.1",
     "@capacitor/filesystem": "^8.1.6",
     "@capacitor/geolocation": "^8.2.6",
     "@capacitor/haptics": "^8.0.2",
-    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/local-notifications": "^8.3.2",
     "@capacitor/network": "^8.0.1",
     "@capacitor/share": "^8.0.3",
-    "@ionic/vue": "^9.0.15",
+    "@ionic/vue": "^9.1.1",
     "@liftr/shared": "workspace:*",
     "capacitor-health": "8.2.0",
     "idb": "^8.0.4",
     "leaflet": "^1.9.4",
-    "pinia": "^4.1.0",
-    "vue": "^3.5.47",
-    "vue-i18n": "^11.4.25",
-    "vue-router": "^5.6.1"
+    "pinia": "^4.1.1",
+    "vue": "^3.5.48",
+    "vue-i18n": "^11.5.2",
+    "vue-router": "^5.7.6"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.7.1",
