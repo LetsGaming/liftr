@@ -33,7 +33,7 @@ jobs:
       already-passed: ${{ steps.check.outputs.already-passed }}
     steps:
       - id: check
-        uses: LetsGaming/workflows/actions/ci-passed@b266c4d7286eb6f1da6cdf7903882937bcf2f144 # v1
+        uses: LetsGaming/workflows/actions/ci-passed@7cf9df500429110084e71d2b187538910b8da88c # v1
 
   test:
     needs: check-ci
